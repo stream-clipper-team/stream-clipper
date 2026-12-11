@@ -8,4 +8,4 @@ VERSION = "1.0.1"
 
 # Репозиторий на GitHub в формате "владелец/имя".
 # Когда репозиторий переедет в организацию, поменяйте только эту строку.
-GITHUB_REPO = "sstema/stream-clipper"
+GITHUB_REPO = "stream-clipper-team/stream-clipper"
