@@ -14,3 +14,8 @@ ffmpeg/
 *.o
 __pycache__/
 *.pyc
+# сборка (build/build_portable.ps1)
+build/_cache/
+build/_tools/
+build/_stage/
+dist/
