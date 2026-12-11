@@ -40,8 +40,8 @@ sys.path.insert(0, APP_DIR)
 from clipper import Config, run as run_pipeline  # noqa: E402
 from clipper import utils  # noqa: E402
 from clipper.downloader import UserFacingError  # noqa: E402
-
-VERSION = "1.0"
+from version import VERSION  # noqa: E402
+import update_check  # noqa: E402
 SETTINGS_FILE = os.path.join(DATA, "settings.json")
 DEFAULTS = {
     "num": 10,
@@ -1033,6 +1033,7 @@ class Handler(BaseHTTPRequestHandler):
             st["settings"] = {k: v for k, v in settings.items() if k != "api_key"}
             st["has_key"] = bool(settings["api_key"].strip())
             st["version"] = VERSION
+            st["update"] = dict(update_check.update_info)
             return self._json(st)
         if u.path == "/api/library":
             return self._json(library())
@@ -1292,6 +1293,15 @@ class Handler(BaseHTTPRequestHandler):
                 c["has_srt"] = os.path.isfile(os.path.splitext(c["file"])[0] + ".srt")
             return self._json(r)
 
+        if u.path == "/api/open_update":
+            # открываем страницу релиза в обычном браузере; адрес берём только из проверки обновлений
+            url = update_check.update_info.get("url")
+            if not url:
+                return self._json({"error": "no update"}, 404)
+            import webbrowser
+            webbrowser.open(url)
+            return self._json({"ok": True})
+
         if u.path == "/api/cancel":
             utils.cancel_event.set()
             _on_log("Останавливаю…")
@@ -1374,6 +1384,7 @@ def main():
     url = f"http://127.0.0.1:{port}/"
     print("Сервер:", url)
     proc = open_window(url)
+    update_check.start()
     threading.Thread(target=WARM_PS.start, daemon=True).start()
 
     if proc is not None:
