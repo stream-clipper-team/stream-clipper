@@ -1,0 +1,222 @@
+"""Поиск вебкамеры стримера в кадре: находим лицо, затем рамку оверлея вокруг него.
+
+Идея: берём кадры из разных мест стрима. Лицо ищем детектором OpenCV. Рамка камеры — это неподвижный
+прямоугольник, поэтому её границы дают сильные перепады яркости, одинаковые во всех кадрах
+(а игра под ними всё время меняется). Усредняем перепады по кадрам и ищем такие линии вокруг лица.
+"""
+import os
+
+import numpy as np
+
+from .utils import log, run_proc, ff_input
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CASCADE = os.path.join(APP_DIR, "models", "haar_face.xml")
+PROFILE = os.path.join(APP_DIR, "models", "haar_profile.xml")
+AW = 1280  # ширина кадров для анализа
+
+
+def top_height(w, h):
+    """Высота верхней части (камера) в ролике 1080×1920 по пропорциям рамки камеры."""
+    return int(round(min(960, max(560, 1080 * h / max(1, w))) / 2)) * 2
+
+
+def game_window(amap, frac, cam_cols, cam_rows_frac, exclude=True, extra=()):
+    """Куда поставить окно шириной frac (доля ширины кадра) по горизонтали.
+    amap — карта активности; cam_cols — (лево, право) камеры в долях ширины.
+    exclude=True — камеру в окно не брать (она уже показана сверху);
+    exclude=False — камеру не резать пополам: либо целиком, либо совсем без неё.
+    Возвращает (центр окна 0..1, доля камеры, попавшая в окно)."""
+    prof = amap.sum(axis=0)
+    n = len(prof)
+    win = max(1, int(round(frac * n)))
+    c = np.concatenate([[0.0], np.cumsum(prof)])
+    total = c[-1] + 1e-6
+    best = (None, -1e9, 0.0)
+    for st in range(0, n - win + 1):
+        a, b = st / n, (st + win) / n
+        center = (a + b) / 2
+        score = (c[st + win] - c[st]) / total - 0.10 * abs(center - 0.5)
+        ov = 0.0
+        if cam_cols:
+            l, r = cam_cols
+            ov = max(0.0, min(b, r) - max(a, l)) / max(1e-6, r - l)
+            if exclude:
+                score -= 2.0 * ov * cam_rows_frac
+            elif 0.03 < ov < 0.97:
+                score -= 1.2 * min(ov, 1 - ov)
+        for (l2, r2, rows2) in extra:  # другие вебки (гость и т.п.)
+            ov2 = max(0.0, min(b, r2) - max(a, l2)) / max(1e-6, r2 - l2)
+            if exclude:
+                score -= 2.0 * ov2 * rows2
+            elif 0.03 < ov2 < 0.97:
+                score -= 1.2 * min(ov2, 1 - ov2)
+        if score > best[1]:
+            best = (center, score, ov)
+    return best[0] if best[0] is not None else 0.5, best[2]
+
+
+def _grab_frames(media, t0, t1, src_w, src_h, n=6):
+    ah = int(round(AW * src_h / src_w / 2)) * 2
+    frames = []
+    for k in range(n):
+        t = t0 + (t1 - t0) * (0.05 + 0.9 * k / max(1, n - 1))
+        try:
+            raw = run_proc(["ffmpeg", "-v", "error", *ff_input(media["src"], t, media.get("headers"), 4),
+                            "-frames:v", "1", "-vf", f"scale={AW}:{ah},format=gray", "-f", "rawvideo", "-"], timeout=60)
+        except Exception:
+            continue
+        if len(raw) >= AW * ah:
+            frames.append(np.frombuffer(raw[: AW * ah], dtype=np.uint8).reshape(ah, AW))
+    return frames, ah
+
+
+def _faces(frames):
+    import cv2
+    if not os.path.isfile(CASCADE):
+        return []
+    dets = [cv2.CascadeClassifier(CASCADE)]
+    if os.path.isfile(PROFILE):
+        dets.append(cv2.CascadeClassifier(PROFILE))
+    out = []
+    for i, f in enumerate(frames):
+        eq = cv2.equalizeHist(f)
+        W = eq.shape[1]
+        for d in dets:
+            for img, flip in ((eq, False), (cv2.flip(eq, 1), True)):
+                if flip and d is dets[0]:
+                    continue  # фронтальный детектор симметричен
+                found = d.detectMultiScale(img, scaleFactor=1.1, minNeighbors=6, minSize=(30, 30), maxSize=(320, 320))
+                for (x, y, w, h) in found:
+                    cx = (W - (x + w / 2)) if flip else x + w / 2
+                    out.append((i, cx, y + h / 2, w))
+    return out
+
+
+def _cluster(faces, tol):
+    """Самая частая позиция лица по кадрам (камера стоит на месте)."""
+    best = None
+    for _, cx, cy, w in faces:
+        near = [f for f in faces if abs(f[1] - cx) < tol and abs(f[2] - cy) < tol]
+        frames_hit = len({f[0] for f in near})
+        if best is None or frames_hit > best[0]:
+            best = (frames_hit, near)
+    if not best:
+        return None
+    near = best[1]
+    return best[0], float(np.median([f[1] for f in near])), float(np.median([f[2] for f in near])), float(np.median([f[3] for f in near]))
+
+
+def _edge(profile, start, stop, step):
+    """Ищем самую сильную устойчивую линию в диапазоне [start, stop) — граница рамки."""
+    idx = list(range(int(start), int(stop), step))
+    idx = [i for i in idx if 0 <= i < len(profile)]
+    if not idx:
+        return None
+    vals = profile[idx]
+    k = int(np.argmax(vals))
+    base = np.median(profile) + 1e-6
+    return idx[k] if vals[k] > base * 3.0 else None
+
+
+def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
+    """Ищет камеру в отрезке [t0, t1] (у стримеров камера может переезжать по ходу стрима).
+    Возвращает {"rect": (x, y, w, h) в пикселях исходника, "game_cx": 0..1} или None."""
+    try:
+        import cv2
+        if not hasattr(cv2, "CascadeClassifier"):
+            raise ImportError("в этой версии OpenCV нет детектора лиц")
+    except Exception as e:
+        log(f"Поиск камеры недоступен ({e}) — делаю обычный вертикальный формат")
+        return None
+    frames, ah = _grab_frames(media, t0, t1, src_w, src_h)
+    if len(frames) < 3:
+        return None
+    faces = _faces(frames)
+    if not faces:
+        return None
+    hit, cx, cy, fw = _cluster(faces, tol=AW * 0.04)
+    if hit < 2:
+        return None
+    # другие устойчивые лица у краёв кадра — тоже вебки (например, гость стрима)
+    others = []
+    rest = [f for f in faces if not (abs(f[1] - cx) < AW * 0.06 and abs(f[2] - cy) < AW * 0.06)]
+    while rest:
+        h2, x2, y2, w2 = _cluster(rest, tol=AW * 0.04)
+        rest = [f for f in rest if not (abs(f[1] - x2) < AW * 0.06 and abs(f[2] - y2) < AW * 0.06)]
+        if h2 >= max(2, len(frames) // 2) and (x2 < AW * 0.35 or x2 > AW * 0.65):
+            others.append((max(0, x2 - w2 * 1.8), max(0, y2 - w2 * 1.4), min(AW, x2 + w2 * 1.8), min(ah, y2 + w2 * 1.7)))
+
+    # неподвижные границы: средний перепад яркости по всем кадрам
+    st = np.stack([f.astype(np.float32) for f in frames])
+    gx = np.abs(np.diff(st, axis=2)).mean(axis=0)  # вертикальные линии
+    gy = np.abs(np.diff(st, axis=1)).mean(axis=0)  # горизонтальные
+    # и насколько они постоянны (у игры перепады «плавают»)
+    gx = gx / (np.abs(np.diff(st, axis=2)).std(axis=0) + 4)
+    gy = gy / (np.abs(np.diff(st, axis=1)).std(axis=0) + 4)
+    r0, r1 = int(max(0, cy - fw * 1.2)), int(min(ah, cy + fw * 1.6))
+    c0, c1 = int(max(0, cx - fw * 2.2)), int(min(AW, cx + fw * 2.2))
+    colp = gx[r0:r1].mean(axis=0)
+    rowp = gy[:, c0:c1].mean(axis=1)
+    left = _edge(colp, cx - fw * 0.9, cx - fw * 4.0, -1)
+    right = _edge(colp, cx + fw * 0.9, cx + fw * 4.0, 1)
+    top = _edge(rowp, cy - fw * 0.9, cy - fw * 3.0, -1)
+    bottom = _edge(rowp, cy + fw * 1.1, cy + fw * 3.5, 1)
+
+    # чего не нашли — достраиваем вокруг лица
+    L = left + 1 if left is not None else cx - fw * 1.9
+    R = right + 1 if right is not None else cx + fw * 1.9
+    T = top + 1 if top is not None else cy - fw * 1.3
+    B = bottom + 1 if bottom is not None else cy + fw * 1.5
+    L, R, T, B = max(0, L), min(AW, R), max(0, T), min(ah, B)
+    w, h = R - L, B - T
+    # не даём камере стать слишком узкой/высокой — максимум квадрат
+    if h > w * 1.05:
+        extra = h - w * 1.05
+        T, B = T + extra / 2, B - extra / 2
+        h = B - T
+    if (w * h) / (AW * ah) > 0.3:
+        return None  # камера на пол-экрана (режим общения) — разделять нечего
+    s = src_w / AW
+    rect = (L * s, T * s, w * s, h * s)
+
+    # игровая часть снизу: рамку ставим на действие и подальше от камеры (она уже сверху)
+    st_f = np.stack([f.astype(np.float32) for f in frames])
+    motion = np.abs(np.diff(st_f, axis=0)).mean(axis=0)
+    gy2, gx2 = np.gradient(st_f.mean(axis=0))
+    detail = np.sqrt(gx2 ** 2 + gy2 ** 2)
+    amap = motion / (motion.max() + 1e-6) + 0.3 * detail / (detail.max() + 1e-6)
+    amap[int(T):int(B), int(L):int(R)] = 0  # содержимое камеры не считаем
+    for (l2, t2, r2, b2) in others:
+        amap[int(t2):int(b2), int(l2):int(r2)] = 0
+    extra = [(l2 / AW, r2 / AW, (b2 - t2) / ah) for (l2, t2, r2, b2) in others]
+
+    def overlaps(win):
+        hits = 0.0
+        for (l2, r2, _) in [(L / AW, R / AW, 0)] + extra:
+            hits += max(0.0, min(win[1], r2) - max(win[0], l2))
+        return hits
+
+    # если игровая рамка задевает вебку — пробуем уменьшить верх, чтобы рамка встала между вебками
+    natural = top_height(rect[2], rect[3])
+    top_h = natural
+    for th in range(natural, 559, -40):
+        frac = min(1.0, (1080 / (1920 - th)) / (src_w / src_h))
+        cxx, _ = game_window(amap, frac, (L / AW, R / AW), (B - T) / ah, exclude=True, extra=extra)
+        if overlaps((cxx - frac / 2, cxx + frac / 2)) < 0.004:
+            top_h = th
+            break
+    frac = min(1.0, (1080 / (1920 - top_h)) / (src_w / src_h))
+    game_cx, ov = game_window(amap, frac, (L / AW, R / AW), (B - T) / ah, exclude=True, extra=extra)
+    win = (game_cx - frac / 2, game_cx + frac / 2)
+    masks = []
+    if ov > 0.03:
+        masks.append(rect)
+    for (l2, t2, r2, b2) in others:
+        if min(win[1], r2 / AW) - max(win[0], l2 / AW) > 0.005:
+            masks.append((l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s))
+    found = sum(v is not None for v in (left, right, top, bottom))
+    cams = [tuple(float(v) for v in rect)] + [(l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s) for (l2, t2, r2, b2) in others]
+    return {"rect": tuple(float(v) for v in rect), "game_cx": float(game_cx), "top_h": int(top_h), "cams": cams,
+            "masks": [tuple(float(v) for v in m) for m in masks],
+            "by": "frame" if found >= 2 else "face"}

@@ -1,0 +1,1777 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Stream Clipper</title>
+<link rel="icon" type="image/png" sizes="256x256" href="/icon.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #040a08; --panel: rgba(8, 22, 18, .86); --panel2: rgba(14, 34, 28, .6); --line: rgba(120, 255, 200, .11);
+    --line2: rgba(120, 255, 200, .22); --text: #e8fff5; --muted: #8fb0a4;
+    --neon: #22a77d; --neon2: #1f86a0; --cyan: #6fe8c0; --ok: #5dffb9; --err: #ff6b84; --warn: #ffc966;
+    --glow: 0 0 10px rgba(34, 167, 125, .28), 0 0 26px rgba(34, 167, 125, .12);
+    --glow-pink: 0 0 10px rgba(31, 134, 160, .3);
+    --glow-cyan: 0 0 10px rgba(111, 232, 192, .22);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; color: var(--text); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  html {
+    background:
+      radial-gradient(1000px 650px at 50% 25%, rgba(18, 70, 52, .55), transparent 70%),
+      radial-gradient(700px 400px at 50% 110%, rgba(20, 80, 70, .35), transparent 70%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  body { min-height: 100vh; padding: 24px max(32px, calc(50vw - 540px)) 50px; background: transparent; }
+  .jungle { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+  .jungle svg { width: 100%; height: 100%; display: block; }
+  .j-far { position: absolute; left: 0; right: 0; bottom: 0; height: 42vh; opacity: .7; }
+  .j-top { position: absolute; left: 0; right: 0; top: 0; height: 13vh; }
+  .j-left, .j-right { position: absolute; top: 0; bottom: 0; width: 40vh; }
+  .j-left { left: 0; } .j-right { right: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  ::selection { background: rgba(34, 167, 125, .45); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgba(120,255,200,.18); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- шапка ---------- */
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .logo { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; flex: none;
+    background: linear-gradient(135deg, var(--neon), var(--neon2)); box-shadow: var(--glow); position: relative; }
+  .logo::after { content: ""; position: absolute; inset: -3px; border-radius: 15px; border: 1px solid rgba(255,255,255,.18); }
+  .logo svg { width: 20px; height: 20px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 750; letter-spacing: .3px;
+    background: linear-gradient(90deg, #f2fff9, #b9f5dc 50%, #8fe3ef); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+
+  /* ---------- карточки ---------- */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 22px; margin-bottom: 18px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 20px 50px rgba(0,0,0,.35); }
+  .card.hero { padding: 26px; border-color: var(--line2);
+    background: linear-gradient(180deg, rgba(14, 40, 32, .88), rgba(8, 22, 18, .88)); }
+
+  /* ---------- кнопки ---------- */
+  .btn { height: 46px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line2); cursor: pointer; white-space: nowrap;
+    background: rgba(255,255,255,.03); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: transform .12s, box-shadow .2s, border-color .2s, background .2s, color .2s; }
+  .btn:hover { border-color: var(--cyan); color: #fff; box-shadow: var(--glow-cyan); background: rgba(41,231,255,.06); }
+  .btn:active { transform: translateY(1px) scale(.99); }
+  .btn.primary { border: 1px solid rgba(140,255,210,.25); font-weight: 650; letter-spacing: .2px; color: #effff8; padding: 0 26px;
+    background: linear-gradient(135deg, #1b8d69, #186f86); box-shadow: var(--glow); }
+  .btn.primary:hover { filter: brightness(1.1); box-shadow: 0 0 14px rgba(34,167,125,.4), 0 0 34px rgba(31,134,160,.18); transform: translateY(-1px); }
+  .btn.small { height: 34px; padding: 0 13px; font-size: 13px; border-radius: 10px; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.danger { color: var(--err); border-color: rgba(255,79,123,.45); }
+  .btn.danger:hover { border-color: var(--err); box-shadow: 0 0 14px rgba(255,79,123,.5); background: rgba(255,79,123,.08); color: #fff; }
+  .btn:disabled { opacity: .55; cursor: default; filter: saturate(.6); transform: none !important; }
+  a.btn { text-decoration: none; }
+
+  /* ---------- главное поле ссылки ---------- */
+  .hero-title { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
+  .hero-sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .search { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; }
+  .field-src { position: relative; flex: 1; min-width: 300px; display: flex; align-items: center; height: 60px;
+    border-radius: 16px; background: rgba(3, 12, 9, .75); border: 1px solid var(--line2); transition: box-shadow .2s, border-color .2s; }
+  .field-src:focus-within { border-color: var(--neon); box-shadow: 0 0 0 1px var(--neon), var(--glow); }
+  .field-src .ico { width: 54px; display: grid; place-items: center; color: var(--neon); flex: none; }
+  .field-src .ico svg { width: 22px; height: 22px; }
+  .src { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; outline: none; font-size: 16px; }
+  .src::placeholder { color: #6f8f84; }
+  .in-btn { height: 38px; margin-right: 8px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #d9d2f5; transition: .2s; }
+  .in-btn:hover { border-color: var(--cyan); box-shadow: var(--glow-cyan); color: #fff; }
+  .in-btn.x { width: 38px; padding: 0; justify-content: center; font-size: 16px; display: none; }
+  .search .btn.primary { height: 60px; font-size: 16px; border-radius: 16px; padding: 0 30px; }
+  .detect { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 30px; font-size: 12.5px;
+    border: 1px solid var(--line); background: rgba(255,255,255,.03); color: #cfc7ea; }
+  button.chip { cursor: pointer; transition: .2s; }
+  button.chip:hover { border-color: var(--cyan); color: #fff; box-shadow: var(--glow-cyan); }
+  .chip .d { width: 8px; height: 8px; border-radius: 50%; }
+  .chip.ok { border-color: rgba(57,255,176,.5); color: var(--ok); box-shadow: 0 0 12px rgba(57,255,176,.25); }
+  .chip.bad { border-color: rgba(255,194,77,.5); color: var(--warn); }
+  .sites { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ---------- плитки настроек ---------- */
+  .opts { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(330px, 2fr) minmax(200px, 1.15fr) minmax(220px, 1.25fr); gap: 12px; margin-top: 20px; }
+  @media (max-width: 1150px) { .opts { grid-template-columns: 1fr 1fr; } }
+  .tile { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.025); cursor: pointer; user-select: none; transition: .2s; position: relative; }
+  .tile:hover { border-color: var(--line2); background: rgba(34,167,125,.06); }
+  .tile .ti { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 18px; flex: none;
+    background: rgba(34,167,125,.12); border: 1px solid var(--line); }
+  .tile .tt { flex: 1; line-height: 1.25; }
+  .tile .tt b { display: block; font-weight: 600; font-size: 13.5px; }
+  .tile .tt span { color: var(--muted); font-size: 11.5px; }
+  .tile:has(input.cb:checked) { border-color: rgba(60,210,160,.45); background: rgba(34,167,125,.10); }
+  .tile:has(input.cb:checked) .ti { background: linear-gradient(135deg, var(--neon), var(--neon2)); box-shadow: var(--glow); border-color: transparent; }
+  .tile.count { cursor: default; }
+  .tile.count .big { font-size: 24px; font-weight: 800; min-width: 34px; text-align: center; color: #dfffee; }
+
+  /* переключатели */
+  .opt { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; color: #ddd6f5; }
+  .sw { position: relative; width: 40px; height: 22px; border-radius: 22px; background: rgba(255,255,255,.08); border: 1px solid var(--line2); transition: .2s; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #bdb3dc; transition: .2s; }
+  input.cb { display: none; }
+  input.cb:checked + .sw { background: linear-gradient(90deg, var(--neon), var(--neon2)); border-color: transparent; box-shadow: var(--glow); }
+  input.cb:checked + .sw::after { left: 20px; background: #fff; }
+
+  /* ползунки */
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 6px; outline: none; cursor: pointer;
+    background: linear-gradient(90deg, var(--neon), var(--neon2)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+    border: 3px solid var(--neon); box-shadow: 0 0 8px rgba(34,167,125,.5); }
+  .num { display: flex; align-items: center; gap: 10px; }
+  .num input[type=range] { width: 120px; }
+  .num b { min-width: 22px; text-align: center; }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  /* дополнительные настройки */
+  details.more { margin-top: 18px; }
+  details.more summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: #cfc7ea; font-size: 13px;
+    padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); transition: .2s; }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary:hover { border-color: var(--cyan); box-shadow: var(--glow-cyan); color: #fff; }
+  details.more summary .chev { transition: transform .2s; }
+  details.more[open] summary .chev { transform: rotate(90deg); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
+  .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .field input, .field select, .slot select, .slot .fname { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px;
+    background: rgba(3, 12, 9, .7); border: 1px solid var(--line2); outline: none; transition: .2s; }
+  .field input:focus, .field select:focus, .slot select:focus, .slot .fname:focus { border-color: var(--neon); box-shadow: 0 0 0 1px var(--neon), 0 0 10px rgba(34,167,125,.3); }
+  select option, select optgroup { background: #0a1a15; }
+  .field .inline { display: flex; gap: 6px; }
+  .field input[type=range], .egrid .field input[type=range] { height: 6px !important; padding: 0; border: 0; margin: 14px 0 8px; box-shadow: none;
+    background: linear-gradient(90deg, var(--neon), var(--neon2)); }
+  .field .inline input { flex: 1; }
+
+  /* ---------- прогресс ---------- */
+  .status { display: none; }
+  .status.show { display: block; animation: pop .25s ease; }
+  .status.done .msg { margin-bottom: 0; }
+  .status .xbtn { margin-left: 8px; width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line2); background: transparent; color: var(--muted); cursor: pointer; }
+  .status .xbtn:hover { color: #fff; border-color: var(--cyan); }
+  .status details.qdone > summary { list-style: none; } .status details.qdone > summary::-webkit-details-marker { display: none; }
+  .msg { display: flex; align-items: center; gap: 12px; font-size: 15.5px; font-weight: 550; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.12); border-top-color: var(--neon2); border-right-color: var(--neon);
+    animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .bar { height: 8px; background: rgba(255,255,255,.06); border-radius: 8px; overflow: hidden; margin-top: 14px; }
+  .bar > i { display: block; height: 100%; width: 0; border-radius: 8px; transition: width .4s;
+    background: linear-gradient(90deg, var(--cyan), var(--neon), var(--neon2)); background-size: 200% 100%; animation: shine 2s linear infinite;
+    box-shadow: 0 0 8px rgba(34,167,125,.45); }
+  @keyframes shine { to { background-position: -200% 0; } }
+  .bar.indet > i { width: 30% !important; animation: ind 1.3s ease-in-out infinite, shine 2s linear infinite; }
+  @keyframes ind { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+  .elapsed { color: var(--muted); font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .err { color: var(--err); margin-top: 12px; white-space: pre-wrap; text-shadow: 0 0 10px rgba(255,79,123,.35); }
+  .err:empty { display: none; }
+  .log { margin-top: 10px; max-height: 190px; overflow: auto; background: rgba(2, 8, 6, .75); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    font: 12px/1.55 "Cascadia Mono", Consolas, monospace; color: #9fc4b6; white-space: pre-wrap; }
+
+  /* ---------- клипы ---------- */
+  .sect { display: flex; align-items: center; gap: 10px; margin: 26px 0 14px; }
+  .sect h2 { font-size: 16px; margin: 0; font-weight: 700; }
+  .sect h2::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 10px; vertical-align: middle;
+    background: var(--neon2); box-shadow: var(--glow-pink); }
+  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+  .clip { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column;
+    animation: pop .3s ease; transition: transform .2s, box-shadow .2s, border-color .2s; }
+  .clip:hover { transform: translateY(-3px); border-color: rgba(60,210,160,.4); box-shadow: 0 18px 40px rgba(0,0,0,.45), 0 0 22px rgba(34,167,125,.14); }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } }
+  .clip video { width: 100%; background: #000; display: block; aspect-ratio: 16/9; object-fit: contain; }
+  .clip.vert video { aspect-ratio: 9/16; max-height: 430px; }
+  .clip .info { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 7px; flex: 1; }
+  .clip .t { font-weight: 650; }
+  .clip .meta { color: var(--muted); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill { background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 20px; padding: 1px 9px; }
+  .pill.ai { color: var(--cyan); border-color: rgba(41,231,255,.35); }
+  .clip .acts { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; border: 1px dashed var(--line2); border-radius: 16px; }
+
+  .hist { display: flex; flex-direction: column; gap: 8px; }
+  .hitem { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; transition: .2s; }
+  .hitem:hover { border-color: var(--line2); }
+  .hitem .ht { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hitem .hm { color: var(--muted); font-size: 12px; }
+  .note { background: rgba(34,167,125,.08); border: 1px solid rgba(60,210,160,.28); color: #cdeee1; padding: 11px 14px; border-radius: 14px; font-size: 13px; margin-top: 14px; }
+  a { color: var(--cyan); }
+
+  /* ---------- редактор сплит-экрана ---------- */
+  .modal-bg { position: fixed; inset: 0; background: rgba(2, 6, 5, .9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+  .modal-bg.show { display: flex; animation: pop .2s ease; }
+  .modal { background: linear-gradient(180deg, rgba(14, 38, 31, .97), rgba(7, 20, 16, .97)); border: 1px solid var(--line2); border-radius: 22px; width: min(1000px, 100%);
+    max-height: 100%; overflow: auto; padding: 22px 24px; display: grid; grid-template-columns: 240px 1fr; gap: 24px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .modal h3 { margin: 0 0 4px; font-size: 19px; font-weight: 750; }
+  .phone { width: 220px; aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; border: 3px solid rgba(255,255,255,.12); display: flex; flex-direction: column; background: #000;
+    box-shadow: 0 0 0 6px rgba(0,0,0,.5), 0 0 24px rgba(34,167,125,.2); }
+  .phone .part { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: #fff; padding: 6px;
+    border-bottom: 1px dashed rgba(255,255,255,.4); overflow: hidden; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
+  .phone .part:last-child { border-bottom: none; }
+  .p0 { background: linear-gradient(135deg, #136b52, #22a77d); } .p1 { background: linear-gradient(135deg, #145a6d, #1f86a0); } .p2 { background: linear-gradient(135deg, #5c6b1a, #9aae35); }
+  .seg { display: inline-flex; background: rgba(3,12,9,.7); border: 1px solid var(--line2); border-radius: 12px; padding: 4px; gap: 4px; }
+  .seg button { border: 0; background: transparent; padding: 8px 16px; border-radius: 9px; cursor: pointer; color: #cfc7ea; transition: .2s; }
+  .seg button:hover { color: #fff; }
+  .seg button.on { background: linear-gradient(135deg, var(--neon), var(--neon2)); color: #fff; font-weight: 650; box-shadow: var(--glow); }
+  .slot { background: rgba(255,255,255,.03); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; display: grid; grid-template-columns: 84px 1fr; gap: 8px 12px; align-items: center; }
+  .slot .lbl { font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 10px currentColor; }
+  .slot select { width: auto; min-width: 200px; flex: 1; }
+  .slot .line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .slot .fname { flex: 1; min-width: 160px; width: auto; }
+  .mrow { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .mfoot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  @media (max-width: 760px) { .modal { grid-template-columns: 1fr; } .phone { margin: 0 auto; } }
+
+  /* ---------- пресеты, формат, очередь ---------- */
+  .hero-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .presets { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+  .presets .lbl { color: var(--muted); font-size: 12px; margin-right: 2px; }
+  .pchip { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(255,255,255,.03);
+    cursor: pointer; font-size: 12.5px; color: #cfe9de; transition: .2s; }
+  .pchip:hover { border-color: var(--cyan); color: #fff; }
+  .pchip.on { background: linear-gradient(135deg, #1b8d69, #186f86); border-color: transparent; color: #fff; }
+  .queue { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .qitem { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(3,12,9,.55); font-size: 13px; }
+  .qitem .qt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d6efe5; }
+  .qitem .qs { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .qitem .qs.run { color: var(--cyan); } .qitem .qs.done { color: var(--ok); } .qitem .qs.error { color: var(--err); }
+  .qitem button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; padding: 2px 6px; }
+  .qitem button:hover { color: #fff; }
+  .linkbtn { background: none; border: 0; color: var(--cyan); cursor: pointer; font-size: 13px; padding: 0; text-decoration: underline dotted; text-underline-offset: 3px; }
+  textarea.tc { width: 100%; min-height: 84px; margin-top: 8px; border-radius: 12px; background: rgba(3,12,9,.7); border: 1px solid var(--line2);
+    color: var(--text); padding: 10px 12px; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; outline: none; resize: vertical; }
+  textarea.tc:focus { border-color: var(--neon); }
+  .tile .seg { width: 100%; margin-top: 8px; display: flex; }
+  .tile .seg button { flex: 1; padding: 6px 4px; font-size: 12px; }
+  .tile select.mini { width: 100%; margin-top: 8px; height: 32px; border-radius: 9px; background: rgba(3,12,9,.7); border: 1px solid var(--line2); padding: 0 8px; outline: none; }
+
+  .design-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+  .dbox { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: rgba(255,255,255,.02); display: flex; flex-direction: column; gap: 8px; }
+  .dbox .dh { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13.5px; }
+  .dbox .dh .spacer { flex: 1; }
+  .dbox .hint { line-height: 1.35; }
+  .dbox input[type=text], .dbox select { height: 36px; border-radius: 10px; background: rgba(3,12,9,.7); border: 1px solid var(--line2); padding: 0 10px; outline: none; width: 100%; }
+  .dbox .row2 { display: flex; gap: 6px; align-items: center; }
+  .dbox .row2 > *:first-child { flex: 1; min-width: 0; }
+  @media (max-width: 900px) { .dbox[style*="span 2"] { grid-column: span 1 !important; } }
+  .fileval { font-size: 12px; color: #cfe9de; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- карточка клипа: выбор для склейки ---------- */
+  .clip { position: relative; }
+  .clip .pick { position: absolute; top: 10px; left: 10px; z-index: 2; width: 30px; height: 30px; border-radius: 9px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+  .clip .pick.on { background: linear-gradient(135deg, #1b8d69, #186f86); border-color: transparent; }
+  .clip.sel { border-color: rgba(60,210,160,.6); box-shadow: 0 0 0 1px rgba(60,210,160,.35); }
+  .concatbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 40;
+    display: none; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 16px; border: 1px solid var(--line2);
+    background: rgba(8,24,19,.96); box-shadow: 0 20px 50px rgba(0,0,0,.55); max-width: calc(100vw - 40px); flex-wrap: wrap; }
+  .concatbar.show { display: flex; animation: pop .2s ease; }
+  .concatbar .order { display: flex; gap: 4px; flex-wrap: wrap; }
+  .concatbar .order span { padding: 2px 8px; border-radius: 8px; background: rgba(34,167,125,.18); font-size: 12px; }
+  .concatbar select { height: 34px; border-radius: 10px; background: rgba(3,12,9,.8); border: 1px solid var(--line2); padding: 0 8px; outline: none; }
+
+  /* ---------- редактор клипа ---------- */
+  .emodal { grid-template-columns: 320px 1fr; }
+  .eprev video { width: 100%; border-radius: 14px; background: #000; max-height: 560px; }
+  .trim { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .tbox { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,.02); }
+  .tbox .tv { font-size: 20px; font-weight: 750; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  .tbox .tb { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tbox .tb button { height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line2); background: rgba(255,255,255,.03); cursor: pointer; font-size: 12px; }
+  .tbox .tb button:hover { border-color: var(--cyan); }
+  .egrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .egrid .field input, .egrid .field select { height: 38px; }
+  textarea.subs { width: 100%; min-height: 120px; border-radius: 12px; background: rgba(3,12,9,.7); border: 1px solid var(--line2); color: var(--text);
+    padding: 10px 12px; font: 13px/1.6 "Segoe UI", system-ui, sans-serif; outline: none; resize: vertical; }
+  @media (max-width: 860px) { .emodal { grid-template-columns: 1fr; } .egrid, .trim { grid-template-columns: 1fr; } }
+  .opv { position: relative; border-radius: 14px; overflow: hidden; background: #000; }
+  .opv img { width: 100%; display: block; }
+  .opv .band { position: absolute; left: 0; right: 0; border: 2px dashed #ffd166; background: rgba(255,209,102,.18); pointer-events: none; }
+  .opv .band span { position: absolute; right: 6px; top: -22px; font-size: 11px; background: #ffd166; color: #1a1a1a; padding: 1px 6px; border-radius: 6px; }
+  .ostep { display: none; } .ostep.on { display: block; }
+
+  /* ---------- вкладки и библиотека ---------- */
+  .tabs { display: flex; gap: 6px; margin: -6px 0 18px; }
+  .tab { height: 40px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.02);
+    cursor: pointer; color: #cfe9de; font-weight: 600; transition: .2s; display: inline-flex; align-items: center; gap: 8px; }
+  .tab:hover { border-color: var(--line2); color: #fff; }
+  .tab.on { background: linear-gradient(135deg, #1b8d69, #186f86); border-color: transparent; color: #fff; }
+  .tab .cnt { font-size: 11px; background: rgba(0,0,0,.25); padding: 1px 7px; border-radius: 10px; font-weight: 600; }
+  .libbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .libbar .search2 { flex: 1; min-width: 220px; height: 42px; border-radius: 12px; background: rgba(3,12,9,.75); border: 1px solid var(--line2);
+    padding: 0 14px; outline: none; font-size: 14px; }
+  .libbar .search2:focus { border-color: var(--neon); }
+  .libbar select { height: 42px; border-radius: 12px; background: rgba(3,12,9,.75); border: 1px solid var(--line2); padding: 0 10px; outline: none; }
+  .kinds { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .kchip { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.02); cursor: pointer;
+    font-size: 12.5px; color: #cfe9de; }
+  .kchip.on { border-color: rgba(60,210,160,.6); background: rgba(34,167,125,.16); color: #fff; }
+  .kchip b { font-weight: 600; opacity: .7; margin-left: 4px; }
+  .libsum { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .dayh { margin: 22px 0 10px; font-weight: 700; font-size: 14px; color: #d8f3e8; display: flex; align-items: center; gap: 10px; }
+  .dayh::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+  .lcard { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column;
+    position: relative; transition: transform .15s, border-color .15s; }
+  .lcard:hover { transform: translateY(-2px); border-color: rgba(60,210,160,.4); }
+  .lcard.sel { border-color: rgba(60,210,160,.7); box-shadow: 0 0 0 1px rgba(60,210,160,.4); }
+  .lthumb { position: relative; background: #000; aspect-ratio: 9/12; cursor: pointer; overflow: hidden; }
+  .lthumb img, .lthumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .lthumb .play { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: .2s; background: rgba(0,0,0,.25); }
+  .lthumb:hover .play { opacity: 1; }
+  .lthumb .play span { width: 52px; height: 52px; border-radius: 50%; background: rgba(27,141,105,.92); display: grid; place-items: center; font-size: 20px; }
+  .ldur { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.7); font-size: 11.5px; padding: 1px 7px; border-radius: 7px; }
+  .lkind { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.7); font-size: 11px; padding: 1px 7px; border-radius: 7px; }
+  .lsel { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,.45);
+    background: rgba(0,0,0,.45); cursor: pointer; display: grid; place-items: center; font-size: 14px; color: #fff; }
+  .lcard.sel .lsel { background: linear-gradient(135deg, #1b8d69, #186f86); border-color: transparent; }
+  .linfo { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .linfo .lt { font-weight: 600; font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .linfo .lg { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lacts { display: flex; gap: 5px; margin-top: auto; padding-top: 8px; }
+  .lacts .btn { flex: 1; padding: 0 6px; }
+  .lacts a.btn.dl { flex: 2; }
+  .libempty { text-align: center; color: var(--muted); padding: 60px 20px; border: 1px dashed var(--line2); border-radius: 16px; }
+  .bulkbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 40; display: none; align-items: center; gap: 10px;
+    padding: 10px 12px 10px 16px; border-radius: 16px; border: 1px solid var(--line2); background: rgba(8,24,19,.96); box-shadow: 0 20px 50px rgba(0,0,0,.55); }
+  .bulkbar.show { display: flex; animation: pop .2s ease; }
+  .owait { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: #cfe9de; }
+  .insbox { margin-top: 16px; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.02); }
+  .insbox h4 { margin: 0 0 4px; font-size: 13.5px; } .insbox .hint { margin: 0 0 8px; }
+  .insrow { display: grid; grid-template-columns: 74px 1fr; gap: 12px; padding: 10px; border-radius: 12px; border: 1px solid var(--line2);
+    background: rgba(3,12,9,.55); margin-top: 8px; }
+  .insprev { position: relative; width: 74px; border-radius: 8px; background: linear-gradient(160deg,#16362b,#0c1f19); border: 1px solid var(--line2); overflow: hidden; align-self: start; }
+  .insprev i { position: absolute; left: 50%; transform: translate(-50%,-50%); border-radius: 3px; background: linear-gradient(135deg,#2fc495,#1f86a0); box-shadow: 0 0 8px rgba(47,196,149,.5); }
+  .insf { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px 10px; align-items: end; }
+  .insf .wide { grid-column: span 3; } .insf label { font-size: 11.5px; color: var(--muted); display: block; margin-bottom: 3px; }
+  .insf input[type=text], .insf select { width: 100%; height: 32px; border-radius: 9px; border: 1px solid var(--line2); background: rgba(3,12,9,.7); color: #e8fff5; padding: 0 8px; font-size: 12.5px; }
+  .insf input[type=range] { width: 100%; }
+  .insf label.opt { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 12.5px; color: #cfe9de; }
+  .insname { height: 32px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #insEdBg { z-index: 60; }
+  .insed { background: linear-gradient(180deg, rgba(14,38,31,.98), rgba(7,20,16,.98)); border: 1px solid var(--line2); border-radius: 22px;
+    width: min(900px, 100%); max-height: 100%; overflow: auto; padding: 20px 22px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .insed h3 { margin: 0 0 4px; } .insed .hint { margin: 0 0 12px; }
+  .cropwrap { position: relative; margin: 0 auto; background: #000; border-radius: 12px; overflow: hidden; user-select: none; touch-action: none; }
+  .cropwrap video, .cropwrap img { display: block; width: 100%; height: 100%; object-fit: fill; }
+  .cropbox { position: absolute; border: 2px solid #3cf0b0; box-shadow: 0 0 0 9999px rgba(0,0,0,.6); cursor: move; }
+  .cropbox .hd { position: absolute; background: #3cf0b0; border-radius: 4px; }
+  .cropbox .hd.l, .cropbox .hd.r { width: 8px; height: 38px; top: 50%; margin-top: -19px; cursor: ew-resize; }
+  .cropbox .hd.l { left: -5px; } .cropbox .hd.r { right: -5px; }
+  .cropbox .hd.t, .cropbox .hd.b { height: 8px; width: 38px; left: 50%; margin-left: -19px; cursor: ns-resize; }
+  .cropbox .hd.t { top: -5px; } .cropbox .hd.b { bottom: -5px; }
+  .cropbox .sz { position: absolute; left: 6px; top: 6px; font-size: 11px; background: rgba(0,0,0,.6); padding: 2px 6px; border-radius: 6px; color: #cfe9de; }
+  .edrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .edrow .lbl { font-size: 12px; color: var(--muted); min-width: 92px; }
+  .trimbar { position: relative; height: 34px; margin-top: 12px; }
+  .trimbar input[type=range] { position: absolute; left: 0; right: 0; top: 8px; width: 100%; pointer-events: none; background: transparent; -webkit-appearance: none; height: 6px; }
+  .trimbar input[type=range]::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; width: 16px; height: 22px; border-radius: 5px; background: #3cf0b0; cursor: ew-resize; }
+  .trimfill { position: absolute; top: 8px; height: 6px; border-radius: 3px; background: linear-gradient(90deg,#1b8d69,#1f86a0); }
+  .trimtrack { position: absolute; left: 0; right: 0; top: 8px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); }
+  .vtabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 16px; padding: 10px; border-radius: 14px;
+    border: 1px solid var(--line); background: rgba(255,255,255,.02); }
+  .vtabs .lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .vtab { height: 32px; padding: 0 10px 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(3,12,9,.6); cursor: pointer;
+    color: #cfe9de; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  .vtab.on { background: linear-gradient(135deg, #1b8d69, #186f86); border-color: transparent; color: #fff; font-weight: 600; }
+  .vtab .x { opacity: .6; padding: 0 2px; } .vtab .x:hover { opacity: 1; }
+
+</style>
+</head>
+<body>
+<div class="jungle" aria-hidden="true"><div class="j-far"><svg viewBox="0 0 1600 420" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="ff3"><stop offset="0" stop-color="#d8ffb0"/><stop offset=".4" stop-color="#7dff9a" stop-opacity=".7"/><stop offset="1" stop-color="#3cff8a" stop-opacity="0"/></radialGradient></defs><path d="M-7.835708300492357,420 L16.164291699507643,117.43715653734967 L40.16429169950764,117.43715653734967 L64.16429169950764,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="14" cy="160" rx="63" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="55" cy="93" rx="62" ry="29" fill="#0b2a20" opacity=".45"/><ellipse cx="92" cy="171" rx="51" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="-24" cy="126" rx="73" ry="38" fill="#0b2a20" opacity=".45"/><ellipse cx="25" cy="116" rx="48" ry="33" fill="#0b2a20" opacity=".45"/><path d="M94.51624071309988,420 L118.51624071309988,179.28616797672905 L142.51624071309988,179.28616797672905 L166.51624071309988,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="170" cy="151" rx="48" ry="26" fill="#0b2a20" opacity=".45"/><ellipse cx="157" cy="178" rx="54" ry="33" fill="#0b2a20" opacity=".45"/><ellipse cx="75" cy="215" rx="45" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="96" cy="167" rx="61" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="113" cy="186" rx="61" ry="25" fill="#0b2a20" opacity=".45"/><path d="M156.25597450010733,420 L180.25597450010733,98.98960049867065 L204.25597450010733,98.98960049867065 L228.25597450010733,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="212" cy="117" rx="74" ry="33" fill="#0b2a20" opacity=".45"/><ellipse cx="242" cy="90" rx="70" ry="37" fill="#0b2a20" opacity=".45"/><ellipse cx="249" cy="97" rx="53" ry="39" fill="#0b2a20" opacity=".45"/><ellipse cx="153" cy="159" rx="76" ry="24" fill="#0b2a20" opacity=".45"/><ellipse cx="156" cy="134" rx="50" ry="24" fill="#0b2a20" opacity=".45"/><path d="M298.93011203759477,420 L322.93011203759477,132.53910476770784 L346.93011203759477,132.53910476770784 L370.93011203759477,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="376" cy="114" rx="56" ry="34" fill="#0b2a20" opacity=".45"/><ellipse cx="267" cy="121" rx="67" ry="38" fill="#0b2a20" opacity=".45"/><ellipse cx="401" cy="113" rx="60" ry="36" fill="#0b2a20" opacity=".45"/><ellipse cx="335" cy="164" rx="48" ry="23" fill="#0b2a20" opacity=".45"/><ellipse cx="280" cy="106" rx="62" ry="31" fill="#0b2a20" opacity=".45"/><path d="M388.1245304709421,420 L412.1245304709421,176.5512285356866 L436.1245304709421,176.5512285356866 L460.1245304709421,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="380" cy="165" rx="74" ry="40" fill="#0b2a20" opacity=".45"/><ellipse cx="484" cy="155" rx="42" ry="39" fill="#0b2a20" opacity=".45"/><ellipse cx="419" cy="215" rx="53" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="426" cy="185" rx="64" ry="22" fill="#0b2a20" opacity=".45"/><ellipse cx="452" cy="223" rx="47" ry="30" fill="#0b2a20" opacity=".45"/><path d="M503.36005415180045,420 L527.3600541518005,135.15166530387103 L551.3600541518005,135.15166530387103 L575.3600541518005,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="497" cy="120" rx="61" ry="22" fill="#0b2a20" opacity=".45"/><ellipse cx="594" cy="177" rx="68" ry="37" fill="#0b2a20" opacity=".45"/><ellipse cx="557" cy="142" rx="64" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="607" cy="178" rx="50" ry="38" fill="#0b2a20" opacity=".45"/><ellipse cx="574" cy="175" rx="73" ry="29" fill="#0b2a20" opacity=".45"/><path d="M617.7927041932542,420 L641.7927041932542,59.22535832062499 L665.7927041932542,59.22535832062499 L689.7927041932542,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="681" cy="98" rx="71" ry="29" fill="#0b2a20" opacity=".45"/><ellipse cx="685" cy="36" rx="54" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="585" cy="61" rx="66" ry="33" fill="#0b2a20" opacity=".45"/><ellipse cx="616" cy="114" rx="67" ry="28" fill="#0b2a20" opacity=".45"/><ellipse cx="676" cy="80" rx="61" ry="29" fill="#0b2a20" opacity=".45"/><path d="M728.9932209391571,420 L752.9932209391571,97.23755811069162 L776.9932209391571,97.23755811069162 L800.9932209391571,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="793" cy="136" rx="79" ry="22" fill="#0b2a20" opacity=".45"/><ellipse cx="781" cy="134" rx="50" ry="29" fill="#0b2a20" opacity=".45"/><ellipse cx="702" cy="85" rx="55" ry="24" fill="#0b2a20" opacity=".45"/><ellipse cx="730" cy="149" rx="62" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="830" cy="118" rx="80" ry="33" fill="#0b2a20" opacity=".45"/><path d="M822.5716932913608,420 L846.5716932913608,187.80864173243572 L870.5716932913608,187.80864173243572 L894.5716932913608,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="872" cy="226" rx="42" ry="39" fill="#0b2a20" opacity=".45"/><ellipse cx="811" cy="200" rx="47" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="874" cy="163" rx="78" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="862" cy="212" rx="55" ry="27" fill="#0b2a20" opacity=".45"/><ellipse cx="880" cy="208" rx="51" ry="35" fill="#0b2a20" opacity=".45"/><path d="M896.7624298752224,420 L920.7624298752224,197.75800493659023 L944.7624298752224,197.75800493659023 L968.7624298752224,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="897" cy="172" rx="46" ry="36" fill="#0b2a20" opacity=".45"/><ellipse cx="917" cy="249" rx="70" ry="23" fill="#0b2a20" opacity=".45"/><ellipse cx="1001" cy="253" rx="43" ry="38" fill="#0b2a20" opacity=".45"/><ellipse cx="923" cy="211" rx="79" ry="26" fill="#0b2a20" opacity=".45"/><ellipse cx="936" cy="252" rx="69" ry="30" fill="#0b2a20" opacity=".45"/><path d="M1042.7292475819377,420 L1066.7292475819377,69.32863325454713 L1090.7292475819377,69.32863325454713 L1114.7292475819377,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1093" cy="50" rx="65" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="1037" cy="44" rx="61" ry="24" fill="#0b2a20" opacity=".45"/><ellipse cx="1071" cy="99" rx="58" ry="27" fill="#0b2a20" opacity=".45"/><ellipse cx="1090" cy="77" rx="71" ry="32" fill="#0b2a20" opacity=".45"/><ellipse cx="1148" cy="125" rx="69" ry="26" fill="#0b2a20" opacity=".45"/><path d="M1095.8321131928035,420 L1119.8321131928035,57.16806136536343 L1143.8321131928035,57.16806136536343 L1167.8321131928035,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1172" cy="83" rx="54" ry="27" fill="#0b2a20" opacity=".45"/><ellipse cx="1158" cy="78" rx="64" ry="33" fill="#0b2a20" opacity=".45"/><ellipse cx="1167" cy="44" rx="50" ry="40" fill="#0b2a20" opacity=".45"/><ellipse cx="1190" cy="106" rx="42" ry="23" fill="#0b2a20" opacity=".45"/><ellipse cx="1100" cy="65" rx="65" ry="24" fill="#0b2a20" opacity=".45"/><path d="M1226.4988904349304,420 L1250.4988904349304,188.40114622618177 L1274.4988904349304,188.40114622618177 L1298.4988904349304,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1205" cy="219" rx="62" ry="33" fill="#0b2a20" opacity=".45"/><ellipse cx="1245" cy="201" rx="48" ry="28" fill="#0b2a20" opacity=".45"/><ellipse cx="1297" cy="234" rx="43" ry="24" fill="#0b2a20" opacity=".45"/><ellipse cx="1306" cy="215" rx="71" ry="26" fill="#0b2a20" opacity=".45"/><ellipse cx="1252" cy="182" rx="72" ry="29" fill="#0b2a20" opacity=".45"/><path d="M1338.2194617553102,420 L1362.2194617553102,41.73110771577808 L1386.2194617553102,41.73110771577808 L1410.2194617553102,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1350" cy="61" rx="70" ry="39" fill="#0b2a20" opacity=".45"/><ellipse cx="1364" cy="45" rx="44" ry="38" fill="#0b2a20" opacity=".45"/><ellipse cx="1315" cy="19" rx="63" ry="31" fill="#0b2a20" opacity=".45"/><ellipse cx="1400" cy="39" rx="71" ry="23" fill="#0b2a20" opacity=".45"/><ellipse cx="1334" cy="71" rx="43" ry="27" fill="#0b2a20" opacity=".45"/><path d="M1447.499829663701,420 L1471.499829663701,88.96306594854673 L1495.499829663701,88.96306594854673 L1519.499829663701,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1453" cy="72" rx="54" ry="35" fill="#0b2a20" opacity=".45"/><ellipse cx="1465" cy="70" rx="68" ry="32" fill="#0b2a20" opacity=".45"/><ellipse cx="1542" cy="144" rx="77" ry="30" fill="#0b2a20" opacity=".45"/><ellipse cx="1526" cy="86" rx="53" ry="29" fill="#0b2a20" opacity=".45"/><ellipse cx="1544" cy="139" rx="50" ry="29" fill="#0b2a20" opacity=".45"/><path d="M1530.9338540840672,420 L1554.9338540840672,141.8701151883547 L1578.9338540840672,141.8701151883547 L1602.9338540840672,420 Z" fill="#0b2a20" opacity=".5"/><ellipse cx="1552" cy="147" rx="48" ry="32" fill="#0b2a20" opacity=".45"/><ellipse cx="1609" cy="161" rx="73" ry="32" fill="#0b2a20" opacity=".45"/><ellipse cx="1522" cy="180" rx="75" ry="27" fill="#0b2a20" opacity=".45"/><ellipse cx="1500" cy="158" rx="62" ry="32" fill="#0b2a20" opacity=".45"/><ellipse cx="1632" cy="170" rx="72" ry="23" fill="#0b2a20" opacity=".45"/><circle cx="856" cy="312" r="8.1" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="2.7s" begin="2.9s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;10 -10;0 0" dur="5.4s" repeatCount="indefinite"/></circle><circle cx="961" cy="106" r="13.1" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.1s" begin="1.0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-7 6;0 0" dur="8.2s" repeatCount="indefinite"/></circle><circle cx="826" cy="305" r="10.5" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.3s" begin="3.9s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;4 -0;0 0" dur="6.7s" repeatCount="indefinite"/></circle><circle cx="845" cy="291" r="12.8" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.8s" begin="1.6s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;8 4;0 0" dur="9.6s" repeatCount="indefinite"/></circle><circle cx="1224" cy="318" r="13.8" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.7s" begin="3.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;3 1;0 0" dur="9.4s" repeatCount="indefinite"/></circle><circle cx="1052" cy="317" r="10.7" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.6s" begin="0.6s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;6 12;0 0" dur="7.1s" repeatCount="indefinite"/></circle><circle cx="651" cy="114" r="9.0" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.6s" begin="1.2s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;11 -11;0 0" dur="7.1s" repeatCount="indefinite"/></circle><circle cx="570" cy="97" r="12.4" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.4s" begin="0.7s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-11 -1;0 0" dur="8.9s" repeatCount="indefinite"/></circle><circle cx="901" cy="351" r="7.8" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="2.8s" begin="0.7s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-7 -6;0 0" dur="5.5s" repeatCount="indefinite"/></circle><circle cx="1061" cy="250" r="9.2" fill="url(#ff3)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.0s" begin="1.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-8 6;0 0" dur="5.9s" repeatCount="indefinite"/></circle></svg></div><div class="j-top"><svg viewBox="0 0 1600 140" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg"><g transform="translate(180,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="7s" begin="0s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C14,38.5 -8.4,77.0 0,110" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C14,38.5 -8.4,77.0 0,110" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C7.902585211071257,-7.902585211071257 19.19199265545877,-5.644703722193755 22.57881488877502,0 C19.19199265545877,5.644703722193755 7.902585211071257,7.902585211071257 0,0Z" transform="translate(2.1,6.9) rotate(151)" fill="#071d15"/><path d="M0,0 C7.6138627393859535,-7.6138627393859535 18.490809509937318,-5.438473385275682 21.753893541102727,0 C18.490809509937318,5.438473385275682 7.6138627393859535,7.6138627393859535 0,0Z" transform="translate(4.0,42.6) rotate(36)" fill="#071d15"/></g></g><g transform="translate(420,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="8.5s" begin="1.5s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-12,24.5 7.199999999999999,49.0 0,70" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-12,24.5 7.199999999999999,49.0 0,70" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C9.327159813724352,-9.327159813724352 22.65167383333057,-6.662257009803109 26.649028039212435,0 C22.65167383333057,6.662257009803109 9.327159813724352,9.327159813724352 0,0Z" transform="translate(-1.8,4.4) rotate(148)" fill="#071d15"/></g></g><g transform="translate(650,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="7.7s" begin="0.7s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C12,33.25 -7.199999999999999,66.5 0,95" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C12,33.25 -7.199999999999999,66.5 0,95" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C7.036714917220553,-7.036714917220553 17.0891647989642,-5.026224940871824 20.104899763487296,0 C17.0891647989642,5.026224940871824 7.036714917220553,7.036714917220553 0,0Z" transform="translate(1.8,6.0) rotate(181)" fill="#071d15"/><path d="M0,0 C9.619481247575285,-9.619481247575285 23.361597315539978,-6.871058033982346 27.484232135929386,0 C23.361597315539978,6.871058033982346 9.619481247575285,9.619481247575285 0,0Z" transform="translate(2.9,41.5) rotate(22)" fill="#071d15"/></g></g><g transform="translate(950,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="9.2s" begin="2.2s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-14,28.0 8.4,56.0 0,80" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-14,28.0 8.4,56.0 0,80" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C6.528222014588021,-6.528222014588021 15.85425346399948,-4.66301572470573 18.65206289882292,0 C15.85425346399948,4.66301572470573 6.528222014588021,6.528222014588021 0,0Z" transform="translate(-2.1,5.0) rotate(159)" fill="#071d15"/><path d="M0,0 C9.579584704071488,-9.579584704071488 23.264705709887902,-6.842560502908206 27.370242011632826,0 C23.264705709887902,6.842560502908206 9.579584704071488,9.579584704071488 0,0Z" transform="translate(-2.3,40.5) rotate(-3)" fill="#071d15"/></g></g><g transform="translate(1180,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="8.1s" begin="1.1s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C16,42.0 -9.6,84.0 0,120" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C16,42.0 -9.6,84.0 0,120" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C7.216901513184016,-7.216901513184016 17.52676081773261,-5.154929652274298 20.61971860909719,0 C17.52676081773261,5.154929652274298 7.216901513184016,7.216901513184016 0,0Z" transform="translate(2.4,7.6) rotate(175)" fill="#071d15"/><path d="M0,0 C7.766436906542748,-7.766436906542748 18.861346773032388,-5.54745493324482 22.18981973297928,0 C18.861346773032388,5.54745493324482 7.766436906542748,7.766436906542748 0,0Z" transform="translate(4.9,43.2) rotate(21)" fill="#071d15"/><path d="M0,0 C9.759031784857344,-9.759031784857344 23.70050576322498,-6.970736989183818 27.882947956735272,0 C23.70050576322498,6.970736989183818 9.759031784857344,9.759031784857344 0,0Z" transform="translate(-0.1,77.9) rotate(149)" fill="#071d15"/></g></g><g transform="translate(1420,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.2 0 0;2.2 0 0;-2.2 0 0" dur="7.3s" begin="0.3s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-10,26.25 6.0,52.5 0,75" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-10,26.25 6.0,52.5 0,75" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C6.597978758418712,-6.597978758418712 16.02366269901687,-4.71284197029908 18.85136788119632,0 C16.02366269901687,4.71284197029908 6.597978758418712,6.597978758418712 0,0Z" transform="translate(-1.5,4.7) rotate(168)" fill="#071d15"/></g></g></svg></div><div class="j-left"><svg viewBox="0 0 400 1000" preserveAspectRatio="xMinYMin slice" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="ff"><stop offset="0" stop-color="#d8ffb0"/><stop offset=".4" stop-color="#7dff9a" stop-opacity=".7"/><stop offset="1" stop-color="#3cff8a" stop-opacity="0"/></radialGradient></defs><defs><radialGradient id="MIST" cx="28%" cy="42%" r="62%"><stop offset="0" stop-color="#1a5c45" stop-opacity=".85"/><stop offset=".55" stop-color="#103d2f" stop-opacity=".55"/><stop offset="1" stop-color="#0a2a20" stop-opacity="0"/></radialGradient></defs><rect x="-40" y="-40" width="480" height="1080" fill="url(#MIST)"/><path d="M-30.0,1010 C-18.0,600.0 0.0,300.0 8.400000000000002,-20 L56.4,-20 C66.0,350.0 84.0,650.0 114.0,1010 Z" fill="#03100b"/><path d="M-30.0,1010 C-18.0,600.0 0.0,300.0 8.400000000000002,-20 L56.4,-20 C66.0,350.0 84.0,650.0 114.0,1010 Z" fill="none" stroke="rgba(80,255,190,.16)" stroke-width="1.2"/><path d="M48.0,280.0 C152.0,240.0 230.0,228.0 308.0,256.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,280.0 C152.0,240.0 230.0,228.0 308.0,256.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C12.626566032307124,-12.626566032307124 30.66451750703159,-9.018975737362233 36.07590294944893,0 C30.66451750703159,9.018975737362233 12.626566032307124,12.626566032307124 0,0Z" transform="translate(148.8,248.8) rotate(296)" fill="#03100b"/><path d="M0,0 C10.30764039255873,-10.30764039255873 25.032840953356914,-7.362600280399093 29.45040112159637,0 C25.032840953356914,7.362600280399093 10.30764039255873,10.30764039255873 0,0Z" transform="translate(148.8,248.8) rotate(94)" fill="#03100b"/><path d="M0,0 C12.800524421754352,-12.800524421754352 31.086987881403424,-9.143231729824537 36.57292691929815,0 C31.086987881403424,9.143231729824537 12.800524421754352,12.800524421754352 0,0Z" transform="translate(172.4,244.5) rotate(301)" fill="#03100b"/><path d="M0,0 C10.56668837863411,-10.56668837863411 25.661957490968554,-7.547634556167222 30.190538224668888,0 C25.661957490968554,7.547634556167222 10.56668837863411,10.56668837863411 0,0Z" transform="translate(172.4,244.5) rotate(35)" fill="#03100b"/><path d="M0,0 C14.095754296875699,-14.095754296875699 34.23254614955527,-10.068395926339786 40.273583705359144,0 C34.23254614955527,10.068395926339786 14.095754296875699,14.095754296875699 0,0Z" transform="translate(195.3,241.8) rotate(310)" fill="#03100b"/><path d="M0,0 C9.399047070697343,-9.399047070697343 22.826257171693545,-6.713605050498102 26.854420201992408,0 C22.826257171693545,6.713605050498102 9.399047070697343,9.399047070697343 0,0Z" transform="translate(195.3,241.8) rotate(28)" fill="#03100b"/><path d="M0,0 C14.200760566513217,-14.200760566513217 34.48756137581782,-10.143400404652299 40.573601618609196,0 C34.48756137581782,10.143400404652299 14.200760566513217,14.200760566513217 0,0Z" transform="translate(217.7,240.7) rotate(267)" fill="#03100b"/><path d="M0,0 C7.9345298836711375,-7.9345298836711375 19.26957257462991,-5.6675213454793845 22.670085381917538,0 C19.26957257462991,5.6675213454793845 7.9345298836711375,7.9345298836711375 0,0Z" transform="translate(217.7,240.7) rotate(75)" fill="#03100b"/><path d="M0,0 C15.177974021091071,-15.177974021091071 36.86079405122117,-10.841410015065051 43.365640060260205,0 C36.86079405122117,10.841410015065051 15.177974021091071,15.177974021091071 0,0Z" transform="translate(239.5,241.4) rotate(339)" fill="#03100b"/><path d="M0,0 C11.147151145639995,-11.147151145639995 27.07165278226856,-7.962250818314283 31.849003273257132,0 C27.07165278226856,7.962250818314283 11.147151145639995,11.147151145639995 0,0Z" transform="translate(239.5,241.4) rotate(72)" fill="#03100b"/><path d="M0,0 C9.19450464278251,-9.19450464278251 22.329511275328954,-6.567503316273222 26.27001326509289,0 C22.329511275328954,6.567503316273222 9.19450464278251,9.19450464278251 0,0Z" transform="translate(261.0,243.9) rotate(273)" fill="#03100b"/><path d="M0,0 C8.033486188945586,-8.033486188945586 19.509895030296427,-5.7382044206754195 22.952817682701678,0 C19.509895030296427,5.7382044206754195 8.033486188945586,8.033486188945586 0,0Z" transform="translate(261.0,243.9) rotate(62)" fill="#03100b"/><path d="M0,0 C10.624240986090852,-10.624240986090852 25.801728109077782,-7.588743561493466 30.354974245973864,0 C25.801728109077782,7.588743561493466 10.624240986090852,10.624240986090852 0,0Z" transform="translate(282.2,248.2) rotate(275)" fill="#03100b"/><path d="M0,0 C10.298032982850392,-10.298032982850392 25.00950867263667,-7.355737844893138 29.422951379572552,0 C25.00950867263667,7.355737844893138 10.298032982850392,10.298032982850392 0,0Z" transform="translate(282.2,248.2) rotate(22)" fill="#03100b"/><path d="M48.0,550.0 C128.0,520.0 188.0,511.0 248.0,532.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,550.0 C128.0,520.0 188.0,511.0 248.0,532.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C14.407290909666749,-14.407290909666749 34.98913506633354,-10.290922078333393 41.16368831333357,0 C34.98913506633354,10.290922078333393 14.407290909666749,14.407290909666749 0,0Z" transform="translate(125.5,526.6) rotate(295)" fill="#03100b"/><path d="M0,0 C11.28563356434739,-11.28563356434739 27.407967227700805,-8.061166831676708 32.24466732670683,0 C27.407967227700805,8.061166831676708 11.28563356434739,11.28563356434739 0,0Z" transform="translate(125.5,526.6) rotate(62)" fill="#03100b"/><path d="M0,0 C13.273432050909319,-13.273432050909319 32.23547783792263,-9.481022893506657 37.924091574026626,0 C32.23547783792263,9.481022893506657 13.273432050909319,13.273432050909319 0,0Z" transform="translate(143.7,523.4) rotate(300)" fill="#03100b"/><path d="M0,0 C9.25771223811776,-9.25771223811776 22.483015435428847,-6.612651598655543 26.450606394622174,0 C22.483015435428847,6.612651598655543 9.25771223811776,9.25771223811776 0,0Z" transform="translate(143.7,523.4) rotate(57)" fill="#03100b"/><path d="M0,0 C15.372857342434054,-15.372857342434054 37.33408211733985,-10.980612387452897 43.92244954981159,0 C37.33408211733985,10.980612387452897 15.372857342434054,15.372857342434054 0,0Z" transform="translate(161.3,521.3) rotate(340)" fill="#03100b"/><path d="M0,0 C11.663733880388515,-11.663733880388515 28.32621085237211,-8.331238485991797 33.32495394396719,0 C28.32621085237211,8.331238485991797 11.663733880388515,11.663733880388515 0,0Z" transform="translate(161.3,521.3) rotate(87)" fill="#03100b"/><path d="M0,0 C10.546895180129804,-10.546895180129804 25.613888294600955,-7.5334965572355745 30.133986228942298,0 C25.613888294600955,7.5334965572355745 10.546895180129804,10.546895180129804 0,0Z" transform="translate(178.5,520.6) rotate(285)" fill="#03100b"/><path d="M0,0 C8.093251597535584,-8.093251597535584 19.65503959401499,-5.780893998239703 23.123575992958813,0 C19.65503959401499,5.780893998239703 8.093251597535584,8.093251597535584 0,0Z" transform="translate(178.5,520.6) rotate(43)" fill="#03100b"/><path d="M0,0 C11.622518770986492,-11.622518770986492 28.22611701525291,-8.30179912213321 33.20719648853284,0 C28.22611701525291,8.30179912213321 11.622518770986492,11.622518770986492 0,0Z" transform="translate(195.3,521.1) rotate(321)" fill="#03100b"/><path d="M0,0 C9.864475777553233,-9.864475777553233 23.95658403120071,-7.046054126823738 28.184216507294952,0 C23.95658403120071,7.046054126823738 9.864475777553233,9.864475777553233 0,0Z" transform="translate(195.3,521.1) rotate(88)" fill="#03100b"/><path d="M0,0 C14.438051571807668,-14.438051571807668 35.063839531532906,-10.31289397986262 41.25157591945048,0 C35.063839531532906,10.31289397986262 14.438051571807668,14.438051571807668 0,0Z" transform="translate(211.8,522.9) rotate(337)" fill="#03100b"/><path d="M0,0 C8.874417522485821,-8.874417522485821 21.55215684032271,-6.338869658918444 25.355478635673776,0 C21.55215684032271,6.338869658918444 8.874417522485821,8.874417522485821 0,0Z" transform="translate(211.8,522.9) rotate(20)" fill="#03100b"/><path d="M0,0 C12.060919838886099,-12.060919838886099 29.290805323009096,-8.6149427420615 34.459770968246,0 C29.290805323009096,8.6149427420615 12.060919838886099,12.060919838886099 0,0Z" transform="translate(228.2,526.1) rotate(333)" fill="#03100b"/><path d="M0,0 C9.925576573243974,-9.925576573243974 24.104971677878222,-7.089697552317125 28.3587902092685,0 C24.104971677878222,7.089697552317125 9.925576573243974,9.925576573243974 0,0Z" transform="translate(228.2,526.1) rotate(98)" fill="#03100b"/><path d="M48.0,120.0 C120.0,150.0 174.0,159.0 228.0,138.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,120.0 C120.0,150.0 174.0,159.0 228.0,138.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C13.065565947074353,-13.065565947074353 31.73066015718057,-9.33254710505311 37.33018842021244,0 C31.73066015718057,9.33254710505311 13.065565947074353,13.065565947074353 0,0Z" transform="translate(117.8,143.4) rotate(266)" fill="#03100b"/><path d="M0,0 C9.210743286360799,-9.210743286360799 22.36894798116194,-6.579102347400571 26.316409389602285,0 C22.36894798116194,6.579102347400571 9.210743286360799,9.210743286360799 0,0Z" transform="translate(117.8,143.4) rotate(82)" fill="#03100b"/><path d="M0,0 C11.19528944041909,-11.19528944041909 27.188560069589222,-7.996635314585065 31.98654125834026,0 C27.188560069589222,7.996635314585065 11.19528944041909,11.19528944041909 0,0Z" transform="translate(134.1,146.6) rotate(267)" fill="#03100b"/><path d="M0,0 C11.945026895165048,-11.945026895165048 29.009351031115116,-8.532162067975035 34.12864827190014,0 C29.009351031115116,8.532162067975035 11.945026895165048,11.945026895165048 0,0Z" transform="translate(134.1,146.6) rotate(97)" fill="#03100b"/><path d="M0,0 C10.652244078026719,-10.652244078026719 25.869735618064887,-7.608745770019085 30.43498308007634,0 C25.869735618064887,7.608745770019085 10.652244078026719,10.652244078026719 0,0Z" transform="translate(150.0,148.7) rotate(269)" fill="#03100b"/><path d="M0,0 C8.03540305647003,-8.03540305647003 19.51455027999864,-5.739573611764307 22.958294447057227,0 C19.51455027999864,5.739573611764307 8.03540305647003,8.03540305647003 0,0Z" transform="translate(150.0,148.7) rotate(28)" fill="#03100b"/><path d="M0,0 C10.219372207649705,-10.219372207649705 24.818475361435002,-7.2995515768926476 29.19820630757059,0 C24.818475361435002,7.2995515768926476 10.219372207649705,10.219372207649705 0,0Z" transform="translate(165.5,149.4) rotate(324)" fill="#03100b"/><path d="M0,0 C10.20557931400572,-10.20557931400572 24.784978334013893,-7.289699510004086 29.158798040016343,0 C24.784978334013893,7.289699510004086 10.20557931400572,10.20557931400572 0,0Z" transform="translate(165.5,149.4) rotate(65)" fill="#03100b"/><path d="M0,0 C13.710933559000406,-13.710933559000406 33.29798150042956,-9.793523970714576 39.1740958828583,0 C33.29798150042956,9.793523970714576 13.710933559000406,13.710933559000406 0,0Z" transform="translate(180.6,148.9) rotate(275)" fill="#03100b"/><path d="M0,0 C11.304804692782534,-11.304804692782534 27.454525682471868,-8.074860494844668 32.29944197937867,0 C27.454525682471868,8.074860494844668 11.304804692782534,11.304804692782534 0,0Z" transform="translate(180.6,148.9) rotate(30)" fill="#03100b"/><path d="M0,0 C11.75076038865245,-11.75076038865245 28.53756094387024,-8.393400277608894 33.573601110435575,0 C28.53756094387024,8.393400277608894 11.75076038865245,11.75076038865245 0,0Z" transform="translate(195.5,147.1) rotate(269)" fill="#03100b"/><path d="M0,0 C9.21085187226735,-9.21085187226735 22.369211689792138,-6.579179908762393 26.316719635049573,0 C22.369211689792138,6.579179908762393 9.21085187226735,9.21085187226735 0,0Z" transform="translate(195.5,147.1) rotate(37)" fill="#03100b"/><path d="M0,0 C14.16149246941705,-14.16149246941705 34.392195997155696,-10.115351763869322 40.46140705547729,0 C34.392195997155696,10.115351763869322 14.16149246941705,14.16149246941705 0,0Z" transform="translate(210.2,143.9) rotate(338)" fill="#03100b"/><path d="M0,0 C12.655244631394234,-12.655244631394234 30.734165533386,-9.039460450995882 36.15784180398353,0 C30.734165533386,9.039460450995882 12.655244631394234,12.655244631394234 0,0Z" transform="translate(210.2,143.9) rotate(44)" fill="#03100b"/><g transform="translate(250,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2 0 0;2 0 0;-2 0 0" dur="7.5s" begin="0.4s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C14,42.0 -8.4,84.0 0,120" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C14,42.0 -8.4,84.0 0,120" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C7.255953475702627,-7.255953475702627 17.621601298134955,-5.182823911216163 20.73129564486465,0 C17.621601298134955,5.182823911216163 7.255953475702627,7.255953475702627 0,0Z" transform="translate(2.1,7.6) rotate(146)" fill="#071d15"/><path d="M0,0 C8.295709757679933,-8.295709757679933 20.146723697222697,-5.925506969771382 23.702027879085527,0 C20.146723697222697,5.925506969771382 8.295709757679933,8.295709757679933 0,0Z" transform="translate(4.3,43.2) rotate(38)" fill="#071d15"/><path d="M0,0 C9.755067129542722,-9.755067129542722 23.690877314603757,-6.967905092530517 27.871620370122066,0 C23.690877314603757,6.967905092530517 9.755067129542722,9.755067129542722 0,0Z" transform="translate(-0.1,77.9) rotate(140)" fill="#071d15"/></g></g><g transform="translate(330,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.4 0 0;2.4 0 0;-2.4 0 0" dur="8.2s" begin="1.3s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-16,70.0 9.6,140.0 0,200" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-16,70.0 9.6,140.0 0,200" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C6.684765743018806,-6.684765743018806 16.23443109018853,-4.774832673584862 19.099330694339447,0 C16.23443109018853,4.774832673584862 6.684765743018806,6.684765743018806 0,0Z" transform="translate(-2.4,12.6) rotate(146)" fill="#071d15"/><path d="M0,0 C6.981612787300466,-6.981612787300466 16.955345340586845,-4.98686627664319 19.94746510657276,0 C16.955345340586845,4.98686627664319 6.981612787300466,6.981612787300466 0,0Z" transform="translate(-5.4,48.4) rotate(34)" fill="#071d15"/><path d="M0,0 C5.908273924231381,-5.908273924231381 14.348665244561925,-4.220195660165272 16.88078264066109,0 C14.348665244561925,4.220195660165272 5.908273924231381,5.908273924231381 0,0Z" transform="translate(-4.1,83.8) rotate(150)" fill="#071d15"/><path d="M0,0 C8.047486152303717,-8.047486152303717 19.54389494130903,-5.748204394502656 22.992817578010623,0 C19.54389494130903,5.748204394502656 8.047486152303717,8.047486152303717 0,0Z" transform="translate(-1.0,118.4) rotate(-0)" fill="#071d15"/><path d="M0,0 C8.125392143044142,-8.125392143044142 19.733095204535775,-5.803851530745816 23.215406122983264,0 C19.733095204535775,5.803851530745816 8.125392143044142,8.125392143044142 0,0Z" transform="translate(1.7,152.1) rotate(147)" fill="#071d15"/></g></g><g transform="translate(150,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-4.5 0 0;4.5 0 0;-4.5 0 0" dur="6.5s" begin="0s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C22,66.5 -13.2,133.0 0,190" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C22,66.5 -13.2,133.0 0,190" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C7.503474039840165,-7.503474039840165 18.22272266818326,-5.359624314171547 21.438497256686187,0 C18.22272266818326,5.359624314171547 7.503474039840165,7.503474039840165 0,0Z" transform="translate(3.4,12.0) rotate(154)" fill="#071d15"/><path d="M0,0 C7.631643039702689,-7.631643039702689 18.53399023927796,-5.451173599787635 21.80469439915054,0 C18.53399023927796,5.451173599787635 7.631643039702689,7.631643039702689 0,0Z" transform="translate(7.4,47.7) rotate(43)" fill="#071d15"/><path d="M0,0 C9.239407804769334,-9.239407804769334 22.438561811582666,-6.599577003406667 26.398308013626668,0 C22.438561811582666,6.599577003406667 9.239407804769334,9.239407804769334 0,0Z" transform="translate(5.3,83.1) rotate(164)" fill="#071d15"/><path d="M0,0 C6.247368339489455,-6.247368339489455 15.17218025304582,-4.462405956778182 17.84962382711273,0 C15.17218025304582,4.462405956778182 6.247368339489455,6.247368339489455 0,0Z" transform="translate(0.6,117.6) rotate(4)" fill="#071d15"/><path d="M0,0 C9.034768187730522,-9.034768187730522 21.941579884488412,-6.453405848378945 25.81362339351578,0 C21.941579884488412,6.453405848378945 9.034768187730522,9.034768187730522 0,0Z" transform="translate(-2.8,151.1) rotate(180)" fill="#071d15"/><g transform="translate(0,190) scale(1.4)"><path d="M0,0 C-1,18 -3,34 -6,50" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="8"/><ellipse cx="-9" cy="88" rx="15" ry="23" fill="#03100b"/><circle cx="-11" cy="60" r="14" fill="#03100b"/><circle cx="-25" cy="57" r="5.5" fill="#03100b"/><circle cx="3" cy="57" r="5.5" fill="#03100b"/><path d="M-1,74 C10,82 16,92 22,104" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M-16,104 C-22,118 -22,128 -14,138" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M-3,106 C2,120 6,128 14,132" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M-20,98 C-46,108 -48,140 -30,146 C-18,150 -16,136 -26,134" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="4.5"/><circle cx="-11" cy="60" r="14" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="-9" cy="88" rx="15" ry="23" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="-15" cy="59" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse><ellipse cx="-7" cy="59" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse></g></g></g><g transform="translate(118,532) scale(1.25)"><ellipse cx="0" cy="-26" rx="17" ry="22" fill="#03100b"/><circle cx="6" cy="-58" r="14" fill="#03100b"/><circle cx="-8" cy="-61" r="5.5" fill="#03100b"/><circle cx="20" cy="-61" r="5.5" fill="#03100b"/><path d="M10,-36 C22,-30 26,-18 22,-4" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M-10,-8 C-14,4 -10,10 -2,12" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="8"/><path d="M8,-8 C12,4 16,10 24,12" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="8"/><path d="M-14,-14 C-40,0 -44,40 -26,52 C-14,58 -10,44 -20,42" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="4.5"/><circle cx="6" cy="-58" r="14" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="0" cy="-26" rx="17" ry="22" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="2" cy="-59" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse><ellipse cx="10" cy="-59" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse></g><path d="M0,0 C44.47872097784269,-44.47872097784269 108.0197509461894,-31.770514984173353 127.08205993669341,0 C108.0197509461894,31.770514984173353 44.47872097784269,44.47872097784269 0,0Z" transform="translate(0.0,0.0) rotate(29)" fill="#03100b"/><path d="M0,0 C68.12275422698879,-68.12275422698879 165.44097455125848,-48.65911016213485 194.6364406485394,0 C165.44097455125848,48.65911016213485 68.12275422698879,68.12275422698879 0,0Z" transform="translate(0.0,0.0) rotate(65)" fill="#03100b"/><path d="M0,0 C68.42927934772231,-68.42927934772231 166.18539270161136,-48.87805667694452 195.51222670777807,0 C166.18539270161136,48.87805667694452 68.42927934772231,68.42927934772231 0,0Z" transform="translate(0.0,0.0) rotate(25)" fill="#03100b"/><path d="M0,0 C57.51132776567847,-57.51132776567847 139.67036743093342,-41.07951983262748 164.31807933050993,0 C139.67036743093342,41.07951983262748 57.51132776567847,57.51132776567847 0,0Z" transform="translate(0.0,0.0) rotate(76)" fill="#03100b"/><path d="M0,0 C41.770949962995864,-41.770949962995864 101.44373562441852,-29.836392830711333 119.34557132284533,0 C101.44373562441852,29.836392830711333 41.770949962995864,41.770949962995864 0,0Z" transform="translate(0.0,0.0) rotate(42)" fill="#03100b"/><path d="M0,0 C68.82446761085188,-68.82446761085188 167.14513562635457,-49.160334007751345 196.64133603100538,0 C167.14513562635457,49.160334007751345 68.82446761085188,68.82446761085188 0,0Z" transform="translate(0.0,0.0) rotate(13)" fill="#03100b"/><path d="M0,0 C60.69425300758887,-60.69425300758887 147.40032873271585,-43.35303786256348 173.41215145025393,0 C147.40032873271585,43.35303786256348 60.69425300758887,60.69425300758887 0,0Z" transform="translate(0.0,0.0) rotate(28)" fill="#03100b"/><path d="M0,0 C64.4471121728566,-64.4471121728566 156.51441527693748,-46.03365155204044 184.13460620816176,0 C156.51441527693748,46.03365155204044 64.4471121728566,64.4471121728566 0,0Z" transform="translate(0.0,0.0) rotate(29)" fill="#03100b"/><path d="M0,0 C47.74321341426922,-47.74321341426922 115.9478040060824,-34.102295295906586 136.40918118362634,0 C115.9478040060824,34.102295295906586 47.74321341426922,47.74321341426922 0,0Z" transform="translate(0.0,0.0) rotate(55)" fill="#03100b"/><path d="M0,0 C61.191129816927855,-61.191129816927855 148.60702955539622,-43.707949869234184 174.83179947693674,0 C148.60702955539622,43.707949869234184 61.191129816927855,61.191129816927855 0,0Z" transform="translate(0.0,0.0) rotate(23)" fill="#03100b"/><path d="M0,0 C45.694484625741445,-45.694484625741445 110.9723198053721,-32.63891758981532 130.55567035926128,0 C110.9723198053721,32.63891758981532 45.694484625741445,45.694484625741445 0,0Z" transform="translate(0.0,0.0) rotate(15)" fill="#03100b"/><path d="M0,0 C65.35059607326927,-65.35059607326927 158.70859046365393,-46.67899719519234 186.71598878076935,0 C158.70859046365393,46.67899719519234 65.35059607326927,65.35059607326927 0,0Z" transform="translate(0.0,0.0) rotate(52)" fill="#03100b"/><circle cx="257" cy="350" r="14.4" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.0s" begin="0.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-6 -1;0 0" dur="6.0s" repeatCount="indefinite"/></circle><circle cx="79" cy="265" r="10.3" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.9s" begin="0.5s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-3 9;0 0" dur="7.9s" repeatCount="indefinite"/></circle><circle cx="374" cy="659" r="12.7" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.0s" begin="0.6s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-11 -12;0 0" dur="7.9s" repeatCount="indefinite"/></circle><circle cx="351" cy="695" r="14.7" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="2.6s" begin="2.5s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-0 6;0 0" dur="5.1s" repeatCount="indefinite"/></circle><circle cx="162" cy="939" r="8.1" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.9s" begin="2.9s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;10 6;0 0" dur="7.7s" repeatCount="indefinite"/></circle><circle cx="285" cy="770" r="14.4" fill="url(#ff)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.4s" begin="2.7s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;10 9;0 0" dur="6.8s" repeatCount="indefinite"/></circle></svg></div><div class="j-right"><svg viewBox="0 0 400 1000" preserveAspectRatio="xMinYMin slice" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="ff2"><stop offset="0" stop-color="#d8ffb0"/><stop offset=".4" stop-color="#7dff9a" stop-opacity=".7"/><stop offset="1" stop-color="#3cff8a" stop-opacity="0"/></radialGradient></defs><g transform="translate(400,0) scale(-1,1)"><defs><radialGradient id="MIST2" cx="28%" cy="42%" r="62%"><stop offset="0" stop-color="#1a5c45" stop-opacity=".85"/><stop offset=".55" stop-color="#103d2f" stop-opacity=".55"/><stop offset="1" stop-color="#0a2a20" stop-opacity="0"/></radialGradient></defs><rect x="-40" y="-40" width="480" height="1080" fill="url(#MIST2)"/><path d="M-30.0,1010 C-18.0,600.0 0.0,300.0 8.400000000000002,-20 L56.4,-20 C66.0,350.0 84.0,650.0 114.0,1010 Z" fill="#03100b"/><path d="M-30.0,1010 C-18.0,600.0 0.0,300.0 8.400000000000002,-20 L56.4,-20 C66.0,350.0 84.0,650.0 114.0,1010 Z" fill="none" stroke="rgba(80,255,190,.16)" stroke-width="1.2"/><path d="M48.0,280.0 C152.0,240.0 230.0,228.0 308.0,256.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,280.0 C152.0,240.0 230.0,228.0 308.0,256.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C14.080351603706914,-14.080351603706914 34.19513960900251,-10.057394002647797 40.22957601059119,0 C34.19513960900251,10.057394002647797 14.080351603706914,14.080351603706914 0,0Z" transform="translate(148.8,248.8) rotate(293)" fill="#03100b"/><path d="M0,0 C10.90772199095325,-10.90772199095325 26.490181978029327,-7.791229993538037 31.16491997415215,0 C26.490181978029327,7.791229993538037 10.90772199095325,10.90772199095325 0,0Z" transform="translate(148.8,248.8) rotate(89)" fill="#03100b"/><path d="M0,0 C11.508701222306573,-11.508701222306573 27.949702968458823,-8.220500873076125 32.8820034923045,0 C27.949702968458823,8.220500873076125 11.508701222306573,11.508701222306573 0,0Z" transform="translate(172.4,244.5) rotate(310)" fill="#03100b"/><path d="M0,0 C11.109654644165895,-11.109654644165895 26.980589850117173,-7.935467602975639 31.741870411902557,0 C26.980589850117173,7.935467602975639 11.109654644165895,11.109654644165895 0,0Z" transform="translate(172.4,244.5) rotate(67)" fill="#03100b"/><path d="M0,0 C13.128247169615001,-13.128247169615001 31.882885983350718,-9.377319406867858 37.509277627471434,0 C31.882885983350718,9.377319406867858 13.128247169615001,13.128247169615001 0,0Z" transform="translate(195.3,241.8) rotate(266)" fill="#03100b"/><path d="M0,0 C12.62683424302175,-12.62683424302175 30.665168875909966,-9.019167316444108 36.07666926577643,0 C30.665168875909966,9.019167316444108 12.62683424302175,12.62683424302175 0,0Z" transform="translate(195.3,241.8) rotate(99)" fill="#03100b"/><path d="M0,0 C11.547148890687406,-11.547148890687406 28.043075877383703,-8.247963493348148 32.991853973392594,0 C28.043075877383703,8.247963493348148 11.547148890687406,11.547148890687406 0,0Z" transform="translate(217.7,240.7) rotate(318)" fill="#03100b"/><path d="M0,0 C10.95333612086946,-10.95333612086946 26.60095915068298,-7.823811514906758 31.295246059627033,0 C26.60095915068298,7.823811514906758 10.95333612086946,10.95333612086946 0,0Z" transform="translate(217.7,240.7) rotate(79)" fill="#03100b"/><path d="M0,0 C14.381731183900582,-14.381731183900582 34.9270614466157,-10.27266513135756 41.09066052543024,0 C34.9270614466157,10.27266513135756 14.381731183900582,14.381731183900582 0,0Z" transform="translate(239.5,241.4) rotate(295)" fill="#03100b"/><path d="M0,0 C11.901176992665047,-11.901176992665047 28.902858410757972,-8.500840709046463 34.00336283618585,0 C28.902858410757972,8.500840709046463 11.901176992665047,11.901176992665047 0,0Z" transform="translate(239.5,241.4) rotate(27)" fill="#03100b"/><path d="M0,0 C12.888097166662758,-12.888097166662758 31.29966454760956,-9.2057836904734 36.8231347618936,0 C31.29966454760956,9.2057836904734 12.888097166662758,12.888097166662758 0,0Z" transform="translate(261.0,243.9) rotate(262)" fill="#03100b"/><path d="M0,0 C8.989241204868378,-8.989241204868378 21.831014354680345,-6.4208865749059845 25.683546299623938,0 C21.831014354680345,6.4208865749059845 8.989241204868378,8.989241204868378 0,0Z" transform="translate(261.0,243.9) rotate(58)" fill="#03100b"/><path d="M0,0 C12.232678639245483,-12.232678639245483 29.707933838167605,-8.73762759946106 34.95051039784424,0 C29.707933838167605,8.73762759946106 12.232678639245483,12.232678639245483 0,0Z" transform="translate(282.2,248.2) rotate(316)" fill="#03100b"/><path d="M0,0 C12.854599931264406,-12.854599931264406 31.21831411878499,-9.181857093760291 36.727428375041164,0 C31.21831411878499,9.181857093760291 12.854599931264406,12.854599931264406 0,0Z" transform="translate(282.2,248.2) rotate(69)" fill="#03100b"/><path d="M48.0,550.0 C128.0,520.0 188.0,511.0 248.0,532.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,550.0 C128.0,520.0 188.0,511.0 248.0,532.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C9.171235391632418,-9.171235391632418 22.273000236821588,-6.550882422594585 26.20352969037834,0 C22.273000236821588,6.550882422594585 9.171235391632418,9.171235391632418 0,0Z" transform="translate(125.5,526.6) rotate(280)" fill="#03100b"/><path d="M0,0 C11.497567083134095,-11.497567083134095 27.9226629161828,-8.212547916524354 32.850191666097416,0 C27.9226629161828,8.212547916524354 11.497567083134095,11.497567083134095 0,0Z" transform="translate(125.5,526.6) rotate(44)" fill="#03100b"/><path d="M0,0 C10.168525065099887,-10.168525065099887 24.694989443814013,-7.263232189357063 29.05292875742825,0 C24.694989443814013,7.263232189357063 10.168525065099887,10.168525065099887 0,0Z" transform="translate(143.7,523.4) rotate(276)" fill="#03100b"/><path d="M0,0 C11.395944026184736,-11.395944026184736 27.675864063591504,-8.139960018703384 32.559840074813536,0 C27.675864063591504,8.139960018703384 11.395944026184736,11.395944026184736 0,0Z" transform="translate(143.7,523.4) rotate(92)" fill="#03100b"/><path d="M0,0 C14.717879598001742,-14.717879598001742 35.743421880861376,-10.512771141429816 42.051084565719265,0 C35.743421880861376,10.512771141429816 14.717879598001742,14.717879598001742 0,0Z" transform="translate(161.3,521.3) rotate(295)" fill="#03100b"/><path d="M0,0 C11.429034750188558,-11.429034750188558 27.756227250457925,-8.163596250134685 32.65438500053874,0 C27.756227250457925,8.163596250134685 11.429034750188558,11.429034750188558 0,0Z" transform="translate(161.3,521.3) rotate(46)" fill="#03100b"/><path d="M0,0 C11.814640278841528,-11.814640278841528 28.692697820043715,-8.439028770601093 33.75611508240437,0 C28.692697820043715,8.439028770601093 11.814640278841528,11.814640278841528 0,0Z" transform="translate(178.5,520.6) rotate(276)" fill="#03100b"/><path d="M0,0 C12.819638713610429,-12.819638713610429 31.13340830448247,-9.15688479543602 36.62753918174408,0 C31.13340830448247,9.15688479543602 12.819638713610429,12.819638713610429 0,0Z" transform="translate(178.5,520.6) rotate(84)" fill="#03100b"/><path d="M0,0 C11.521837702269387,-11.521837702269387 27.981605848368513,-8.229884073049563 32.91953629219825,0 C27.981605848368513,8.229884073049563 11.521837702269387,11.521837702269387 0,0Z" transform="translate(195.3,521.1) rotate(330)" fill="#03100b"/><path d="M0,0 C9.472326329167174,-9.472326329167174 23.004221085120278,-6.765947377976553 27.06378951190621,0 C23.004221085120278,6.765947377976553 9.472326329167174,9.472326329167174 0,0Z" transform="translate(195.3,521.1) rotate(67)" fill="#03100b"/><path d="M0,0 C12.227742362094626,-12.227742362094626 29.695945736515522,-8.734101687210448 34.93640674884179,0 C29.695945736515522,8.734101687210448 12.227742362094626,12.227742362094626 0,0Z" transform="translate(211.8,522.9) rotate(271)" fill="#03100b"/><path d="M0,0 C12.45283370783333,-12.45283370783333 30.242596147595233,-8.89488121988095 35.5795248795238,0 C30.242596147595233,8.89488121988095 12.45283370783333,12.45283370783333 0,0Z" transform="translate(211.8,522.9) rotate(87)" fill="#03100b"/><path d="M0,0 C15.085000956626743,-15.085000956626743 36.63500232323638,-10.775000683304818 43.10000273321927,0 C36.63500232323638,10.775000683304818 15.085000956626743,15.085000956626743 0,0Z" transform="translate(228.2,526.1) rotate(317)" fill="#03100b"/><path d="M0,0 C8.647121899067196,-8.647121899067196 21.00015318344891,-6.176515642190855 24.70606256876342,0 C21.00015318344891,6.176515642190855 8.647121899067196,8.647121899067196 0,0Z" transform="translate(228.2,526.1) rotate(42)" fill="#03100b"/><path d="M48.0,120.0 C120.0,150.0 174.0,159.0 228.0,138.0" stroke="#03100b" stroke-width="16" fill="none" stroke-linecap="round"/><path d="M48.0,120.0 C120.0,150.0 174.0,159.0 228.0,138.0" stroke="rgba(80,255,190,.16)" stroke-width="1" fill="none"/><path d="M0,0 C10.833525784552922,-10.833525784552922 26.309991191057097,-7.738232703252088 30.95293081300835,0 C26.309991191057097,7.738232703252088 10.833525784552922,10.833525784552922 0,0Z" transform="translate(117.8,143.4) rotate(296)" fill="#03100b"/><path d="M0,0 C10.018314884172895,-10.018314884172895 24.330193290134176,-7.15593920298064 28.62375681192256,0 C24.330193290134176,7.15593920298064 10.018314884172895,10.018314884172895 0,0Z" transform="translate(117.8,143.4) rotate(37)" fill="#03100b"/><path d="M0,0 C12.21141481201744,-12.21141481201744 29.656293114899494,-8.722439151441028 34.88975660576411,0 C29.656293114899494,8.722439151441028 12.21141481201744,12.21141481201744 0,0Z" transform="translate(134.1,146.6) rotate(310)" fill="#03100b"/><path d="M0,0 C12.399063109715664,-12.399063109715664 30.112010409309473,-8.856473649796904 35.425894599187615,0 C30.112010409309473,8.856473649796904 12.399063109715664,12.399063109715664 0,0Z" transform="translate(134.1,146.6) rotate(45)" fill="#03100b"/><path d="M0,0 C11.950607231394805,-11.950607231394805 29.022903276244527,-8.536148022424861 34.144592089699444,0 C29.022903276244527,8.536148022424861 11.950607231394805,11.950607231394805 0,0Z" transform="translate(150.0,148.7) rotate(339)" fill="#03100b"/><path d="M0,0 C7.876320343892967,-7.876320343892967 19.128206549454347,-5.625943102780691 22.503772411122764,0 C19.128206549454347,5.625943102780691 7.876320343892967,7.876320343892967 0,0Z" transform="translate(150.0,148.7) rotate(26)" fill="#03100b"/><path d="M0,0 C9.361376914925907,-9.361376914925907 22.734772507677206,-6.686697796375649 26.746791185502595,0 C22.734772507677206,6.686697796375649 9.361376914925907,9.361376914925907 0,0Z" transform="translate(165.5,149.4) rotate(330)" fill="#03100b"/><path d="M0,0 C10.895258977887051,-10.895258977887051 26.459914660582843,-7.782327841347895 31.12931136539158,0 C26.459914660582843,7.782327841347895 10.895258977887051,10.895258977887051 0,0Z" transform="translate(165.5,149.4) rotate(77)" fill="#03100b"/><path d="M0,0 C14.086535186718741,-14.086535186718741 34.210156882031235,-10.061810847656245 40.24724339062498,0 C34.210156882031235,10.061810847656245 14.086535186718741,14.086535186718741 0,0Z" transform="translate(180.6,148.9) rotate(285)" fill="#03100b"/><path d="M0,0 C8.46093448898985,-8.46093448898985 20.54798375897535,-6.04352463499275 24.174098539971,0 C20.54798375897535,6.04352463499275 8.46093448898985,8.46093448898985 0,0Z" transform="translate(180.6,148.9) rotate(22)" fill="#03100b"/><path d="M0,0 C9.255777002469022,-9.255777002469022 22.47831557742477,-6.611269287477874 26.445077149911494,0 C22.47831557742477,6.611269287477874 9.255777002469022,9.255777002469022 0,0Z" transform="translate(195.5,147.1) rotate(296)" fill="#03100b"/><path d="M0,0 C9.029490449755071,-9.029490449755071 21.928762520833743,-6.449636035539337 25.798544142157347,0 C21.928762520833743,6.449636035539337 9.029490449755071,9.029490449755071 0,0Z" transform="translate(195.5,147.1) rotate(86)" fill="#03100b"/><path d="M0,0 C9.395738185936803,-9.395738185936803 22.818221308703666,-6.7112415613834315 26.844966245533726,0 C22.818221308703666,6.7112415613834315 9.395738185936803,9.395738185936803 0,0Z" transform="translate(210.2,143.9) rotate(271)" fill="#03100b"/><path d="M0,0 C10.200292293805726,-10.200292293805726 24.772138427813903,-7.28592306700409 29.14369226801636,0 C24.772138427813903,7.28592306700409 10.200292293805726,10.200292293805726 0,0Z" transform="translate(210.2,143.9) rotate(70)" fill="#03100b"/><g transform="translate(250,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2 0 0;2 0 0;-2 0 0" dur="7.5s" begin="0.4s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C14,42.0 -8.4,84.0 0,120" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C14,42.0 -8.4,84.0 0,120" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C8.351180770156134,-8.351180770156134 20.281439013236323,-5.9651291215400954 23.860516486160382,0 C20.281439013236323,5.9651291215400954 8.351180770156134,8.351180770156134 0,0Z" transform="translate(2.1,7.6) rotate(166)" fill="#071d15"/><path d="M0,0 C9.625534738059843,-9.625534738059843 23.376298649573904,-6.875381955757031 27.501527823028123,0 C23.376298649573904,6.875381955757031 9.625534738059843,9.625534738059843 0,0Z" transform="translate(4.3,43.2) rotate(35)" fill="#071d15"/><path d="M0,0 C6.437233974487474,-6.437233974487474 15.633282509469579,-4.598024267491053 18.392097069964212,0 C15.633282509469579,4.598024267491053 6.437233974487474,6.437233974487474 0,0Z" transform="translate(-0.1,77.9) rotate(169)" fill="#071d15"/></g></g><g transform="translate(330,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-2.4 0 0;2.4 0 0;-2.4 0 0" dur="8.2s" begin="1.3s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-16,70.0 9.6,140.0 0,200" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-16,70.0 9.6,140.0 0,200" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C6.350481599567355,-6.350481599567355 15.422598170377862,-4.536058285405254 18.144233141621015,0 C15.422598170377862,4.536058285405254 6.350481599567355,6.350481599567355 0,0Z" transform="translate(-2.4,12.6) rotate(159)" fill="#071d15"/><path d="M0,0 C7.583237915086476,-7.583237915086476 18.416434936638584,-5.416598510776055 21.66639404310422,0 C18.416434936638584,5.416598510776055 7.583237915086476,7.583237915086476 0,0Z" transform="translate(-5.4,48.4) rotate(-4)" fill="#071d15"/><path d="M0,0 C6.352214997642619,-6.352214997642619 15.42680785141779,-4.537296426887585 18.14918570755034,0 C15.42680785141779,4.537296426887585 6.352214997642619,6.352214997642619 0,0Z" transform="translate(-4.1,83.8) rotate(171)" fill="#071d15"/><path d="M0,0 C7.052106036742734,-7.052106036742734 17.1265432320895,-5.037218597673382 20.14887439069353,0 C17.1265432320895,5.037218597673382 7.052106036742734,7.052106036742734 0,0Z" transform="translate(-1.0,118.4) rotate(9)" fill="#071d15"/><path d="M0,0 C7.785776375992202,-7.785776375992202 18.908314055981062,-5.561268839994431 22.245075359977722,0 C18.908314055981062,5.561268839994431 7.785776375992202,7.785776375992202 0,0Z" transform="translate(1.7,152.1) rotate(170)" fill="#071d15"/></g></g><g transform="translate(112,-10)"><g><animateTransform attributeName="transform" type="rotate" values="-5 0 0;5 0 0;-5 0 0" dur="7.5s" begin="0.8s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/><path d="M0,0 C-24,87.5 14.399999999999999,175.0 0,250" stroke="#071d15" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M0,0 C-24,87.5 14.399999999999999,175.0 0,250" stroke="rgba(80,255,190,.16)" stroke-width="1.2" fill="none"/><path d="M0,0 C8.77606879672861,-8.77606879672861 21.31330993491234,-6.268620569091865 25.07448227636746,0 C21.31330993491234,6.268620569091865 8.77606879672861,8.77606879672861 0,0Z" transform="translate(-3.7,15.7) rotate(166)" fill="#071d15"/><path d="M0,0 C8.926115399145493,-8.926115399145493 21.6777088264962,-6.375796713675353 25.50318685470141,0 C21.6777088264962,6.375796713675353 8.926115399145493,8.926115399145493 0,0Z" transform="translate(-7.8,51.6) rotate(15)" fill="#071d15"/><path d="M0,0 C5.966280571550318,-5.966280571550318 14.489538530907918,-4.261628979678799 17.046515918715198,0 C14.489538530907918,4.261628979678799 5.966280571550318,5.966280571550318 0,0Z" transform="translate(-7.5,87.1) rotate(180)" fill="#071d15"/><path d="M0,0 C8.633984141271435,-8.633984141271435 20.968247200230632,-6.167131529479597 24.66852611791839,0 C20.968247200230632,6.167131529479597 8.633984141271435,8.633984141271435 0,0Z" transform="translate(-4.4,122.2) rotate(42)" fill="#071d15"/><path d="M0,0 C7.504851848087327,-7.504851848087327 18.226068773926368,-5.36060846291952 21.44243385167808,0 C18.226068773926368,5.36060846291952 7.504851848087327,7.504851848087327 0,0Z" transform="translate(-0.5,156.6) rotate(141)" fill="#071d15"/><path d="M0,0 C9.4218545066435,-9.4218545066435 22.88164665899136,-6.7298960761739295 26.919584304695718,0 C22.88164665899136,6.7298960761739295 9.4218545066435,9.4218545066435 0,0Z" transform="translate(2.6,190.2) rotate(26)" fill="#071d15"/><g transform="translate(0,250) scale(1.45)"><path d="M0,0 C14,6 16,22 4,26 C-6,30 -6,44 -4,58" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="4.5"/><ellipse cx="-4" cy="84" rx="15" ry="24" fill="#03100b"/><circle cx="-4" cy="116" r="14" fill="#03100b"/><circle cx="-18" cy="119" r="5.5" fill="#03100b"/><circle cx="10" cy="119" r="5.5" fill="#03100b"/><path d="M-12,96 C-24,108 -26,126 -22,140" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M4,96 C16,110 18,126 14,140" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M-12,66 C-24,58 -26,48 -20,40" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><path d="M4,66 C16,58 18,48 12,42" stroke="#03100b" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="7"/><circle cx="-4" cy="116" r="14" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="-4" cy="84" rx="15" ry="24" stroke="rgba(80,255,190,.16)" stroke-width="1.1" fill="none"/><ellipse cx="-8" cy="119" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse><ellipse cx="0" cy="119" rx="1.8" ry="1.8" fill="#b6ffd9" opacity=".8"><animate attributeName="ry" values="1.8;1.8;0.2;1.8;1.8" keyTimes="0;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/></ellipse></g></g></g><path d="M0,0 C56.41764238893407,-56.41764238893407 137.0142743731256,-40.298315992095766 161.19326396838306,0 C137.0142743731256,40.298315992095766 56.41764238893407,56.41764238893407 0,0Z" transform="translate(0.0,0.0) rotate(38)" fill="#03100b"/><path d="M0,0 C63.59816808859015,-63.59816808859015 154.45269392943322,-45.42726292042154 181.70905168168616,0 C154.45269392943322,45.42726292042154 63.59816808859015,63.59816808859015 0,0Z" transform="translate(0.0,0.0) rotate(76)" fill="#03100b"/><path d="M0,0 C53.10679357710272,-53.10679357710272 128.9736415443923,-37.9334239836448 151.7336959345792,0 C128.9736415443923,37.9334239836448 53.10679357710272,53.10679357710272 0,0Z" transform="translate(0.0,0.0) rotate(81)" fill="#03100b"/><path d="M0,0 C44.954172485451295,-44.954172485451295 109.17441889323887,-32.110123203893785 128.44049281557514,0 C109.17441889323887,32.110123203893785 44.954172485451295,44.954172485451295 0,0Z" transform="translate(0.0,0.0) rotate(59)" fill="#03100b"/><path d="M0,0 C64.27788443972652,-64.27788443972652 156.10343363933586,-45.91277459980466 183.65109839921865,0 C156.10343363933586,45.91277459980466 64.27788443972652,64.27788443972652 0,0Z" transform="translate(0.0,0.0) rotate(64)" fill="#03100b"/><path d="M0,0 C61.10635159455051,-61.10635159455051 148.40113958676554,-43.64739399610751 174.58957598443004,0 C148.40113958676554,43.64739399610751 61.10635159455051,61.10635159455051 0,0Z" transform="translate(0.0,0.0) rotate(58)" fill="#03100b"/><path d="M0,0 C66.8494877091945,-66.8494877091945 162.34875586518666,-47.74963407799608 190.9985363119843,0 C162.34875586518666,47.74963407799608 66.8494877091945,66.8494877091945 0,0Z" transform="translate(0.0,0.0) rotate(26)" fill="#03100b"/><path d="M0,0 C69.28679345369721,-69.28679345369721 168.26792695897896,-49.49056675264087 197.9622670105635,0 C168.26792695897896,49.49056675264087 69.28679345369721,69.28679345369721 0,0Z" transform="translate(0.0,0.0) rotate(84)" fill="#03100b"/><path d="M0,0 C63.40979459782316,-63.40979459782316 153.99521545185624,-45.292710427016544 181.17084170806618,0 C153.99521545185624,45.292710427016544 63.40979459782316,63.40979459782316 0,0Z" transform="translate(0.0,0.0) rotate(50)" fill="#03100b"/><path d="M0,0 C67.16467617918141,-67.16467617918141 163.114213578012,-47.97476869941529 191.89907479766117,0 C163.114213578012,47.97476869941529 67.16467617918141,67.16467617918141 0,0Z" transform="translate(0.0,0.0) rotate(34)" fill="#03100b"/><path d="M0,0 C49.47797185479593,-49.47797185479593 120.16078879021869,-35.34140846771138 141.36563387084553,0 C120.16078879021869,35.34140846771138 49.47797185479593,49.47797185479593 0,0Z" transform="translate(0.0,0.0) rotate(74)" fill="#03100b"/><path d="M0,0 C52.38838756661641,-52.38838756661641 127.22894123321127,-37.420276833297436 149.68110733318974,0 C127.22894123321127,37.420276833297436 52.38838756661641,52.38838756661641 0,0Z" transform="translate(0.0,0.0) rotate(16)" fill="#03100b"/><circle cx="236" cy="750" r="11.2" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="2.6s" begin="3.2s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-10 7;0 0" dur="5.1s" repeatCount="indefinite"/></circle><circle cx="115" cy="395" r="13.4" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="2.9s" begin="0.6s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;0 5;0 0" dur="5.7s" repeatCount="indefinite"/></circle><circle cx="329" cy="685" r="14.6" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.7s" begin="3.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;-10 -7;0 0" dur="7.5s" repeatCount="indefinite"/></circle><circle cx="229" cy="358" r="13.0" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.1s" begin="2.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;8 1;0 0" dur="8.2s" repeatCount="indefinite"/></circle><circle cx="160" cy="433" r="13.8" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="4.8s" begin="0.8s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;8 11;0 0" dur="9.5s" repeatCount="indefinite"/></circle><circle cx="228" cy="590" r="9.0" fill="url(#ff2)" opacity="0"><animate attributeName="opacity" values="0;.85;0" dur="3.8s" begin="2.0s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="translate" values="0 0;3 -11;0 0" dur="7.7s" repeatCount="indefinite"/></circle></g></svg></div></div>
+<div class="top">
+  <div class="logo" style="background:none;box-shadow:none"><img src="/icon.png" alt="" style="width:48px;height:48px"></div>
+  <div>
+    <h1>Stream Clipper</h1>
+    <div class="sub">Лучшие моменты из стримов и видео: прямо по ссылке, без скачивания</div>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn small" onclick="openOwn()" title="Загрузить готовое видео: заменить вшитые субтитры, применить стиль, убрать метаданные">📼 Своё видео</button>
+  <button class="btn small" onclick="stripMeta(this)" title="Сохранить копии любых видео без метаданных: дат, геолокации, модели телефона, программы">🧹 Убрать метаданные</button>
+  <button class="btn small" onclick="openFolder()">📁 Папка с клипами</button>
+</div>
+
+<div class="tabs">
+  <button class="tab on" id="tabMain" onclick="showPage('main')">✂ Нарезка</button>
+  <button class="tab" id="tabLib" onclick="showPage('lib')">📚 Библиотека <span class="cnt" id="libCnt"></span></button>
+</div>
+
+<div id="pageLib" style="display:none">
+  <div class="card">
+    <div class="libbar">
+      <input id="libQ" class="search2" placeholder="🔍 Поиск по названию, стриму, тексту-хуку…" oninput="drawLib()">
+      <select id="libSort" onchange="drawLib()">
+        <option value="new">Сначала новые</option><option value="old">Сначала старые</option>
+        <option value="long">Длинные</option><option value="short">Короткие</option><option value="big">Большие файлы</option>
+      </select>
+      <button class="btn small" onclick="loadLib()" title="Обновить">↻</button>
+      <button class="btn small" onclick="openFolder()">📁 Открыть папку</button>
+    </div>
+    <div class="kinds" id="libKinds"></div>
+    <div class="libsum" id="libSum"></div>
+  </div>
+  <div id="libList"></div>
+  <div style="text-align:center;margin-top:18px"><button class="btn" id="libMore" onclick="libLimit+=60;drawLib()" style="display:none">Показать ещё</button></div>
+</div>
+
+<div id="pageMain">
+<div class="card hero">
+  <div class="hero-head">
+    <div>
+      <div class="hero-title">Вставь ссылку на видео или запись стрима</div>
+      <div class="hero-sub">Программа просмотрит его целиком, найдёт самые яркие моменты и нарежет из них клипы</div>
+    </div>
+    <div class="presets" title="Быстро выставить формат, субтитры и длину под площадку">
+      <span class="lbl">Под площадку:</span>
+      <button class="pchip" data-p="shorts" onclick="applyPreset('shorts')">YouTube Shorts</button>
+      <button class="pchip" data-p="tiktok" onclick="applyPreset('tiktok')">TikTok</button>
+      <button class="pchip" data-p="reels" onclick="applyPreset('reels')">Reels</button>
+      <button class="pchip" data-p="youtube" onclick="applyPreset('youtube')">YouTube 16:9</button>
+    </div>
+  </div>
+  <div class="search">
+    <div class="field-src">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg></div>
+      <input id="src" class="src" placeholder="https://www.twitch.tv/videos/…  или  https://youtu.be/…" autofocus spellcheck="false"
+             oninput="onSrcInput()" onkeydown="if(event.key==='Enter')start()">
+      <button class="in-btn x" id="clearBtn" onclick="clearSrc()" title="Очистить">✕</button>
+      <button class="in-btn" onclick="pasteSrc()" title="Вставить ссылку из буфера обмена">📋 Вставить</button>
+      <button class="in-btn" onclick="addToQueue()" title="Добавить ссылку в очередь и вставить следующую">＋ В очередь</button>
+    </div>
+    <button id="go" class="btn primary" onclick="start()">✂ Нарезать</button>
+  </div>
+  <div class="detect">
+    <span id="srcState" class="chip">Подходят: YouTube, Twitch, Kick, VK Видео, Rumble и сотни других сайтов</span>
+    <span class="spacer"></span>
+    <button class="linkbtn" onclick="toggleTC()">⏱ Свои таймкоды</button>
+    <button class="chip" onclick="pickFile()" title="Выбрать видео на компьютере">📁 Файл с компьютера</button>
+  </div>
+  <div id="queue" class="queue"></div>
+  <div id="tcBox" style="display:none">
+    <textarea id="timecodes" class="tc" placeholder="Знаешь, где моменты? Впиши таймкоды, по одному на строку — программа нарежет ровно их, без автопоиска:
+1:12:30 - 1:13:10
+2:05:00 - 2:05:45"></textarea>
+  </div>
+
+  <div class="opts">
+    <div class="tile count">
+      <div class="ti">🎬</div>
+      <div class="tt"><b>Сколько клипов</b><input id="num" type="range" min="1" max="30" style="width:100%;margin-top:8px"
+           oninput="numv.textContent=this.value" onchange="saveSet()"></div>
+      <div class="big" id="numv"></div>
+    </div>
+    <div class="tile wide" style="cursor:default">
+      <div class="ti">📐</div>
+      <div class="tt"><b>Формат</b>
+        <div class="seg" id="fmtSeg">
+          <button data-f="horizontal" onclick="setFormat('horizontal')">16:9 обычный</button>
+          <button data-f="vertical" onclick="setFormat('vertical')">9:16 вертикальный</button>
+          <button data-f="facecam" onclick="setFormat('facecam')" title="Программа сама найдёт камеру стримера: сверху лицо, снизу игра">📷 Камера + игра</button>
+        </div></div>
+    </div>
+    <div class="tile" style="cursor:default">
+      <div class="ti">💬</div>
+      <div class="tt"><b>Субтитры</b>
+        <select id="subs_style" class="mini" onchange="saveSet()">
+          <option value="off">Без субтитров</option>
+          <option value="classic">Классика</option>
+          <option value="tiktok">TikTok: подсветка слов</option>
+          <option value="caps">Крупные КАПСОМ</option>
+        </select></div>
+    </div>
+    <label class="tile"><div class="ti">✨</div><div class="tt"><b>ИИ-отбор</b><span>отсеивает скучное, даёт названия и хуки</span></div>
+      <input type="checkbox" class="cb" id="ai" onchange="saveSet()"><span class="sw"></span></label>
+  </div>
+  <div id="keynote" class="note" style="display:none">
+    ✨ Чтобы включить ИИ-отбор, вставь ключ Anthropic в «Дополнительные настройки». Без ключа моменты тоже находятся: по звуку, чату и речи.
+  </div>
+
+  <details class="more">
+    <summary><span class="chev">▸</span> 🎨 Оформление клипов</summary>
+    <div class="design-grid">
+      <div class="dbox">
+        <div class="dh">🪝 Текст-хук в начале</div>
+        <select id="hook_mode" onchange="saveSet()">
+          <option value="off">Без хука</option>
+          <option value="ai">Придумывает ИИ (нужен ключ)</option>
+        </select>
+        <div class="hint">Крупная интригующая фраза в первые 3 секунды. Свой текст можно вписать в «✎ Редактировать» у любого клипа.</div>
+      </div>
+      <label class="dbox" style="cursor:pointer">
+        <div class="dh">🔍 Зум на пике <span class="spacer"></span><input type="checkbox" class="cb" id="zoom" onchange="saveSet()"><span class="sw"></span></div>
+        <div class="hint">Плавное приближение в самый яркий момент: крик, взрыв, реакция.</div>
+      </label>
+      <label class="dbox" style="cursor:pointer">
+        <div class="dh">✂ Убирать паузы <span class="spacer"></span><input type="checkbox" class="cb" id="jumpcut" onchange="saveSet()"><span class="sw"></span></div>
+        <div class="hint">Вырезает тишину и затянутые места, клип становится динамичнее.</div>
+      </label>
+      <div class="dbox" style="grid-column: span 2">
+        <div class="dh">🎨 Стиль и эффекты</div>
+        <div class="row2" style="gap:10px">
+          <select id="look" onchange="saveSet()" title="Цветовой фильтр">
+            <option value="none">Цвет: как в оригинале</option><option value="warm">Тёплый</option><option value="cool">Холодный</option>
+            <option value="cinema">Кино</option><option value="vivid">Яркий</option><option value="retro">Ретро-плёнка</option><option value="bw">Чёрно-белый</option>
+          </select>
+          <label class="opt" style="white-space:nowrap"><input type="checkbox" class="cb" id="vignette" onchange="saveSet()"><span class="sw"></span> Виньетка</label>
+          <label class="opt" style="white-space:nowrap"><input type="checkbox" class="cb" id="grain" onchange="saveSet()"><span class="sw"></span> Зерно</label>
+        </div>
+        <div class="num">Скругление углов <input id="radius" type="range" min="0" max="70" step="2" style="flex:1" oninput="radiusV.textContent=this.value" onchange="saveSet()"><b id="radiusV" style="min-width:28px"></b></div>
+        <div class="num">Отступы <input id="gap" type="range" min="0" max="60" step="2" style="flex:1" oninput="gapV.textContent=this.value" onchange="saveSet()"><b id="gapV" style="min-width:28px"></b></div>
+        <div class="hint">Скруглённые части с отступами на размытом фоне выглядят аккуратно, как при ручном монтаже. 0 — как раньше, на весь кадр.</div>
+      </div>
+      <div class="dbox">
+        <div class="dh">🔔 Надпись в конце</div>
+        <input type="text" id="endcard" placeholder="Например: Подпишись, чтобы не пропустить!" onchange="saveSet()">
+        <div class="hint">Показывается последние 2 секунды. Пусто — без надписи.</div>
+      </div>
+      <div class="dbox">
+        <div class="dh">🏷 Водяной знак / логотип</div>
+        <div class="row2"><span class="fileval" id="wmVal">не выбран</span>
+          <button class="btn small" onclick="pickAsset('watermark','image')">Выбрать…</button>
+          <button class="btn small ghost" onclick="clearAsset('watermark')" title="Убрать">✕</button></div>
+        <select id="wm_pos" onchange="saveSet()">
+          <option value="tr">Справа сверху</option><option value="tl">Слева сверху</option>
+          <option value="br">Справа снизу</option><option value="bl">Слева снизу</option>
+        </select>
+      </div>
+      <div class="dbox">
+        <div class="dh">🎵 Фоновая музыка</div>
+        <div class="row2"><span class="fileval" id="musicVal">не выбрана</span>
+          <button class="btn small" onclick="pickAsset('music','audio')" title="Один трек">Трек…</button>
+          <button class="btn small" onclick="pickAsset('music','folder')" title="Папка — каждый клип со случайным треком">Папка…</button>
+          <button class="btn small ghost" onclick="clearAsset('music')" title="Убрать">✕</button></div>
+        <div class="num">Громкость <input id="music_vol" type="range" min="5" max="50" step="1" style="flex:1" onchange="saveSet()"></div>
+        <div class="hint">Музыка сама становится тише, когда стример говорит.</div>
+      </div>
+    </div>
+  </details>
+
+  <details class="more">
+    <summary><span class="chev">▸</span> ⚙ Дополнительные настройки</summary>
+    <div class="grid2">
+      <div class="field"><label>Распознавание речи (для субтитров и ИИ)</label>
+        <select id="quality" onchange="saveSet()">
+          <option value="off">Выключено, быстрее всего</option>
+          <option value="base">Быстро</option>
+          <option value="small">Баланс (рекомендую)</option>
+          <option value="medium">Точно, медленнее</option>
+          <option value="large-v3">Максимум (нужна мощная видеокарта)</option>
+        </select></div>
+      <div class="field"><label>Язык речи</label>
+        <select id="language" onchange="saveSet()">
+          <option value="">Определять сам</option><option value="ru">Русский</option><option value="uk">Українська</option>
+          <option value="en">English</option><option value="es">Español</option><option value="pt">Português</option><option value="de">Deutsch</option>
+        </select></div>
+      <div class="field"><label>Секунд до пика момента</label><input id="pre" type="number" min="3" max="120" onchange="saveSet()"></div>
+      <div class="field"><label>Секунд после пика</label><input id="post" type="number" min="3" max="120" onchange="saveSet()"></div>
+      <div class="field"><label>Папка для клипов</label>
+        <div class="inline"><input id="output_dir" readonly><button class="btn small" onclick="pickFolder()">…</button></div></div>
+      <div class="field"><label>Ключ Anthropic API для ИИ-отбора (<a href="https://console.anthropic.com/settings/keys" target="_blank">получить</a>)</label>
+        <input id="api_key" type="password" placeholder="sk-ant-…" onchange="saveKey()"></div>
+      <label class="opt"><input type="checkbox" class="cb" id="download_full" onchange="saveSet()"><span class="sw"></span> Скачивать видео целиком (обычно не нужно: работаю прямо по ссылке)</label>
+      <label class="opt"><input type="checkbox" class="cb" id="delete_source" onchange="saveSet()"><span class="sw"></span> Удалять скачанное видео после нарезки</label>
+      <label class="opt"><input type="checkbox" class="cb" id="strip_meta" onchange="saveSet()"><span class="sw"></span> Убирать метаданные из готовых клипов (даты, программа, служебные теги)</label>
+    </div>
+  </details>
+</div>
+
+<div id="status" class="card status">
+  <div class="msg"><div id="spin" class="spin"></div><span id="msg"></span><span id="elapsed" class="elapsed"></span>
+    <button id="cancel" class="btn small danger" onclick="cancelJob()">■ Стоп</button>
+    <button id="hideSt" class="xbtn" title="Скрыть" onclick="DISMISSED = S.finished || S.started; $('status').classList.remove('show')" style="display:none">✕</button></div>
+  <div id="bar" class="bar"><i></i></div>
+  <div id="qwrap"><div id="qstat" class="queue"></div></div>
+  <div id="err" class="err"></div>
+  <details><summary class="hint" style="cursor:pointer;margin-top:12px">Подробный журнал</summary><div id="log" class="log"></div></details>
+</div>
+
+<div id="resWrap" style="display:none">
+  <div class="sect"><h2 id="resTitle">Клипы</h2><div class="spacer"></div>
+    <button id="playAll" class="btn small primary" onclick="playAll()" style="display:none" title="Запустить все варианты одновременно">▶ Смотреть все вместе</button>
+    <button id="openRes" class="btn small" onclick="openFolder(curDir)">📂 Открыть папку</button></div>
+  <div id="clips" class="clips"></div>
+</div>
+
+<div id="histWrap" style="display:none">
+  <div class="sect"><h2>Прошлые нарезки</h2></div>
+  <div id="hist" class="hist"></div>
+</div>
+
+</div><!-- /pageMain -->
+
+<div id="bulkBar" class="bulkbar">
+  <b id="bulkN"></b>
+  <button class="btn small primary" onclick="bulkDownload()" title="Скачать в папку «Загрузки»">⬇ Скачать</button>
+  <button class="btn small" onclick="bulkSave()" title="Скопировать в выбранную папку">💾 В папку…</button>
+  <button class="btn small danger" onclick="bulkDelete()">🗑 Удалить</button>
+  <button class="btn small ghost" onclick="LSEL.clear();drawLib()">Сбросить</button>
+</div>
+
+<div id="concatBar" class="concatbar">
+  <b>Склейка:</b><div class="order" id="cOrder"></div>
+  <select id="cTrans" title="Переход между клипами">
+    <option value="fade">Затемнение</option><option value="flash">Вспышка</option><option value="zoom">Зум</option>
+    <option value="slide">Сдвиг</option><option value="wipe">Шторка</option><option value="circle">Круг</option><option value="none">Без перехода</option>
+  </select>
+  <button class="btn small primary" onclick="runConcat()">⛓ Склеить</button>
+  <button class="btn small ghost" onclick="clearPick()">Сбросить</button>
+</div>
+
+<div id="editBg" class="modal-bg" onclick="if(event.target===this)closeEdit()">
+  <div class="modal emodal">
+    <div class="eprev"><video id="ePrev" controls></video>
+      <div class="hint" style="margin-top:8px">Это текущая версия клипа. Изменения применятся после «Пересобрать».</div></div>
+    <div>
+      <h3>Редактировать клип</h3>
+      <div class="hint" id="eFor"></div>
+      <div class="trim">
+        <div class="tbox"><div class="hint">Начало</div><div class="tv" id="eStartV"></div>
+          <div class="tb"><button onclick="shiftT('s',-5)">−5 с</button><button onclick="shiftT('s',-1)">−1</button><button onclick="shiftT('s',1)">+1</button><button onclick="shiftT('s',5)">+5 с</button></div></div>
+        <div class="tbox"><div class="hint">Конец</div><div class="tv" id="eEndV"></div>
+          <div class="tb"><button onclick="shiftT('e',-5)">−5 с</button><button onclick="shiftT('e',-1)">−1</button><button onclick="shiftT('e',1)">+1</button><button onclick="shiftT('e',5)">+5 с</button></div></div>
+      </div>
+      <div class="hint" id="eDur" style="margin-top:6px"></div>
+      <div class="egrid">
+        <div class="field"><label>Название</label><input id="eTitle" type="text"></div>
+        <div class="field"><label>Текст-хук в начале (пусто — без хука)</label><input id="eHook" type="text" placeholder="Например: Он не ожидал такого…"></div>
+        <div class="field"><label>Формат</label><select id="eFormat">
+          <option value="horizontal">16:9 обычный</option><option value="vertical">9:16 вертикальный</option><option value="facecam">📷 Камера + игра</option></select></div>
+        <div class="field"><label>Субтитры</label><select id="eSubs">
+          <option value="off">Без субтитров</option><option value="classic">Классика</option><option value="tiktok">TikTok: подсветка слов</option><option value="caps">Крупные КАПСОМ</option></select></div>
+        <div class="field"><label>Надпись в конце</label><input id="eEnd" type="text" placeholder="Пусто — без надписи"></div>
+        <div class="field"><label>Скорость</label><select id="eSpeed"><option value="0.5">0.5× (в 2 раза медленнее)</option><option value="0.75">0.75×</option><option value="1" selected>1× (как есть)</option>
+            <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× (в 2 раза быстрее)</option></select></div>
+        <div class="field"><label>Поворот / отражение</label><select id="eRot"><option value="none" selected>Без изменений</option><option value="hflip">⇋ Отразить по горизонтали</option><option value="vflip">⇵ Отразить по вертикали</option>
+            <option value="cw">↻ Повернуть на 90° вправо</option><option value="ccw">↺ Повернуть на 90° влево</option><option value="180">Повернуть на 180°</option></select></div>
+        <div class="field"><label>Цвет</label><select id="eLook">
+          <option value="none">Как в оригинале</option><option value="warm">Тёплый</option><option value="cool">Холодный</option>
+          <option value="cinema">Кино</option><option value="vivid">Яркий</option><option value="retro">Ретро-плёнка</option><option value="bw">Чёрно-белый</option></select></div>
+        <div class="field"><label>Скругление углов: <b id="eRadV"></b></label><input id="eRad" type="range" min="0" max="70" step="2" style="width:100%" oninput="eRadV.textContent=this.value"></div>
+        <div style="display:flex;flex-direction:column;gap:10px;justify-content:flex-end">
+          <label class="opt"><input type="checkbox" class="cb" id="eZoom"><span class="sw"></span> Зум на пике</label>
+          <label class="opt"><input type="checkbox" class="cb" id="eJump"><span class="sw"></span> Убирать паузы</label>
+        </div>
+      </div>
+      <div class="field" id="eSubsBox" style="margin-top:12px"><label>Текст субтитров: можно исправить ошибки распознавания (одна строка = один титр)</label>
+        <textarea id="eLines" class="subs"></textarea></div>
+      <div class="mfoot"><button class="btn" onclick="closeEdit()">Отмена</button><button class="btn primary" onclick="runEdit()">↻ Пересобрать клип</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="insEdBg" class="modal-bg" onclick="if(event.target===this)closeInsEd()">
+  <div class="insed">
+    <h3>✂ Редактор вставки</h3>
+    <div class="hint">Обрежь начало и конец, а рамкой выбери, какую часть кадра показывать: тяни за края, чтобы сделать шире или уже.</div>
+    <div class="cropwrap" id="ieWrap"><div id="ieMedia"></div>
+      <div class="cropbox" id="ieBox"><span class="sz" id="ieSz"></span><i class="hd l" data-h="l"></i><i class="hd r" data-h="r"></i><i class="hd t" data-h="t"></i><i class="hd b" data-h="b"></i></div>
+    </div>
+    <div class="edrow"><span class="lbl">Форма рамки:</span>
+      <button class="btn small" onclick="iePreset(0)">Весь кадр</button>
+      <button class="btn small" onclick="iePreset(16/9)">Шире 16:9</button>
+      <button class="btn small" onclick="iePreset(2)">Ещё шире 2:1</button>
+      <button class="btn small" onclick="iePreset(1)">Квадрат 1:1</button>
+      <button class="btn small" onclick="iePreset(4/5)">4:5</button>
+      <button class="btn small" onclick="iePreset(9/16)">Уже 9:16</button>
+    </div>
+    <div id="ieTrim">
+      <div class="trimbar"><div class="trimtrack"></div><div class="trimfill" id="ieFill"></div>
+        <input type="range" id="ieIn" min="0" max="100" step="0.05" value="0" oninput="ieTrim('in')">
+        <input type="range" id="ieOut" min="0" max="100" step="0.05" value="100" oninput="ieTrim('out')"></div>
+      <div class="edrow"><span class="lbl">Кусок: <b id="ieTimes"></b></span>
+        <button class="btn small" onclick="ieMark('in')" title="Начало вставки — текущий кадр видео">⏮ Начало отсюда</button>
+        <button class="btn small" onclick="ieMark('out')" title="Конец вставки — текущий кадр видео">Конец здесь ⏭</button>
+        <button class="btn small" onclick="iePlay()">▶ Проиграть кусок</button>
+      </div>
+    </div>
+    <div class="mfoot"><button class="btn" onclick="closeInsEd()">Отмена</button><button class="btn primary" onclick="ieSave()">✓ Готово</button></div>
+  </div>
+</div>
+
+<div id="ownBg" class="modal-bg" onclick="if(event.target===this)closeOwn()">
+  <div class="modal emodal">
+    <div>
+      <div class="opv" id="opv"><img id="oImg" alt=""><div class="band" id="oBand" style="display:none"><span>старые субтитры</span></div></div>
+      <div class="hint" style="margin-top:8px" id="oInfo">Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.</div>
+    </div>
+    <div>
+      <h3>📼 Обработать своё видео</h3>
+      <div class="ostep on" id="oStepA">
+        <div class="hint">Загрузи готовое видео: программа закроет старые вшитые субтитры, сделает новые в нужном стиле, применит оформление и сохранит копию без метаданных.</div>
+        <div class="field" style="margin-top:14px"><label>Видео</label>
+          <div class="inline"><input id="oPath" type="text" placeholder="Путь к видео (или нажми «Выбрать…»)"><button class="btn small" onclick="ownPick()">Выбрать…</button>
+            <button class="btn small" onclick="ownPickMany()" title="Обработать сразу несколько видео с одинаковыми настройками">Несколько…</button></div></div>
+        <div id="oBatchList" class="queue"></div>
+        <label class="opt" style="margin-top:12px"><input type="checkbox" class="cb" id="oTr" checked><span class="sw"></span> Распознать речь для новых субтитров</label>
+        <div class="owait" id="oWaitA" style="display:none"><div class="spin"></div><span id="oWaitMsg">Анализирую…</span></div>
+        <div class="mfoot"><button class="btn" onclick="closeOwn()">Отмена</button><button class="btn primary" id="oGoA" onclick="ownAnalyze()">Дальше →</button></div>
+      </div>
+      <div class="ostep" id="oStepB">
+        <div class="note" id="oBatchNote" style="display:none;margin-top:0"></div>
+        <div class="egrid">
+          <div class="field"><label>Старые субтитры</label><select id="oCover" onchange="drawBand()">
+            <option value="blur">Размыть полосу</option><option value="fill">Заполнить фоном</option>
+            <option value="plate">Тёмная плашка</option><option value="off">Не трогать</option></select></div>
+          <div class="field"><label>Новые субтитры</label><select id="oSubs">
+            <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option>
+            <option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
+          <div class="field oone"><label>Полоса: верх <b id="oY0v"></b></label><input id="oY0" type="range" min="0" max="100" step="0.5" style="width:100%" oninput="drawBand()"></div>
+          <div class="field oone"><label>Полоса: низ <b id="oY1v"></b></label><input id="oY1" type="range" min="0" max="100" step="0.5" style="width:100%" oninput="drawBand()"></div>
+        </div>
+        <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="oSamePlace" checked><span class="sw"></span> Новые субтитры — на место старых</label>
+        <div class="field" id="oLinesBox" style="margin-top:12px"><label>Текст новых субтитров (можно исправить; одна строка = один титр)</label>
+          <textarea id="oLines" class="subs"></textarea></div>
+        <div class="vtabs" id="oVTabs"></div>
+        <div class="egrid">
+          <div class="field"><label>Цвет</label><select id="oLook">
+            <option value="none">Как в оригинале</option><option value="warm">Тёплый</option><option value="cool">Холодный</option>
+            <option value="cinema">Кино</option><option value="vivid">Яркий</option><option value="retro">Ретро-плёнка</option><option value="bw">Чёрно-белый</option></select></div>
+          <div class="field"><label>Скругление углов: <b id="oRadV">0</b></label><input id="oRad" type="range" min="0" max="70" step="2" value="0" style="width:100%" oninput="oRadV.textContent=this.value"></div>
+          <div class="field"><label>Скорость</label><select id="oSpeed"><option value="0.5">0.5× (в 2 раза медленнее)</option><option value="0.75">0.75×</option><option value="1" selected>1× (как есть)</option>
+            <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× (в 2 раза быстрее)</option></select></div>
+          <div class="field"><label>Поворот / отражение</label><select id="oRot" onchange="drawIns()"><option value="none" selected>Без изменений</option><option value="hflip">⇋ Отразить по горизонтали</option><option value="vflip">⇵ Отразить по вертикали</option>
+            <option value="cw">↻ Повернуть на 90° вправо</option><option value="ccw">↺ Повернуть на 90° влево</option><option value="180">Повернуть на 180°</option></select></div>
+          <div class="field"><label>Текст-хук в начале</label><input id="oHook" type="text" placeholder="Пусто — без хука"></div>
+          <div class="field"><label>Надпись в конце</label><input id="oEnd" type="text" placeholder="Пусто — без надписи"></div>
+        </div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px">
+          <label class="opt"><input type="checkbox" class="cb" id="oVig"><span class="sw"></span> Виньетка</label>
+          <label class="opt"><input type="checkbox" class="cb" id="oGrain"><span class="sw"></span> Зерно</label>
+          <label class="opt" title="Водяной знак и музыка из раздела «Оформление клипов»"><input type="checkbox" class="cb" id="oAssets"><span class="sw"></span> Мой водяной знак и музыка</label>
+        </div>
+        <div class="insbox">
+          <h4>🎞 Вставки поверх видео</h4>
+          <div class="hint">Видео или картинка появится в кадре с нужной секунды (например, рекламная вставка в центре). Секунда — момент основного видео, когда появится вставка. Кнопка ✂ — обрезать вставку и выбрать часть кадра.</div>
+          <div id="oIns"></div>
+          <button class="btn small" style="margin-top:8px" onclick="addInsert()">＋ Добавить вставку</button>
+        </div>
+        <div class="mfoot"><button class="btn" onclick="ownBack()">← Другое видео</button><button class="btn primary" id="oGoB" onclick="ownRender()">✨ Собрать</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="splitBg" class="modal-bg" onclick="if(event.target===this)closeSplit()">
+  <div class="modal">
+    <div>
+      <div class="phone" id="phone"></div>
+      <div class="hint" style="margin-top:8px;text-align:center">Так будет выглядеть ролик 9:16</div>
+    </div>
+    <div>
+      <h3>Сплит-экран</h3>
+      <div class="hint" id="splitFor"></div>
+      <div class="mrow">
+        <div class="seg"><button id="lay2" onclick="setLayout(2)">2 части</button><button id="lay3" onclick="setLayout(3)">3 части</button></div>
+        <label class="opt"><input type="checkbox" class="cb" id="autoH" onchange="drawPhone()"><span class="sw"></span> Высота частей: авто</label>
+        <div class="num" id="ratioBox">Верхняя часть: <input id="ratio" type="range" min="25" max="75" step="5" oninput="ratioV.textContent=this.value+'%';drawPhone()"><b id="ratioV"></b></div>
+      </div>
+      <div id="slots"></div>
+      <div class="mrow">
+        <div class="field" style="min-width:200px"><label>Звук брать из</label><select id="audioSlot"></select></div>
+        <label class="opt"><input type="checkbox" class="cb" id="splitSubs"><span class="sw"></span> Субтитры на линии раздела</label>
+        <label class="opt"><input type="checkbox" class="cb" id="splitAll" onchange="drawPhone()"><span class="sw"></span> Сделать для всех клипов этой нарезки</label>
+      </div>
+      <div class="hint" style="margin-top:10px">«Авто»: программа сама подберёт высоту частей под форму каждого видео и наведёт рамку на главное в кадре (движение, персонажа, лицо). «Этот клип» берётся из оригинала в полном качестве. Короткие видео зацикливаются, картинки (PNG, JPG) показываются всё время.</div>
+      <div class="mfoot"><button class="btn" onclick="closeSplit()">Отмена</button><button class="btn primary" onclick="runSplit()">Собрать</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const TOKEN = "__TOKEN__";
+let S = {}, filledOnce = false, viewingOld = false, curDir = null, shownClips = 0, wasRunning = false, lastHistAt = 0;
+let QUEUE = [], PICK = [], FMT = "vertical", ASSETS = { watermark: "", music: "" }, lastResultSeen = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { headers: { "X-Token": TOKEN } } :
+    { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const media = (p, v) => "/media?token=" + TOKEN + "&path=" + encodeURIComponent(p) + (v ? "&v=" + v : "");
+const fileName = p => String(p || "").split(/[\\/]/).pop();
+
+function fillSettings(s, hasKey) {
+  $("num").value = s.num; $("numv").textContent = s.num;
+  ["ai", "delete_source", "download_full", "zoom", "jumpcut", "vignette", "grain"].forEach(k => $(k).checked = !!s[k]);
+  $("strip_meta").checked = s.strip_meta !== false;
+  $("look").value = s.look || "none";
+  $("radius").value = s.radius || 0; $("radiusV").textContent = s.radius || 0;
+  $("gap").value = s.gap || 0; $("gapV").textContent = s.gap || 0;
+  $("quality").value = s.transcribe ? s.quality : "off";
+  $("language").value = s.language || "";
+  $("pre").value = s.pre; $("post").value = s.post;
+  $("output_dir").value = s.output_dir;
+  $("subs_style").value = s.subs_style || "off";
+  $("hook_mode").value = s.hook_mode || "off";
+  $("endcard").value = s.endcard || "";
+  $("wm_pos").value = s.wm_pos || "tr";
+  $("music_vol").value = Math.round((s.music_vol ?? 0.18) * 100);
+  ASSETS.watermark = s.watermark || ""; ASSETS.music = s.music || "";
+  $("wmVal").textContent = ASSETS.watermark ? fileName(ASSETS.watermark) : "не выбран";
+  $("musicVal").textContent = ASSETS.music ? fileName(ASSETS.music) : "не выбрана";
+  FMT = s.format || "vertical";
+  document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === FMT));
+  document.querySelectorAll(".pchip").forEach(b => b.classList.toggle("on", b.dataset.p === s.platform));
+  $("api_key").placeholder = hasKey ? "ключ сохранён (вставь новый, чтобы заменить)" : "sk-ant-…";
+  $("keynote").style.display = ((s.ai || s.hook_mode === "ai") && !hasKey) ? "block" : "none";
+}
+
+function collect() {
+  const q = $("quality").value, subs = $("subs_style").value;
+  const s = {
+    num: +$("num").value, ai: $("ai").checked, transcribe: q !== "off", language: $("language").value,
+    pre: +$("pre").value || 20, post: +$("post").value || 10, delete_source: $("delete_source").checked,
+    download_full: $("download_full").checked, format: FMT, vertical: FMT !== "horizontal",
+    subs_style: subs, subs: subs !== "off", hook_mode: $("hook_mode").value, endcard: $("endcard").value.trim(),
+    wm_pos: $("wm_pos").value, zoom: $("zoom").checked, jumpcut: $("jumpcut").checked,
+    music_vol: (+$("music_vol").value || 18) / 100, watermark: ASSETS.watermark, music: ASSETS.music,
+    look: $("look").value, radius: +$("radius").value, gap: +$("gap").value,
+    vignette: $("vignette").checked, grain: $("grain").checked, strip_meta: $("strip_meta").checked,
+  };
+  if (q !== "off") s.quality = q;
+  if (subs !== "off" && q === "off") { s.transcribe = true; s.quality = "small"; $("quality").value = "small"; }
+  return s;
+}
+async function saveSet(extra) {
+  await api("/api/settings", { ...collect(), platform: "", ...(extra || {}) });
+  document.querySelectorAll(".pchip").forEach(b => b.classList.toggle("on", extra && b.dataset.p === extra.platform));
+  refresh();
+}
+function setFormat(f) {
+  FMT = f;
+  document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === f));
+  saveSet();
+}
+const PRESETS = {
+  shorts:  { format: "vertical", subs_style: "tiktok", pre: 20, post: 12, label: "YouTube Shorts: 9:16, до 60 с, субтитры TikTok" },
+  tiktok:  { format: "vertical", subs_style: "tiktok", pre: 18, post: 10, label: "TikTok: 9:16, короткие динамичные клипы" },
+  reels:   { format: "vertical", subs_style: "caps", pre: 20, post: 12, label: "Reels: 9:16, крупные субтитры" },
+  youtube: { format: "horizontal", subs_style: "classic", pre: 35, post: 20, label: "YouTube: 16:9, длиннее, классические субтитры" },
+};
+function applyPreset(k) {
+  const p = PRESETS[k];
+  FMT = p.format; $("subs_style").value = p.subs_style; $("pre").value = p.pre; $("post").value = p.post;
+  document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === FMT));
+  saveSet({ platform: k });
+  const st = $("srcState"); st.className = "chip ok"; st.textContent = "✓ " + p.label;
+}
+async function pickAsset(key, kind) {
+  const r = await api("/api/pick", { kind });
+  if (r.path) { ASSETS[key] = r.path; saveSet(); }
+}
+function clearAsset(key) { ASSETS[key] = ""; saveSet(); }
+function toggleTC() { const b = $("tcBox"); b.style.display = b.style.display === "none" ? "block" : "none"; if (b.style.display === "block") $("timecodes").focus(); }
+
+function drawQueue() {
+  $("queue").innerHTML = QUEUE.map((q, i) => `<div class="qitem"><span>${i + 1}.</span><span class="qt">${esc(q)}</span>
+    <button title="Убрать" onclick="QUEUE.splice(${i},1);drawQueue()">✕</button></div>`).join("");
+  $("go").textContent = S.running ? "⏳ Работаю…" : (QUEUE.length ? `✂ Нарезать (${QUEUE.length + ($("src").value.trim() ? 1 : 0)})` : "✂ Нарезать");
+}
+function addToQueue() {
+  const v = $("src").value.trim();
+  if (!v) { $("src").focus(); return; }
+  QUEUE.push(v); $("src").value = ""; onSrcInput(); drawQueue(); $("src").focus();
+}
+async function saveKey() {
+  await api("/api/settings", { api_key: $("api_key").value.trim() });
+  $("api_key").value = ""; refresh();
+}
+async function pickFile() { const r = await api("/api/pick", { kind: "file" }); if (r.path) { $("src").value = r.path; onSrcInput(); } }
+const SITES = [[/twitch\.tv/i, "Twitch", "#b14dff"], [/youtu\.?be/i, "YouTube", "#ff4f4f"], [/kick\.com/i, "Kick", "#53fc18"],
+  [/vk(video)?\.(com|ru)/i, "VK Видео", "#2787f5"], [/rumble\.com/i, "Rumble", "#85c742"], [/tiktok\.com/i, "TikTok", "#29e7ff"]];
+function onSrcInput() {
+  const v = $("src").value.trim(), st = $("srcState");
+  if (QUEUE.length && !S.running) drawQueue();
+  $("clearBtn").style.display = v ? "inline-flex" : "none";
+  if (!v) { st.className = "chip"; st.innerHTML = "Подходят: YouTube, Twitch, Kick, VK Видео, Rumble и сотни других сайтов"; return; }
+  if (/^[a-z]:[\\/]|^\\\\|^\//i.test(v)) { st.className = "chip ok"; st.innerHTML = "✓ Файл с компьютера: нажми «Нарезать»"; return; }
+  const looks = /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}\/\S+/i.test(v) || /https?:\/\//i.test(v);
+  if (!looks) { st.className = "chip bad"; st.innerHTML = "⚠ Это не похоже на ссылку. Скопируй её из адресной строки браузера"; return; }
+  const s = SITES.find(x => x[0].test(v));
+  if (s && s[1] === "Twitch" && !/\/videos\/\d+|\/clip\//i.test(v)) {
+    st.className = "chip bad"; st.innerHTML = "⚠ Похоже на ссылку на канал. Нужна запись: twitch.tv/videos/…"; return;
+  }
+  st.className = "chip ok";
+  st.innerHTML = s ? `<span class="d" style="background:${s[2]}"></span>✓ ${s[1]}: ссылка распознана, жми «Нарезать»` : "✓ Ссылка распознана, жми «Нарезать»";
+}
+async function pasteSrc() {
+  try {
+    const t = (await navigator.clipboard.readText()).trim();
+    if (t) { $("src").value = t; onSrcInput(); $("src").focus(); }
+  } catch (e) { $("src").focus(); $("srcState").className = "chip bad"; $("srcState").textContent = "Нажми Ctrl+V в поле, чтобы вставить ссылку"; }
+}
+async function stripMeta(btn) {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  btn.disabled = true; const t = btn.textContent; btn.textContent = "Выбери видео…";
+  try {
+    const r = await api("/api/strip", {});
+    if (r.error) alert(r.error);
+    else { $("clips").innerHTML = ""; shownClips = 0; window.scrollTo({ top: 0, behavior: "smooth" }); refresh(); }
+  } finally { btn.disabled = false; btn.textContent = t; }
+}
+function clearSrc() { $("src").value = ""; onSrcInput(); $("src").focus(); }
+async function pickFolder() { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { await api("/api/settings", { output_dir: r.path }); refresh(); loadHistory(); } }
+function openFolder(p) { api("/api/open", { path: p || null }); }
+function reveal(p) { api("/api/open", { path: p, reveal: true }); }
+async function cancelJob() { await api("/api/cancel", {}); }
+
+async function start() {
+  const cur = $("src").value.trim();
+  const sources = [...QUEUE, ...(cur ? [cur] : [])];
+  if (!sources.length) { $("src").focus(); return; }
+  const tc = $("tcBox").style.display !== "none" ? $("timecodes").value : "";
+  if (tc.trim() && sources.length > 1) { alertBox("Свои таймкоды работают с одной ссылкой. Убери лишние из очереди."); return; }
+  const r = await api("/api/start", { sources, timecodes: tc });
+  if (r.error) { alertBox(r.error); return; }
+  QUEUE = []; drawQueue(); clearPick();
+  $("clips").innerHTML = ""; shownClips = 0; curDir = null; viewingOld = false;
+  refresh();
+}
+function alertBox(t) {
+  $("status").classList.add("show"); $("err").textContent = t; $("spin").style.display = "none";
+  $("cancel").style.display = "none"; $("msg").textContent = "";
+}
+
+function clipCard(c, vertical) {
+  const d = document.createElement("div");
+  const vert = (c.format ? c.format !== "horizontal" : (vertical || c.vertical));
+  d.className = "clip" + (vert ? " vert" : "");
+  d.dataset.file = c.file;
+  const dur = Math.round(c.duration || (c.end - c.start));
+  const isConcat = c.kind === "concat" || c.kind === "own" || c.kind === "own_var" || /Склейка_/.test(fileName(c.file));
+  const isSplit = /_split\d\.mp4$/.test(c.file);
+  const dir = dirOf(c.file);
+  const poster = c.thumb ? ` poster="${media(c.thumb, c.edited ? Math.round(c.edited) : "")}"` : "";
+  const key = dir + "|" + c.rank;
+  const pi = PICK.findIndex(p => p.key === key);
+  d.innerHTML = `
+    ${!isConcat && !isSplit ? `<div class="pick ${pi >= 0 ? "on" : ""}" title="Выбрать для склейки">${pi >= 0 ? pi + 1 : "+"}</div>` : ""}
+    <video src="${media(c.file, c.edited ? Math.round(c.edited) : "")}"${poster} controls preload="none"></video>
+    <div class="info">
+      <div class="t">${c.kind === "own_var" ? "🎨 " : c.kind === "own" ? "📼 " : isConcat ? "⛓ " : "#" + c.rank + " "}${esc(c.title || (c.timestamp ? "Момент " + c.timestamp : fileName(c.file)))}</div>
+      <div class="meta">${c.timestamp ? `<span class="pill">⏱ ${esc(c.timestamp)}</span>` : ""}<span class="pill">${dur} с</span>
+        ${c.format === "facecam" ? `<span class="pill">📷 камера+игра</span>` : ""}
+        ${c.llm_score != null ? `<span class="pill ai">ИИ: ${c.llm_score}/10</span>` : ""}</div>
+      ${c.hook ? `<div class="hint">🪝 ${esc(c.hook)}</div>` : (c.why ? `<div class="hint">${esc(c.why)}</div>` : "")}
+      <div class="acts">
+        ${!isConcat && !isSplit ? `<button class="btn small" data-act="edit" title="Подрезать, хук, субтитры, формат">✎ Изменить</button>
+        <button class="btn small" data-act="split" title="Сплит-экран: 2–3 видео друг над другом">▤ Сплит</button>` : ""}
+        ${c.kind === "own_var" ? `<button class="btn small primary" data-act="keep" title="Оставить этот вариант, остальные удалить">✓ Оставить этот</button>` : ""}
+        <button class="btn small" data-act="reveal" title="Показать в папке">📂</button>
+        ${c.thumb ? `<button class="btn small" data-act="thumb" title="Обложка (картинка)">🖼</button>` : ""}
+        ${c.source_link ? `<a class="btn small" href="${esc(c.source_link)}" target="_blank" title="Открыть момент в оригинале">↗</a>` : ""}
+      </div>
+    </div>`;
+  d.querySelector('[data-act="reveal"]').onclick = () => reveal(c.file);
+  const kp = d.querySelector('[data-act="keep"]'); if (kp) kp.onclick = () => keepVariant(c.file);
+  const th = d.querySelector('[data-act="thumb"]'); if (th) th.onclick = () => reveal(c.thumb);
+  const ed = d.querySelector('[data-act="edit"]'); if (ed) ed.onclick = () => openEdit(dir, c.rank);
+  const sp = d.querySelector('[data-act="split"]'); if (sp) sp.onclick = () => openSplit(dir, c.rank);
+  const pk = d.querySelector(".pick"); if (pk) pk.onclick = () => togglePick(key, dir, c.rank);
+  if (pi >= 0) d.classList.add("sel");
+  return d;
+}
+
+// ---------- библиотека ----------
+let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
+const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", clean: "Без метаданных", other: "Другое" };
+const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
+function showPage(pg) {
+  $("pageMain").style.display = pg === "main" ? "block" : "none";
+  $("pageLib").style.display = pg === "lib" ? "block" : "none";
+  $("tabMain").classList.toggle("on", pg === "main"); $("tabLib").classList.toggle("on", pg === "lib");
+  $("concatBar").style.display = pg === "main" ? "" : "none";
+  if (pg === "lib") loadLib(); else $("bulkBar").classList.remove("show");
+}
+async function loadLib() {
+  $("libSum").textContent = "Загружаю…";
+  LIB = await api("/api/library");
+  const have = new Set(LIB.map(x => x.file)); LSEL.forEach(f => { if (!have.has(f)) LSEL.delete(f); });
+  $("libCnt").textContent = LIB.length || "";
+  drawLib();
+}
+const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(1) + " ГБ" : b > 1e6 ? Math.round(b / 1e6) + " МБ" : Math.round(b / 1e3) + " КБ";
+const fmtDur = d => d == null ? "" : (d >= 3600 ? Math.floor(d / 3600) + ":" + String(Math.floor(d % 3600 / 60)).padStart(2, "0") : Math.floor(d / 60)) + ":" + String(Math.round(d % 60)).padStart(2, "0");
+function dayLabel(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  const k = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((k(now) - k(d)) / 86400000);
+  if (diff === 0) return "Сегодня"; if (diff === 1) return "Вчера";
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
+}
+function drawLib() {
+  const q = $("libQ").value.trim().toLowerCase();
+  const counts = {}; LIB.forEach(x => { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+  $("libKinds").innerHTML = Object.entries(KINDS).filter(([k]) => k === "all" || counts[k])
+    .map(([k, v]) => `<button class="kchip ${LKIND === k ? "on" : ""}" onclick="LKIND='${k}';libLimit=60;drawLib()">${k === "all" ? "" : KICON[k] + " "}${v}<b>${k === "all" ? LIB.length : counts[k]}</b></button>`).join("");
+  let items = LIB.filter(x => (LKIND === "all" || x.kind === LKIND) &&
+    (!q || [x.title, x.group, x.name, x.hook].join(" ").toLowerCase().includes(q)));
+  const so = $("libSort").value;
+  const cmp = { new: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime, long: (a, b) => (b.duration || 0) - (a.duration || 0),
+                short: (a, b) => (a.duration || 0) - (b.duration || 0), big: (a, b) => b.size - a.size }[so];
+  items.sort(cmp);
+  const total = items.reduce((s, x) => s + x.size, 0);
+  $("libSum").textContent = LIB.length ? `Показано видео: ${items.length} · ${fmtSize(total)}` : "";
+  const shown = items.slice(0, libLimit);
+  $("libMore").style.display = items.length > libLimit ? "inline-flex" : "none";
+  if (!LIB.length) { $("libList").innerHTML = `<div class="libempty">Здесь появятся все видео, которые ты сделаешь: клипы, склейки, сплиты и обработанные ролики.</div>`; updBulk(); return; }
+  if (!shown.length) { $("libList").innerHTML = `<div class="libempty">Ничего не нашлось</div>`; updBulk(); return; }
+  const byDay = so === "new" || so === "old";
+  let html = "", cur = null, open = false;
+  shown.forEach((x, i) => {
+    const day = byDay ? dayLabel(x.mtime) : "";
+    if (byDay && day !== cur) { if (open) html += "</div>"; html += `<div class="dayh">${day}</div><div class="libgrid">`; cur = day; open = true; }
+    else if (!byDay && !open) { html += `<div class="libgrid" style="margin-top:16px">`; open = true; }
+    html += libCard(x, i);
+  });
+  if (open) html += "</div>";
+  $("libList").innerHTML = html;
+  $("libList").querySelectorAll(".lcard").forEach(el => wireLib(el, shown[+el.dataset.i]));
+  updBulk();
+}
+function libCard(x, i) {
+  const th = x.thumb ? media(x.thumb) : "/thumb?token=" + TOKEN + "&path=" + encodeURIComponent(x.file);
+  const sel = LSEL.has(x.file);
+  return `<div class="lcard ${sel ? "sel" : ""}" data-i="${i}">
+    <div class="lsel" title="Выбрать">${sel ? "✓" : ""}</div>
+    <div class="lthumb"><img loading="lazy" src="${th}" alt="">
+      <div class="play"><span>▶</span></div>
+      <span class="lkind">${KICON[x.kind] || ""} ${KINDS[x.kind] || ""}</span>${x.duration ? `<span class="ldur">${fmtDur(x.duration)}</span>` : ""}</div>
+    <div class="linfo">
+      <div class="lt" title="${esc(x.title)}">${x.rank ? "#" + x.rank + " " : ""}${esc(x.title)}</div>
+      <div class="lg" title="${esc(x.group || "")}">${esc(x.group || x.name)}</div>
+      <div class="lg">${new Date(x.mtime * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${fmtSize(x.size)}</div>
+      <div class="lacts">
+        <a class="btn small dl" href="/media?token=${TOKEN}&dl=1&path=${encodeURIComponent(x.file)}" download="${esc(x.name)}" title="Скачать в «Загрузки»">⬇ Скачать</a>
+        <button class="btn small" data-a="rev" title="Показать в папке">📂</button>
+        ${x.kind === "clip" && x.dir ? `<button class="btn small" data-a="edit" title="Изменить клип">✎</button>` : ""}
+        <button class="btn small danger" data-a="del" title="Удалить">🗑</button>
+      </div>
+    </div></div>`;
+}
+function wireLib(el, x) {
+  el.querySelector(".lsel").onclick = () => { LSEL.has(x.file) ? LSEL.delete(x.file) : LSEL.add(x.file); el.classList.toggle("sel"); el.querySelector(".lsel").textContent = LSEL.has(x.file) ? "✓" : ""; updBulk(); };
+  el.querySelector(".lthumb").onclick = function () {
+    if (this.querySelector("video")) return;
+    this.innerHTML = `<video src="${media(x.file)}" controls autoplay></video>`;
+  };
+  el.querySelector('[data-a="rev"]').onclick = () => reveal(x.file);
+  const ed = el.querySelector('[data-a="edit"]'); if (ed) ed.onclick = () => { showPage("main"); openEdit(x.dir, x.rank); };
+  el.querySelector('[data-a="del"]').onclick = async () => {
+    if (!confirm(`Удалить «${x.title}»? Файл удалится с компьютера.`)) return;
+    await api("/api/delete_videos", { paths: [x.file] }); LSEL.delete(x.file); loadLib(); loadHistory();
+  };
+}
+function updBulk() {
+  const n = LSEL.size;
+  $("bulkN").textContent = `Выбрано: ${n}`;
+  $("bulkBar").classList.toggle("show", n > 0 && $("pageLib").style.display !== "none");
+}
+function bulkDownload() {
+  const files = [...LSEL];
+  files.forEach((f, i) => setTimeout(() => {
+    const a = document.createElement("a");
+    a.href = "/media?token=" + TOKEN + "&dl=1&path=" + encodeURIComponent(f); a.download = fileName(f);
+    document.body.appendChild(a); a.click(); a.remove();
+  }, i * 400));
+}
+async function bulkSave() {
+  const r = await api("/api/save_copies", { paths: [...LSEL] });
+  if (r.error) { if (r.error) alert(r.error); return; }
+  if (r.ok) alert(`Скопировано видео: ${r.copied} → ${r.dest}`);
+}
+async function bulkDelete() {
+  const n = LSEL.size;
+  if (!confirm(`Удалить выбранные видео (${n})? Файлы удалятся с компьютера.`)) return;
+  await api("/api/delete_videos", { paths: [...LSEL] }); LSEL.clear(); loadLib(); loadHistory();
+}
+
+// ---------- своё видео ----------
+let OI = null, OBATCH = [];
+function drawBatch() {
+  $("oBatchList").innerHTML = OBATCH.map((p, i) => `<div class="qitem"><span>${i + 1}.</span><span class="qt">${esc(fileName(p))}</span>
+    <button title="Убрать" onclick="OBATCH.splice(${i},1);drawBatch()">✕</button></div>`).join("");
+  $("oGoA").textContent = OBATCH.length > 1 ? `Дальше: ${OBATCH.length} видео →` : "Дальше →";
+}
+async function ownPickMany() {
+  const r = await api("/api/pick", { kind: "videos" });
+  const list = Array.isArray(r.path) ? r.path : (r.path ? [r.path] : []);
+  list.forEach(p => { if (!OBATCH.includes(p)) OBATCH.push(p); });
+  const one = $("oPath").value.trim(); if (one && !OBATCH.includes(one)) { OBATCH.unshift(one); $("oPath").value = ""; }
+  drawBatch();
+}
+function drawBatchInfo() {
+  $("oInfo").innerHTML = `<b>Пакет: ${OBATCH.length} видео</b> <span class="hint" style="margin:0">— все настройки и вставки применятся к каждому</span><div class="queue" style="margin-top:8px;max-height:220px;overflow:auto">` +
+    OBATCH.map((p, i) => `<div class="qitem"><span>${i + 1}.</span><span class="qt">${esc(fileName(p))}</span>` +
+      (OBATCH.length > 2 ? `<button title="Убрать из пакета" onclick="OBATCH.splice(${i},1);drawBatchInfo();drawVTabs();drawIns()">✕</button>` : "") + `</div>`).join("") + `</div>`;
+}
+function showBatchB() {
+  setTimeout(drawIns, 0);
+  OI = null;
+  $("oImg").removeAttribute("src"); $("oBand").style.display = "none";
+  drawBatchInfo();
+  $("oBatchNote").style.display = "block";
+  $("oBatchNote").innerHTML = `📦 Обработаю <b>${OBATCH.length}</b> видео по очереди. В каждом программа сама найдёт полосу старых субтитров ` +
+    `(если не найдёт — оставит как есть), распознает речь и сделает новые субтитры. Вставки и варианты (вкладки выше) применятся к каждому видео. Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»), без метаданных.`;
+  document.querySelectorAll(".oone").forEach(e => e.style.display = "none");
+  $("oLinesBox").style.display = "none"; $("oCover").value = "blur"; $("oSubs").value = "tiktok";
+  VARS = [readVar()]; VCUR = 0; drawVTabs();
+  $("oStepA").classList.remove("on"); $("oStepB").classList.add("on");
+}
+function openOwn() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  $("oStepA").classList.add("on"); $("oStepB").classList.remove("on");
+  $("oWaitA").style.display = "none"; $("oGoA").disabled = false; $("oBand").style.display = "none"; $("oImg").removeAttribute("src");
+  $("oInfo").textContent = "Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.";
+  $("oLook").value = $("look").value; $("oRad").value = $("radius").value; $("oRadV").textContent = $("radius").value;
+  OBATCH = []; drawBatch(); INS = []; drawIns();
+  $("ownBg").classList.add("show");
+}
+function closeOwn() { $("ownBg").classList.remove("show"); }
+function ownBack() { OI = null; $("oStepB").classList.remove("on"); $("oStepA").classList.add("on"); $("oWaitA").style.display = "none"; $("oGoA").disabled = false; }
+async function ownPick() { const r = await api("/api/pick", { kind: "video" }); if (r.path) $("oPath").value = r.path; }
+async function ownAnalyze() {
+  const one = $("oPath").value.trim();
+  if (one && OBATCH.length && !OBATCH.includes(one)) { OBATCH.push(one); $("oPath").value = ""; drawBatch(); }
+  if (OBATCH.length > 1) { showBatchB(); return; }
+  if (OBATCH.length === 1 && !one) $("oPath").value = OBATCH[0];
+  const r = await api("/api/own_analyze", { path: $("oPath").value.trim(), transcribe: $("oTr").checked });
+  if (r.error !== undefined && !r.ok) { if (r.error) alert(r.error); return; }
+  if (r.path) $("oPath").value = r.path;
+  $("oGoA").disabled = true; $("oWaitA").style.display = "flex";
+  const t = setInterval(async () => {
+    const st = await api("/api/state");
+    $("oWaitMsg").textContent = st.message || "Анализирую…";
+    if (st.running) return;
+    clearInterval(t); $("oGoA").disabled = false; $("oWaitA").style.display = "none";
+    if (st.error || !st.result || st.result.kind !== "own_analyze") { alert(st.error || "Не получилось проанализировать видео"); return; }
+    OI = st.result.data; showOwnB();
+  }, 1000);
+}
+let VARS = [], VCUR = 0, VKEPT = null;
+const VFIELDS = { subs_style: "oSubs", look: "oLook", radius: "oRad", speed: "oSpeed", rotate: "oRot", hook: "oHook",
+                  endcard: "oEnd", vignette: "oVig", grain: "oGrain", use_assets: "oAssets" };
+function readVar() {
+  const v = {};
+  for (const [k, id] of Object.entries(VFIELDS)) {
+    const el = $(id);
+    v[k] = el.type === "checkbox" ? el.checked : (["radius", "speed"].includes(k) ? +el.value : el.value.trim ? el.value.trim() : el.value);
+  }
+  return v;
+}
+function writeVar(v) {
+  for (const [k, id] of Object.entries(VFIELDS)) {
+    const el = $(id);
+    if (el.type === "checkbox") el.checked = !!v[k]; else el.value = v[k] ?? el.value;
+  }
+  $("oRadV").textContent = $("oRad").value;
+}
+function drawVTabs() {
+  $("oVTabs").style.display = "flex";
+  $("oVTabs").innerHTML = `<span class="lbl">Варианты оформления:</span>` +
+    VARS.map((v, i) => `<button class="vtab ${i === VCUR ? "on" : ""}" onclick="pickVar(${i})">Вариант ${i + 1}` +
+      (VARS.length > 1 ? `<span class="x" title="Убрать" onclick="event.stopPropagation();delVar(${i})">✕</span>` : "") + `</button>`).join("") +
+    (VARS.length < 5 ? `<button class="vtab" onclick="addVar()" title="Ещё один вариант с другими настройками">＋ Вариант</button>` : "") +
+    `<button class="vtab" onclick="autoVars()" title="Сразу 3 разных варианта: можно поправить каждый">🎲 Придумать варианты</button>`;
+  const batch = OBATCH.length > 1 && !OI;
+  $("oGoB").textContent = batch ? (VARS.length > 1 ? `✨ Собрать: ${OBATCH.length} видео × ${VARS.length} вар. = ${OBATCH.length * VARS.length}` : `✨ Собрать все (${OBATCH.length})`)
+    : VARS.length > 1 ? `✨ Собрать варианты (${VARS.length})` : "✨ Собрать";
+}
+function pickVar(i) { VARS[VCUR] = readVar(); VCUR = i; writeVar(VARS[i]); drawVTabs(); }
+function addVar() { VARS[VCUR] = readVar(); VARS.push({ ...VARS[VCUR] }); VCUR = VARS.length - 1; writeVar(VARS[VCUR]); drawVTabs(); }
+function delVar(i) { VARS[VCUR] = readVar(); VARS.splice(i, 1); VCUR = Math.min(VCUR, VARS.length - 1); writeVar(VARS[VCUR]); drawVTabs(); }
+function autoVars() {
+  const base = readVar();
+  VARS = [
+    { ...base, subs_style: "tiktok", look: "warm", radius: 0, speed: 1, rotate: "none", vignette: false, grain: false },
+    { ...base, subs_style: "caps", look: "cinema", radius: 36, speed: 1, rotate: "none", vignette: true, grain: false },
+    { ...base, subs_style: "classic", look: "cool", radius: 20, speed: 1.25, rotate: "none", vignette: false, grain: true },
+  ];
+  VCUR = 0; writeVar(VARS[0]); drawVTabs();
+}
+function showOwnB() {
+  setTimeout(drawIns, 0);
+  $("oBatchNote").style.display = "none"; document.querySelectorAll(".oone").forEach(e => e.style.display = "");
+  $("oGoB").textContent = "✨ Собрать";
+  $("oImg").src = media(OI.preview, Date.now());
+  const b = OI.band || [0.72, 0.8];
+  $("oY0").value = (b[0] * 100).toFixed(1); $("oY1").value = (b[1] * 100).toFixed(1);
+  $("oCover").value = OI.band ? "blur" : "off";
+  $("oLines").value = (OI.lines || []).join("\n"); OI.lines0 = $("oLines").value;
+  $("oLinesBox").style.display = (OI.lines || []).length ? "block" : "none";
+  if (!(OI.lines || []).length) $("oSubs").value = "off";
+  $("oInfo").textContent = `${fileName(OI.path)} · ${OI.width}×${OI.height} · ${Math.round(OI.duration)} с · ` +
+    (OI.band ? "старые субтитры найдены — проверь жёлтую рамку" : "вшитых субтитров не нашла — при необходимости укажи полосу ползунками");
+  $("oStepA").classList.remove("on"); $("oStepB").classList.add("on"); drawBand();
+  VARS = [readVar()]; VCUR = 0; drawVTabs();
+}
+function drawBand() {
+  let y0 = +$("oY0").value, y1 = +$("oY1").value;
+  if (y1 < y0 + 1) { y1 = Math.min(100, y0 + 1); $("oY1").value = y1; }
+  $("oY0v").textContent = y0.toFixed(0) + "%"; $("oY1v").textContent = y1.toFixed(0) + "%";
+  const b = $("oBand"); b.style.display = $("oCover").value === "off" ? "none" : "block";
+  b.style.top = y0 + "%"; b.style.height = (y1 - y0) + "%";
+}
+async function ownRender() {
+  if (!OI && OBATCH.length > 1) {
+    if (insertsPayload() === null) return;
+    const r = await api("/api/own_batch", {
+      paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value,
+      same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
+      grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
+      speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [],
+      ...(VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
+    if (r.error) { alert(r.error); return; }
+    closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+    return;
+  }
+  const inserts = insertsPayload();
+  if (inserts === null) return;
+  const y0 = +$("oY0").value / 100, y1 = +$("oY1").value / 100;
+  VARS[VCUR] = readVar();
+  if (VARS.length > 1) {
+    const cover = { y0, y1, mode: $("oCover").value };
+    const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
+    const body = { variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
+    if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
+    const r = await api("/api/own_variants", body);
+    if (r.error) { alert(r.error); return; }
+    closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+    return;
+  }
+  const body = {
+    subs_style: $("oSubs").value, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked, grain: $("oGrain").checked,
+    hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
+    cover: { y0, y1, mode: $("oCover").value }, speed: +$("oSpeed").value, rotate: $("oRot").value, inserts,
+  };
+  if ($("oSamePlace").checked && $("oCover").value !== "off") body.subs_y = (y0 + y1) / 2;
+  if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
+  const r = await api("/api/own_render", body);
+  if (r.error) { alert(r.error); return; }
+  closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+}
+
+// ---------- вставки поверх видео ----------
+let INS = [];
+function parseSec(v) {
+  v = String(v || "").trim().replace(",", ".");
+  if (!v) return 0;
+  const p = v.split(":").map(Number);
+  if (p.some(isNaN)) return NaN;
+  return p.reduce((a, x) => a * 60 + x, 0);
+}
+function insAspect() {
+  if (OI && OI.width && OI.height) { const r = $("oRot").value; return (r === "cw" || r === "ccw") ? OI.width / OI.height : OI.height / OI.width; }
+  return 16 / 9;
+}
+function drawIns() {
+  const ar = insAspect();
+  $("oIns").innerHTML = INS.map((it, i) => {
+    const ph = Math.min(150, Math.max(46, 74 * ar));
+    const iw = 74 * it.width, ih = Math.min(ph * 0.95, iw * (it.ar || 9 / 16));
+    return `<div class="insrow">
+      <div class="insprev" style="height:${ph}px"><i style="width:${iw}px;height:${ih}px;top:${it.y * 100}%"></i></div>
+      <div class="insf">
+        <div class="wide"><label>Файл вставки</label><div class="insname">${it.path ? "🎬 " + esc(fileName(it.path)) : "<span style='color:var(--muted)'>не выбран</span>"}</div></div>
+        <div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn small" onclick="pickInsert(${i})">📁 Выбрать</button>${it.path ? `<button class="btn small" onclick="openInsEd(${i})" title="Обрезать по времени и кадрировать">✂</button>` : ""}<button class="btn small danger" title="Убрать" onclick="INS.splice(${i},1);drawIns()">✕</button></div>
+        <div><label>С секунды</label><input type="text" value="${esc(it.atText)}" placeholder="0:25" oninput="INS[${i}].atText=this.value"></div>
+        <div><label>Длительность, с</label><input type="text" value="${esc(it.durText)}" placeholder="вся" oninput="INS[${i}].durText=this.value"></div>
+        <div><label>Звук</label><select onchange="INS[${i}].audio=this.value">
+          ${[["main", "основной"], ["mix", "оба"], ["insert", "вставки"]].map(([v, t]) => `<option value="${v}" ${it.audio === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+        <div><label>Появление</label><select onchange="INS[${i}].anim=this.value">
+          ${[["pop", "прыжком"], ["fade", "плавно"], ["none", "сразу"]].map(([v, t]) => `<option value="${v}" ${it.anim === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+        <div style="grid-column:span 4;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+          <label class="opt" style="margin:0;color:#cfe9de;font-size:12.5px"><input type="checkbox" class="cb" ${it.pause ? "checked" : ""} onchange="INS[${i}].pause=this.checked;if(this.checked&&INS[${i}].audio==='main')INS[${i}].audio='insert';drawIns()"><span class="sw"></span> ⏸ Основное видео на паузе, пока идёт вставка</label>
+          ${insEditSummary(it)}
+          ${(!OI && OBATCH.length > 1) ? `<a href="#" class="hint" style="margin:0;color:var(--cyan)" onclick="event.preventDefault();INS[${i}].per=INS[${i}].per?null:{};drawIns()">${it.per ? "▾ Одна секунда для всех" : "⏱ Своя секунда для каждого видео"}</a>` : ""}</div>
+        ${(!OI && OBATCH.length > 1 && it.per) ? `<div style="grid-column:span 4"><div class="hint" style="margin:0 0 4px">Пусто — общая секунда (${esc(it.atText || "0")}), «-» — в этом видео не вставлять</div>` +
+          OBATCH.map(pth => `<div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span class="qt" style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fileName(pth))}</span>` +
+            `<input type="text" style="width:90px" placeholder="${esc(it.atText || "0")}" value="${esc((it.per || {})[pth] || "")}" oninput="INS[${i}].per[${JSON.stringify(pth).replace(/"/g, "&quot;")}]=this.value"></div>`).join("") + `</div>` : ""}
+        <div class="wide" style="grid-column:span 2"><label>Размер: ${Math.round(it.width * 100)}% ширины</label><input type="range" min="20" max="100" value="${Math.round(it.width * 100)}" oninput="INS[${i}].width=this.value/100;drawIns()"></div>
+        <div class="wide" style="grid-column:span 2"><label>Положение: ${it.y < .42 ? "выше" : it.y > .58 ? "ниже" : "по центру"}</label><input type="range" min="10" max="90" value="${Math.round(it.y * 100)}" oninput="INS[${i}].y=this.value/100;drawIns()"></div>
+      </div></div>`;
+  }).join("");
+}
+function insEditSummary(it) {
+  const p = [];
+  if (it.tin || it.tout) p.push(`кусок ${fmtT(it.tin || 0)}–${it.tout ? fmtT(it.tout) : "конец"}`);
+  const c = it.crop || {};
+  if ((c.l || 0) + (c.r || 0) + (c.t || 0) + (c.b || 0) > 0.001) p.push("кадр обрезан");
+  return p.length ? `<span class="hint" style="margin:0">✂ ${p.join(", ")}</span>` : "";
+}
+function fmtT(t) { t = +t || 0; const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
+// ---- редактор вставки
+let IE = null;
+async function openInsEd(i) {
+  const it = INS[i];
+  const info = await api("/api/media_info", { path: it.path });
+  if (!info.w) { alert("Не получилось открыть файл вставки"); return; }
+  const isImg = /\.(png|jpe?g|webp|bmp|gif)$/i.test(it.path);
+  IE = { i, w: info.w, h: info.h, dur: info.dur || 0, isImg, crop: { l: 0, t: 0, r: 0, b: 0, ...(it.crop || {}) },
+         tin: it.tin || 0, tout: it.tout || info.dur || 0 };
+  const maxW = Math.min(840, window.innerWidth - 80), maxH = window.innerHeight * 0.5;
+  let W = maxW, H = W * info.h / info.w;
+  if (H > maxH) { H = maxH; W = H * info.w / info.h; }
+  $("ieWrap").style.width = W + "px"; $("ieWrap").style.height = H + "px";
+  $("ieMedia").style.cssText = "width:100%;height:100%";
+  $("ieMedia").innerHTML = isImg ? `<img src="${media(it.path)}">` : `<video id="ieVid" src="${media(it.path)}" muted playsinline preload="auto"></video>`;
+  $("ieTrim").style.display = isImg || !IE.dur ? "none" : "block";
+  if (!isImg && IE.dur) {
+    for (const id of ["ieIn", "ieOut"]) $(id).max = IE.dur;
+    $("ieIn").value = IE.tin; $("ieOut").value = IE.tout; ieTrim();
+    const v = $("ieVid");
+    v.onloadedmetadata = () => { v.currentTime = IE.tin; };
+    v.ontimeupdate = () => { if (IE && v.currentTime >= IE.tout - 0.03 && !v.paused) v.pause(); };
+  }
+  ieDraw();
+  $("insEdBg").classList.add("show");
+}
+function closeInsEd() { const v = $("ieVid"); if (v) v.pause(); $("insEdBg").classList.remove("show"); $("ieMedia").innerHTML = ""; IE = null; }
+function ieDraw() {
+  const c = IE.crop, b = $("ieBox");
+  b.style.left = c.l * 100 + "%"; b.style.top = c.t * 100 + "%";
+  b.style.right = c.r * 100 + "%"; b.style.bottom = c.b * 100 + "%";
+  const pw = Math.round(IE.w * (1 - c.l - c.r)), ph = Math.round(IE.h * (1 - c.t - c.b));
+  $("ieSz").textContent = `${pw}×${ph}`;
+}
+function iePreset(ar) {
+  if (!ar) { IE.crop = { l: 0, t: 0, r: 0, b: 0 }; ieDraw(); return; }
+  const src = IE.w / IE.h;
+  if (ar > src) { const keep = src / ar; IE.crop = { l: 0, r: 0, t: (1 - keep) / 2, b: (1 - keep) / 2 }; }
+  else { const keep = ar / src; IE.crop = { t: 0, b: 0, l: (1 - keep) / 2, r: (1 - keep) / 2 }; }
+  ieDraw();
+}
+(function () {
+  let drag = null;
+  document.addEventListener("pointerdown", e => {
+    if (!IE || !e.target.closest("#ieBox")) return;
+    const r = $("ieWrap").getBoundingClientRect();
+    drag = { h: e.target.dataset.h || "move", x: e.clientX, y: e.clientY, w: r.width, hh: r.height, c: { ...IE.crop } };
+    e.preventDefault();
+  });
+  document.addEventListener("pointermove", e => {
+    if (!drag || !IE) return;
+    const dx = (e.clientX - drag.x) / drag.w, dy = (e.clientY - drag.y) / drag.hh, c = { ...drag.c }, MIN = 0.1;
+    const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (drag.h === "l") c.l = cl(c.l + dx, 0, 1 - c.r - MIN);
+    if (drag.h === "r") c.r = cl(c.r - dx, 0, 1 - c.l - MIN);
+    if (drag.h === "t") c.t = cl(c.t + dy, 0, 1 - c.b - MIN);
+    if (drag.h === "b") c.b = cl(c.b - dy, 0, 1 - c.t - MIN);
+    if (drag.h === "move") {
+      const mx = cl(dx, -c.l, c.r), my = cl(dy, -c.t, c.b);
+      c.l += mx; c.r -= mx; c.t += my; c.b -= my;
+    }
+    IE.crop = c; ieDraw();
+  });
+  document.addEventListener("pointerup", () => { drag = null; });
+})();
+function ieTrim(which) {
+  let a = +$("ieIn").value, b = +$("ieOut").value;
+  if (b - a < 0.3) { if (which === "in") a = Math.max(0, b - 0.3); else b = Math.min(IE.dur, a + 0.3); $("ieIn").value = a; $("ieOut").value = b; }
+  IE.tin = a; IE.tout = b;
+  $("ieFill").style.left = (a / IE.dur * 100) + "%"; $("ieFill").style.width = ((b - a) / IE.dur * 100) + "%";
+  $("ieTimes").textContent = `${fmtT(a)} – ${fmtT(b)} (${(b - a).toFixed(1)} с)`;
+  const v = $("ieVid"); if (v && which) { v.pause(); v.currentTime = which === "in" ? a : b; }
+}
+function ieMark(which) {
+  const v = $("ieVid"); if (!v) return;
+  $(which === "in" ? "ieIn" : "ieOut").value = v.currentTime; ieTrim();
+}
+function iePlay() { const v = $("ieVid"); if (!v) return; v.currentTime = IE.tin; v.play(); }
+function ieSave() {
+  const it = INS[IE.i], c = IE.crop;
+  it.crop = { l: +c.l.toFixed(4), t: +c.t.toFixed(4), r: +c.r.toFixed(4), b: +c.b.toFixed(4) };
+  const full = !IE.dur || (IE.tin < 0.05 && IE.tout > IE.dur - 0.05);
+  it.tin = full ? 0 : +IE.tin.toFixed(2); it.tout = full ? 0 : +IE.tout.toFixed(2);
+  it.ar = (IE.h * (1 - c.t - c.b)) / (IE.w * (1 - c.l - c.r));
+  closeInsEd(); drawIns();
+}
+function addInsert() { INS.push({ path: "", atText: "", durText: "", width: 0.86, y: 0.5, audio: "main", anim: "pop", ar: 9 / 16, pause: false, tin: 0, tout: 0, crop: null }); drawIns(); }
+async function pickInsert(i) {
+  const r = await api("/api/pick", { kind: "file" });
+  if (!r.path) return;
+  INS[i].path = r.path; INS[i].tin = 0; INS[i].tout = 0; INS[i].crop = null;
+  const d = await api("/api/media_info", { path: r.path });
+  if (d.w && d.h) INS[i].ar = d.h / d.w;
+  drawIns();
+}
+function insertsPayload() {
+  const out = [];
+  for (const [i, it] of INS.entries()) {
+    if (!it.path) continue;
+    const at = parseSec(it.atText), du = it.durText.trim() ? parseSec(it.durText) : 0;
+    if (isNaN(at) || isNaN(du)) { alert(`Вставка ${i + 1}: время пиши так: 25 или 0:25`); return null; }
+    const x = { path: it.path, at, dur: du, width: it.width, y: it.y, audio: it.audio, anim: it.anim,
+               pause: !!it.pause, tin: it.tin || 0, tout: it.tout || 0, crop: it.crop || null };
+    if (!OI && OBATCH.length > 1 && it.per) {
+      x.at_by_path = {};
+      for (const pth of OBATCH) {
+        const t = String((it.per || {})[pth] || "").trim();
+        if (!t) continue;
+        if (t === "-") { x.at_by_path[pth] = "skip"; continue; }
+        const v = parseSec(t);
+        if (isNaN(v)) { alert(`Вставка ${i + 1}, видео «${fileName(pth)}»: время пиши так: 25 или 0:25 (или «-», чтобы не вставлять)`); return null; }
+        x.at_by_path[pth] = v;
+      }
+    }
+    out.push(x);
+  }
+  return out;
+}
+
+// ---------- сравнение вариантов ----------
+async function keepVariant(file) {
+  const me = (S.clips || []).find(c => c.file === file) || {};
+  const others = (S.clips || []).filter(c => c.kind === "own_var" && c.file !== file && (c.group || null) === (me.group || null)).map(c => c.file);
+  if (others.length && !confirm(`Оставить этот вариант и удалить остальные (${others.length})?`)) return;
+  if (others.length) await api("/api/delete_videos", { paths: others });
+  document.querySelectorAll(".clip").forEach(el => { if (others.includes(el.dataset.file)) el.remove(); });
+  const el = [...document.querySelectorAll(".clip")].find(e => e.dataset.file === file);
+  if (el) { const b = el.querySelector('[data-act="keep"]'); if (b) b.replaceWith(Object.assign(document.createElement("span"), { className: "pill ai", textContent: "✓ выбран" })); }
+  if (!me.group) { VKEPT = S.started; $("playAll").style.display = "none"; }
+  const hd = [...document.querySelectorAll(".vgroup")].find(e => e.dataset.group === me.group); if (hd) hd.querySelector("button").remove();
+}
+function playGroup(g) {
+  const files = (S.clips || []).filter(c => c.group === g).map(c => c.file);
+  const vids = [...document.querySelectorAll(".clip")].filter(e => files.includes(e.dataset.file)).map(e => e.querySelector("video")).filter(Boolean);
+  document.querySelectorAll("#clips video").forEach(v => { if (!vids.includes(v)) v.pause(); });
+  vids.forEach(v => { v.preload = "auto"; v.currentTime = 0; });
+  setTimeout(() => vids.forEach(v => v.play().catch(() => {})), 300);
+  vids[0] && vids[0].closest(".clip").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function playAll() {
+  const vids = [...document.querySelectorAll("#clips video")];
+  vids.forEach(v => { v.preload = "auto"; v.currentTime = 0; });
+  setTimeout(() => vids.forEach(v => v.play().catch(() => {})), 300);
+}
+
+// ---------- склейка ----------
+function togglePick(key, dir, rank) {
+  const i = PICK.findIndex(p => p.key === key);
+  if (i >= 0) PICK.splice(i, 1);
+  else {
+    if (PICK.length && PICK[0].dir !== dir) { alert("Склеивать можно клипы из одной нарезки"); return; }
+    PICK.push({ key, dir, rank });
+  }
+  drawPick();
+}
+function drawPick() {
+  document.querySelectorAll(".clip").forEach(el => {
+    const pk = el.querySelector(".pick"); if (!pk) return;
+    const dir = dirOf(el.dataset.file);
+    const rank = +(el.querySelector(".t").textContent.match(/^#(\d+)/) || [0, 0])[1];
+    const i = PICK.findIndex(p => p.dir === dir && p.rank === rank);
+    pk.classList.toggle("on", i >= 0); pk.textContent = i >= 0 ? i + 1 : "+"; el.classList.toggle("sel", i >= 0);
+  });
+  $("cOrder").innerHTML = PICK.map(p => `<span>#${p.rank}</span>`).join("→");
+  $("concatBar").classList.toggle("show", PICK.length > 0);
+}
+function clearPick() { PICK = []; drawPick(); }
+async function runConcat() {
+  if (PICK.length < 2) { alert("Выбери хотя бы два клипа: нажми «+» на карточках в нужном порядке"); return; }
+  const r = await api("/api/concat", { dir: PICK[0].dir, ranks: PICK.map(p => p.rank), transition: $("cTrans").value });
+  if (r.error) { alert(r.error); return; }
+  clearPick(); window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+}
+
+// ---------- редактор клипа ----------
+let ED = null;
+async function openEdit(dir, rank) {
+  const rep = await api("/api/report", { dir });
+  if (rep.error) { alert("Не нашёл эту нарезку"); return; }
+  const c = rep.clips.find(x => x.rank === rank);
+  if (!c) return;
+  const o = c.opts || {};
+  ED = { dir, rank, c, s0: c.start, e0: c.end, s: c.start, e: c.end };
+  $("eFor").textContent = "#" + rank + " · " + (rep.video.title || "");
+  $("ePrev").src = media(c.file, Date.now());
+  $("eTitle").value = c.title || ""; $("eHook").value = c.hook || "";
+  $("eFormat").value = c.format || o.format || "vertical"; $("eSubs").value = o.subs_style || "off";
+  $("eEnd").value = o.endcard || ""; $("eZoom").checked = !!o.zoom; $("eJump").checked = !!o.jumpcut;
+  $("eLook").value = o.look || "none"; $("eRad").value = o.radius || 0; $("eRadV").textContent = o.radius || 0;
+  $("eSpeed").value = String(o.speed || 1); $("eRot").value = o.rotate || "none";
+  drawTrim();
+  $("eLines").value = "Загружаю…";
+  const L = await api("/api/lines", { dir, rank });
+  ED.lines0 = (L.lines || []).join("\n");
+  $("eLines").value = ED.lines0;
+  $("eSubsBox").style.display = L.lines && L.lines.length ? "block" : "none";
+  $("editBg").classList.add("show");
+}
+function closeEdit() { $("editBg").classList.remove("show"); $("ePrev").pause(); }
+function hms(t) { t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); }
+function drawTrim() {
+  $("eStartV").textContent = hms(ED.s); $("eEndV").textContent = hms(ED.e);
+  const ds = ED.s - ED.s0, de = ED.e - ED.e0;
+  const f = x => (x > 0 ? "+" : "") + x + " с";
+  $("eDur").textContent = `Длина: ${Math.round(ED.e - ED.s)} с` + (ds || de ? ` · изменения: начало ${f(ds)}, конец ${f(de)}` : "");
+}
+function shiftT(which, d) {
+  if (which === "s") ED.s = Math.max(0, Math.min(ED.e - 2, ED.s + d)); else ED.e = Math.max(ED.s + 2, ED.e + d);
+  drawTrim();
+}
+async function runEdit() {
+  const opts = { hook: $("eHook").value.trim(), format: $("eFormat").value, subs_style: $("eSubs").value,
+                 endcard: $("eEnd").value.trim(), zoom: $("eZoom").checked, jumpcut: $("eJump").checked,
+                 look: $("eLook").value, radius: +$("eRad").value, speed: +$("eSpeed").value, rotate: $("eRot").value };
+  const body = { dir: ED.dir, rank: ED.rank, start: ED.s, end: ED.e, opts, title: $("eTitle").value.trim() };
+  if ($("eSubsBox").style.display !== "none" && $("eLines").value !== ED.lines0) body.sub_lines = $("eLines").value.split("\n");
+  const r = await api("/api/recut", body);
+  if (r.error) { alert(r.error); return; }
+  closeEdit(); window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+}
+
+function fmtTime(sec) { sec = Math.max(0, Math.floor(sec)); const m = Math.floor(sec / 60), s = sec % 60; return m + ":" + String(s).padStart(2, "0"); }
+
+async function refresh() {
+  let st;
+  try { st = await api("/api/state"); } catch (e) { return; }
+  S = st;
+  const ae = document.activeElement;
+  if (!filledOnce || !(ae && ae.closest(".opts, details.more"))) { fillSettings(st.settings, st.has_key); filledOnce = true; }
+  else $("keynote").style.display = (st.settings.ai && !st.has_key) ? "block" : "none";
+
+  const active = st.running || st.message || st.error;
+  const dismissed = !st.running && DISMISSED && DISMISSED === (st.finished || st.started);
+  $("status").classList.toggle("show", !!active && !dismissed);
+  $("status").classList.toggle("done", !st.running);
+  $("hideSt").style.display = st.running ? "none" : "inline-block";
+  $("go").disabled = st.running;
+  if (st.running) setHTML($("go"), "⏳ Работаю…"); else if (wasRunning !== false) drawQueue();
+  const qs = st.queue || [];
+  const QS = { wait: "в очереди", run: "⏳ обрабатываю", done: "✓ готово", error: "⚠ ошибка", stopped: "остановлено" };
+  const qhtml = qs.length > 1 ? qs.map((q, i) => `<div class="qitem"><span>${i + 1}.</span><span class="qt">${esc(q.title || q.source)}</span>
+    <span class="qs ${q.status}" title="${esc(q.error || "")}">${QS[q.status] || q.status}${q.clips != null ? " · клипов: " + q.clips : ""}</span></div>`).join("") : "";
+  const qkey = (st.running ? "r" : "d") + qhtml;
+  if (qkey !== LASTQ) {
+    LASTQ = qkey;
+    $("qwrap").innerHTML = !qhtml ? "" : st.running ? `<div id="qstat" class="queue">${qhtml}</div>`
+      : `<details class="qdone"><summary class="hint" style="cursor:pointer;margin-top:12px">▸ Что сделано (${qs.length})</summary><div id="qstat" class="queue">${qhtml}</div></details>`;
+  }
+  if (st.result && st.result.kind === "concat" && st.finished !== lastResultSeen) {
+    lastResultSeen = st.finished;
+    const h = await api("/api/history");
+    const x = h.find(v => v.dir === st.out_dir);
+    if (x) { showOld(x); $("resTitle").textContent = "Готово! Склейка — первая карточка · " + x.title; }
+  }
+  if (st.result && st.result.kind === "recut" && st.finished !== lastResultSeen) {
+    lastResultSeen = st.finished;
+    const c = st.result.data;
+    document.querySelectorAll(".clip").forEach(el => { if (el.dataset.file === c.file) el.replaceWith(clipCard(c)); });
+    drawPick();
+  }
+  setText($("msg"), st.message || "");
+  $("spin").style.display = st.running ? "block" : "none";
+  $("cancel").style.display = st.running ? "inline-block" : "none";
+  setText($("err"), st.error || "");
+  const bar = $("bar");
+  bar.style.display = st.running ? "block" : "none";
+  bar.classList.toggle("indet", st.running && st.progress == null);
+  bar.firstElementChild.style.width = st.progress != null ? Math.round(st.progress * 100) + "%" : "0";
+  if (st.started) setText($("elapsed"), fmtTime(((st.finished || Date.now() / 1000) - st.started)));
+  const log = $("log");
+  if (st.log.length !== LASTLOG[0] || st.log[st.log.length - 1] !== LASTLOG[1]) {
+    LASTLOG = [st.log.length, st.log[st.log.length - 1]];
+    if (log.parentElement.open) { const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 5;
+      log.textContent = st.log.join("\n"); if (atBottom) log.scrollTop = log.scrollHeight; }
+    else LASTLOG[2] = true;
+  }
+
+  if (st.task === "strip" && !st.running && st.out_dir) {
+    $("resWrap").style.display = "block"; $("resTitle").textContent = "Видео без метаданных";
+    curDir = st.out_dir; $("openRes").style.display = "inline-block"; $("clips").innerHTML = "";
+  }
+  if ((st.clips.length || st.out_dir) && !viewingOld && !["recut", "strip", "own_analyze"].includes(st.task)) {
+
+    $("playAll").style.display = (st.task === "own_variants" && VKEPT !== st.started && st.clips.filter(c => c.kind === "own_var").length > 1) ? "inline-flex" : "none";
+    $("resWrap").style.display = "block";
+    setText($("resTitle"), st.task === "own_variants" ? "Варианты — сравни и выбери лучший" : st.task === "own_batch" ? "Мои видео"
+      : (st.queue || []).length > 1 ? `Клипы (${st.queue.length} видео)` : "Клипы" + (st.title ? ": " + st.title : ""));
+    curDir = st.out_dir;
+    $("openRes").style.display = curDir ? "inline-block" : "none";
+    if (shownClips > st.clips.length) { $("clips").innerHTML = ""; shownClips = 0; }
+    for (; shownClips < st.clips.length; shownClips++) {
+      const c = st.clips[shownClips], prev = st.clips[shownClips - 1];
+      if (c.group && (!prev || prev.group !== c.group)) {
+        const h = document.createElement("div");
+        h.className = "vgroup"; h.dataset.group = c.group;
+        h.style.cssText = "grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:6px;font-weight:600";
+        h.innerHTML = `<span>📼 ${esc(fileName(c.group))}</span><button class="btn small" title="Запустить варианты этого видео одновременно">▶ Сравнить варианты</button>`;
+        h.querySelector("button").onclick = () => playGroup(c.group);
+        $("clips").appendChild(h);
+      }
+      $("clips").appendChild(clipCard(c, st.settings.vertical));
+    }
+  }
+  if (wasRunning && !st.running) { loadHistory(); api("/api/library").then(l => { LIB = l; $("libCnt").textContent = l.length || ""; }); }
+  wasRunning = st.running;
+}
+
+async function loadHistory() {
+  const h = await api("/api/history");
+  $("histWrap").style.display = h.length ? "block" : "none";
+  $("hist").innerHTML = "";
+  h.forEach(x => {
+    const el = document.createElement("div"); el.className = "hitem";
+    const date = new Date(x.mtime * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const nc = (x.compilations || []).length;
+    el.innerHTML = `<div class="ht">${esc(x.title)}</div><div class="hm">${x.count} клип.${nc ? " · склеек: " + nc : ""} · ${date}</div>`;
+    const b1 = document.createElement("button"); b1.className = "btn small"; b1.textContent = "Смотреть";
+    b1.onclick = () => showOld(x);
+    const b2 = document.createElement("button"); b2.className = "btn small"; b2.textContent = "Папка";
+    b2.onclick = () => openFolder(x.dir);
+    el.append(b1, b2); $("hist").appendChild(el);
+  });
+}
+function showOld(x) {
+  if (S.running) return;
+  viewingOld = true;
+  $("resWrap").style.display = "block"; $("resTitle").textContent = "Клипы: " + x.title;
+  curDir = x.dir; $("openRes").style.display = "inline-block";
+  $("clips").innerHTML = "";
+  (x.compilations || []).slice().reverse().forEach(c => $("clips").appendChild(clipCard({ ...c, kind: "concat", rank: 0,
+     title: "Склейка: клипы " + (c.ranks || []).map(r => "#" + r).join(", ") })));
+  x.clips.forEach(c => $("clips").appendChild(clipCard(c, false)));
+  drawPick();
+  shownClips = 1e9; window.scrollTo({ top: $("resWrap").offsetTop - 10, behavior: "smooth" });
+}
+
+// ---------- сплит-экран ----------
+const dirOf = p => String(p).replace(/[\\/][^\\/]+$/, "");
+const PARTS = ["Верх", "Середина", "Низ"], COLORS = ["#22a77d", "#1f86a0", "#9aae35"];
+let SP = null;  // {dir, rank, clips, layout, slots:[{type, rank, path, random, mode}]}
+function loadSplitPrefs() { try { return JSON.parse(localStorage.getItem("split2") || "null"); } catch (e) { return null; } }
+function saveSplitPrefs() { try { localStorage.setItem("split2", JSON.stringify({ layout: SP.layout, slots: SP.slots, ratio: $("ratio").value, audio: $("audioSlot").value, subs: $("splitSubs").checked, autoH: $("autoH").checked })); } catch (e) {} }
+
+async function openSplit(dir, rank) {
+  const rep = await api("/api/report", { dir });
+  if (rep.error) { alertBox("Не нашёл эту нарезку. Возможно, папку переместили."); return; }
+  const prefs = loadSplitPrefs() || {};
+  const def = [{ type: "self", mode: "auto" }, { type: "file", path: "", random: true, mode: "auto" }, { type: "file", path: "", random: true, mode: "auto" }];
+  SP = { dir, rank, clips: rep.clips, layout: prefs.layout || 2, slots: (prefs.slots || def).map((s, i) => ({ ...def[i], ...s })) };
+  const cur = rep.clips.find(c => c.rank === rank);
+  $("splitFor").textContent = "Клип #" + rank + (cur && cur.title ? " · " + cur.title : "") + " · " + (rep.video.title || "");
+  $("ratio").value = prefs.ratio || 50; $("ratioV").textContent = $("ratio").value + "%";
+  $("splitSubs").checked = !!prefs.subs; $("splitAll").checked = false;
+  $("autoH").checked = prefs.autoH !== false;
+  const anySrt = rep.clips.some(c => c.has_srt);
+  $("splitSubs").closest("label").style.display = anySrt ? "flex" : "none";
+  setLayout(SP.layout, prefs.audio);
+  $("splitBg").classList.add("show");
+}
+function closeSplit() { $("splitBg").classList.remove("show"); }
+
+function setLayout(n, audio) {
+  SP.layout = n;
+  $("lay2").classList.toggle("on", n === 2); $("lay3").classList.toggle("on", n === 3);
+  $("ratioBox").style.display = (n === 2 && !$("autoH").checked) ? "flex" : "none";
+  const names = n === 2 ? ["Верх", "Низ"] : PARTS;
+  const prev = audio ?? $("audioSlot").value ?? 0;
+  $("audioSlot").innerHTML = names.map((nm, i) => `<option value="${i}">${nm}</option>`).join("");
+  $("audioSlot").value = Math.min(+prev || 0, n - 1);
+  drawSlots(); drawPhone();
+}
+
+function slotLabel(s) {
+  if (s.type === "self") return $("splitAll") && $("splitAll").checked ? "Каждый клип" : "Этот клип";
+  if (s.type === "clip") { const c = SP.clips.find(x => x.rank === +s.rank); return "Клип #" + s.rank + (c && c.title ? " " + c.title : ""); }
+  return s.path ? s.path.split(/[\\/]/).pop() : "Видео с компьютера";
+}
+
+function drawPhone() {
+  if (!SP) return;
+  const n = SP.layout, r = +$("ratio").value / 100, auto = $("autoH").checked;
+  $("ratioBox").style.display = (n === 2 && !auto) ? "flex" : "none";
+  const hs = auto ? Array(n).fill(1 / n) : n === 2 ? [r, 1 - r] : [1 / 3, 1 / 3, 1 / 3];
+  $("phone").innerHTML = hs.map((h, i) => `<div class="part p${i}" style="height:${h * 100}%">${esc(slotLabel(SP.slots[i]))}${auto ? "<small style='opacity:.75;margin-top:4px'>высота подберётся сама</small>" : ""}</div>`).join("");
+  document.querySelectorAll(".slot").forEach((el, i) => { const t = el.querySelector(".fname"); if (t && document.activeElement !== t) t.value = SP.slots[i].path || ""; });
+}
+
+function drawSlots() {
+  const names = SP.layout === 2 ? ["Верх", "Низ"] : PARTS;
+  const clipOpts = SP.clips.map(c => `<option value="clip:${c.rank}">Клип #${c.rank} (${esc(c.timestamp)})${c.title ? " " + esc(c.title).slice(0, 40) : ""}</option>`).join("");
+  $("slots").innerHTML = names.map((nm, i) => {
+    const s = SP.slots[i];
+    const val = s.type === "clip" ? "clip:" + s.rank : s.type;
+    return `<div class="slot">
+      <div class="lbl"><span class="dot" style="background:${COLORS[i]}"></span>${nm}</div>
+      <div class="line">
+        <select onchange="setSrc(${i}, this.value)">
+          <option value="self" ${val === "self" ? "selected" : ""}>Этот клип</option>
+          <option value="file" ${val === "file" ? "selected" : ""}>Видео или картинка с компьютера…</option>
+          <optgroup label="Другой клип из нарезки">${clipOpts.replace(`value="${val}"`, `value="${val}" selected`)}</optgroup>
+        </select>
+        <select onchange="SP.slots[${i}].mode=this.value">
+          <option value="auto" ${!s.mode || s.mode === "auto" ? "selected" : ""}>Авто: рамка на главное</option>
+          <option value="fill" ${s.mode === "fill" ? "selected" : ""}>Заполнить по центру</option>
+          <option value="fit" ${s.mode === "fit" ? "selected" : ""}>Вписать целиком</option>
+        </select>
+      </div>
+      ${s.type === "file" ? `<div></div><div class="line">
+        <button class="btn small" onclick="pickSlotFile(${i}, this)">Выбрать видео…</button>
+        <input class="fname" placeholder="или вставь путь к файлу сюда" value="${esc(s.path || "")}"
+               onchange="SP.slots[${i}].path=this.value.trim().replace(/^&quot;|&quot;$/g,'').replace(/^&quot;|&quot;$/g,'');drawPhone()">
+        <label class="opt" title="Каждый раз брать фрагмент из разного места видео"><input type="checkbox" class="cb" ${s.random ? "checked" : ""} onchange="SP.slots[${i}].random=this.checked"><span class="sw"></span> Случайный фрагмент</label>
+      </div>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function setSrc(i, v) {
+  const s = SP.slots[i];
+  if (v.startsWith("clip:")) { s.type = "clip"; s.rank = +v.slice(5); } else { s.type = v; }
+  drawSlots(); drawPhone();
+}
+async function pickSlotFile(i, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Открываю окно…"; }
+  try {
+    const r = await api("/api/pick", { kind: "file" });
+    if (r.path) { SP.slots[i].path = r.path; drawPhone(); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Выбрать видео…"; }
+  }
+}
+
+async function runSplit() {
+  const slots = SP.slots.slice(0, SP.layout);
+  const missing = slots.findIndex(s => s.type === "file" && !s.path);
+  if (missing >= 0) { alert("Выбери видео для части «" + (SP.layout === 2 ? ["Верх", "Низ"] : PARTS)[missing] + "»"); return; }
+  saveSplitPrefs();
+  const r = await api("/api/compose", {
+    dir: SP.dir, rank: SP.rank, layout: SP.layout, ratio: +$("ratio").value / 100, slots,
+    audio: +$("audioSlot").value, subs: $("splitSubs").checked, all: $("splitAll").checked,
+    auto_heights: $("autoH").checked,
+  });
+  if (r.error) { alert(r.error); return; }
+  closeSplit();
+  $("clips").innerHTML = ""; shownClips = 0; viewingOld = false;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  refresh();
+}
+
+refresh(); loadHistory();
+api("/api/library").then(l => { LIB = l; $("libCnt").textContent = l.length || ""; });
+let DISMISSED = null, LASTQ = null, LASTLOG = [0, null];
+function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+function setHTML(el, t) { if (el.innerHTML !== t) el.innerHTML = t; }
+document.querySelector("#log").parentElement.addEventListener("toggle", e => {
+  if (e.target.open) { const log = $("log"); log.textContent = (S.log || []).join("\n"); log.scrollTop = log.scrollHeight; }
+});
+(function tick() {
+  refresh().finally(() => setTimeout(tick, document.hidden ? 5000 : (S && S.running) ? 1000 : 2500));
+})();
+document.addEventListener("visibilitychange", () => {
+  document.querySelectorAll(".jungle svg").forEach(sv => document.hidden ? sv.pauseAnimations() : sv.unpauseAnimations());
+});
+</script>
+</body>
+</html>
