@@ -1,0 +1,7 @@
+# Скрипты PowerShell хранятся как есть (UTF-8 с BOM и переводами строк Windows)
+*.ps1 -text
+# Файлы, которые кладутся в архив как есть
+package/** -text
+*.png binary
+*.ico binary
+*.ttf binary
