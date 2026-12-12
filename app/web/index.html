@@ -1970,6 +1970,10 @@ function drawIns() {
           ${[["pop", "прыжком"], ["fade", "плавно"], ["none", "сразу"]].map(([v, t]) => `<option value="${v}" ${it.anim === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div style="grid-column:span 4;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
           <label class="opt" style="margin:0;color:var(--tint);font-size:12.5px"><input type="checkbox" class="cb" ${it.pause ? "checked" : ""} onchange="INS[${i}].pause=this.checked;if(this.checked&&INS[${i}].audio==='main')INS[${i}].audio='insert';drawIns()"><span class="sw"></span> ⏸ Основное видео на паузе, пока идёт вставка</label>
+          <label class="opt" style="margin:0;color:var(--tint);font-size:12.5px" title="Для вставок на зелёном (или синем) фоне: фон станет прозрачным, останется только объект"><input type="checkbox" class="cb" ${it.chroma ? "checked" : ""} onchange="INS[${i}].chroma=this.checked?{color:'auto',strength:'normal'}:null;drawIns()"><span class="sw"></span> 🟩 Убрать хромакей</label>
+          ${it.chroma ? `<span style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)">фон
+            <select style="height:28px;font-size:12.5px;min-width:118px" onchange="INS[${i}].chroma.color=this.value">${[["auto", "найти сам"], ["green", "зелёный"], ["blue", "синий"]].map(([v, t]) => `<option value="${v}" ${it.chroma.color === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+            сила <select style="height:28px;font-size:12.5px" onchange="INS[${i}].chroma.strength=this.value">${[["soft", "мягко"], ["normal", "обычно"], ["strong", "сильно"]].map(([v, t]) => `<option value="${v}" ${it.chroma.strength === v ? "selected" : ""}>${t}</option>`).join("")}</select></span>` : ""}
           ${insEditSummary(it)}
           ${(!OI && OBATCH.length > 1) ? `<a href="#" class="hint" style="margin:0;color:var(--cyan)" onclick="event.preventDefault();INS[${i}].per=INS[${i}].per?null:{};drawIns()">${it.per ? "▾ Одна секунда для всех" : "⏱ Своя секунда для каждого видео"}</a>` : ""}</div>
         ${(!OI && OBATCH.length > 1 && it.per) ? `<div style="grid-column:span 4"><div class="hint" style="margin:0 0 4px">Пусто — общая секунда (${esc(it.atText || "0")}), «-» — в этом видео не вставлять</div>` +
@@ -2074,7 +2078,7 @@ function ieSave() {
   it.ar = (IE.h * (1 - c.t - c.b)) / (IE.w * (1 - c.l - c.r));
   closeInsEd(); drawIns();
 }
-function addInsert() { INS.push({ path: "", atText: "", durText: "", width: 0.86, y: 0.5, audio: "main", anim: "pop", ar: 9 / 16, pause: false, tin: 0, tout: 0, crop: null }); drawIns(); }
+function addInsert() { INS.push({ path: "", atText: "", durText: "", width: 0.86, y: 0.5, audio: "main", anim: "pop", ar: 9 / 16, pause: false, tin: 0, tout: 0, crop: null, chroma: null }); drawIns(); }
 async function pickInsert(i) {
   const r = await api("/api/pick", { kind: "file" });
   if (!r.path) return;
@@ -2090,7 +2094,7 @@ function insertsPayload() {
     const at = parseSec(it.atText), du = it.durText.trim() ? parseSec(it.durText) : 0;
     if (isNaN(at) || isNaN(du)) { alert(`Вставка ${i + 1}: время пиши так: 25 или 0:25`); return null; }
     const x = { path: it.path, at, dur: du, width: it.width, y: it.y, audio: it.audio, anim: it.anim,
-               pause: !!it.pause, tin: it.tin || 0, tout: it.tout || 0, crop: it.crop || null };
+               pause: !!it.pause, tin: it.tin || 0, tout: it.tout || 0, crop: it.crop || null, chroma: it.chroma || null };
     if (!OI && OBATCH.length > 1 && it.per) {
       x.at_by_path = {};
       for (const pth of OBATCH) {
