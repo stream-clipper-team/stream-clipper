@@ -1,4 +1,4 @@
-"""Stream Clipper — оконное приложение.
+"""Контент-ферма — оконное приложение.
 Запускает локальный сервер и открывает окно (Microsoft Edge в режиме приложения).
 """
 import json
@@ -56,7 +56,7 @@ DEFAULTS = {
     "api_key": "",
     "delete_source": True,
     "download_full": False,
-    "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Stream Clipper"),
+    "output_dir": os.path.join(os.path.expanduser("~"), "Videos", "Content Farm"),
     # оформление
     "format": "",            # horizontal | vertical | facecam ("" — взять из старого «vertical»)
     "subs_style": "",        # off | classic | tiktok | caps ("" — взять из старого «subs»)
@@ -400,7 +400,9 @@ def fill_texts(variants, words, req):
         os.environ["ANTHROPIC_API_KEY"] = key
     lang, hooks, ends = make_texts(words, len(variants), req.get("hook_lang") or "auto",
                                    use_ai=bool(key) and bool(req.get("ai_texts", True)), model=Config().llm_model,
-                                   fallback_lang=settings.get("language") or "en")
+                                   fallback_lang=settings.get("language") or "en", avoid=req.get("_used"))
+    if isinstance(req.get("_used"), set):
+        req["_used"].update(hooks + ends)
     for v, h, e in zip(variants, hooks, ends):
         if want_h:
             v["hook"] = h
@@ -614,6 +616,159 @@ def own_batch_job(paths, req):
         with state_lock:
             state["running"] = False
             state["finished"] = time.time()
+
+
+def react_job(req):
+    """Реакция стримера + свой геймплей: моменты стрима → камера стримера над геймплеем (или окном поверх)
+    → на каждый момент несколько случайных вариаций с разными хуками, концовками и уникализацией."""
+    import random as _random
+    from clipper import react
+    from clipper.render import render_clip, make_thumbnail
+    utils.cancel_event.clear()
+    utils.add_log_listener(_on_log)
+    rnd = _random.Random()
+    source = req["source"]
+    games = [g for g in req["gameplay"] if os.path.isfile(g)]
+    per = max(1, min(MAX_RANDOM, int(req.get("per_moment") or 10)))
+    layout = req.get("layout") if req.get("layout") in react.LAYOUTS else "top"
+    game_vol = max(0.0, min(1.0, float(req.get("game_vol") or 0)))
+    subs = req.get("subs_style") or "off"
+    s = dict(settings)
+    cfg = make_cfg(s)
+    apply_strip(req)
+    cfg.num_clips = max(1, min(50, int(req.get("moments") or 10)))
+    cfg.render = {"format": "vertical", "subs_style": subs}
+    cfg.hook_mode = "off"
+    wants_lang = (req.get("rand_hooks") or req.get("rand_ends")) and (req.get("hook_lang") or "auto") == "auto"
+    cfg.transcribe = subs != "off" or bool(wants_lang) or cfg.use_llm
+    cfg.want_words = bool(wants_lang) or bool(req.get("rand_hooks") and cfg.use_llm)
+    if cfg.transcribe and settings["quality"] == "off":
+        cfg.whisper_model = "small"
+    work = os.path.join(settings["output_dir"], "Реакции", "_work")
+    os.makedirs(work, exist_ok=True)
+    gp_len = {}
+    for g in games:
+        try:
+            gp_len[g] = probe_duration_safe(g)
+        except Exception:
+            gp_len[g] = 0.0
+    ctx = {"dir": None, "made": 0}
+    req["_used"] = set()  # хуки и концовки не повторяются между моментами, пока есть свежие
+
+    def out_dir_for(info):
+        if not ctx["dir"]:
+            root = os.path.join(settings["output_dir"], "Реакции")
+            os.makedirs(root, exist_ok=True)
+            nums = [int(m.group(1)) for d in os.listdir(root) if (m := re.match(r"(\d{3,})\s", d))]
+            name = f"{(max(nums) + 1) if nums else 1:03d} — {time.strftime('%Y-%m-%d %H-%M')} — {_safe_name(info.get('title') or 'стрим', 40)}"
+            ctx["dir"] = os.path.join(root, name)
+            os.makedirs(ctx["dir"], exist_ok=True)
+            with state_lock:
+                state["out_dir"] = ctx["dir"]
+                state["title"] = info.get("title")
+        return ctx["dir"]
+
+    def on_moment(rank, total, m, md, words, info):
+        out_dir = out_dir_for(info)
+        dur = float(m.end - m.start)
+        _on_log(f"Момент {rank} из {total}: ищу камеру стримера…", (rank - 1) / total)
+        cam = react.find_cam(md, m.start, m.end)
+        _on_log(f"Момент {rank}: " + ("камера стримера найдена" if cam else "камеру не нашла — беру кадр стрима целиком"))
+        reaction = os.path.join(work, f"r{rank:02d}_{int(time.time())}.mp4")
+        react.extract_reaction(md, m.start, m.end, cam, reaction)
+        try:
+            rdims = react.probe(reaction)
+            rw = react.rel_words(words, m.start, m.end)
+            base = {"subs_style": subs, "hook": "", "endcard": "", "use_assets": bool(req.get("use_assets"))}
+            variants = random_variants(base, per, rnd)
+            fill_texts(variants, rw, req)
+            for k, v in enumerate(variants, 1):
+                utils.check_cancel()
+                _on_log(f"Момент {rank} из {total}, видео {k} из {per}", (rank - 1 + (k - 1) / per) / total)
+                g = rnd.choice(games)
+                off = rnd.uniform(0, max(0.0, gp_len.get(g, 0) - dur - 1))
+                corner = rnd.choice(["tl", "tr", "bl", "br"])
+                stacked = os.path.join(work, f"s{rank:02d}_{k:03d}_{int(time.time())}.mp4")
+                try:
+                    react.stack(reaction, rdims, bool(cam), g, off, dur, stacked, layout, corner, game_vol)
+                    opts = {key: v[key] for key in OWN_KEYS if key in v and key not in ("cover", "inserts", "subs_y")}
+                    opts["format"] = "original"
+                    opts["subs_style"] = subs
+                    if layout == "top" and cam is not None:
+                        th = react.top_height_for(rdims, True) / 1920
+                        opts["subs_y"] = th
+                    if v.get("use_assets"):
+                        for key in ("watermark", "wm_pos", "music", "music_vol"):
+                            opts[key] = settings.get(key)
+                    ts = float(opts.pop("trim_start", 0) or 0)
+                    te = float(opts.pop("trim_end", 0) or 0)
+                    if dur - ts - te < max(3.0, dur * 0.8):
+                        ts = te = 0.0
+                    media = {"src": stacked, "headers": None, "audio_src": None, "audio_headers": None,
+                             "width": 1080, "height": 1920}
+                    out = os.path.join(out_dir, f"{rank:02d}-{k:03d}_{_safe_name(m.title or info.get('title') or 'реакция', 30)}.mp4")
+                    res = render_clip(media, ts, dur - te, out, opts, rw, None)
+                    thumb = make_thumbnail(out, os.path.splitext(out)[0] + ".jpg")
+                    ctx["made"] += 1
+                    with state_lock:
+                        state["clips"].append({"rank": ctx["made"], "file": out, "title": f"Момент {rank} · видео {k}",
+                                               "why": variant_summary(opts), "timestamp": "", "start": 0,
+                                               "end": res["duration"], "duration": round(res["duration"], 2),
+                                               "thumb": thumb, "kind": "react", "format": res.get("format")})
+                        state["message"] = f"Готово видео: {ctx['made']}"
+                except utils.Cancelled:
+                    raise
+                except Exception as e:
+                    traceback.print_exc()
+                    _on_log(f"⚠ Момент {rank}, видео {k}: не получилось ({str(e)[:120]})")
+                finally:
+                    try:
+                        os.remove(stacked)
+                    except OSError:
+                        pass
+        finally:
+            try:
+                os.remove(reaction)
+            except OSError:
+                pass
+
+    try:
+        with state_lock:
+            state["queue"][0]["status"] = "run"
+        report = run_pipeline(source, cfg, on_moment=on_moment)
+        with state_lock:
+            state["queue"][0].update(status="done", clips=ctx["made"], title=(report.get("video") or {}).get("title"))
+            state["message"] = (f"Готово! Видео: {ctx['made']} → папка «{rel_out(ctx['dir'])}»" if ctx["made"]
+                                else "Ярких моментов не нашлось. Попробуй другой стрим или больше моментов.")
+            state["progress"] = 1.0
+    except utils.Cancelled:
+        with state_lock:
+            state["message"] = "Остановлено"
+            state["progress"] = None
+            for q in state["queue"]:
+                if q["status"] in ("run", "wait"):
+                    q["status"] = "stopped"
+    except Exception as e:
+        traceback.print_exc()
+        msg = friendly_error(e)
+        with state_lock:
+            state["queue"][0].update(status="error", error=msg)
+            state["error"] = msg
+            state["message"] = "Ошибка"
+            state["progress"] = None
+    finally:
+        utils.remove_log_listener(_on_log)
+        with state_lock:
+            state["running"] = False
+            state["finished"] = time.time()
+
+
+def probe_duration_safe(path):
+    from clipper.utils import probe_duration
+    try:
+        return float(probe_duration(path))
+    except Exception:
+        return 0.0
 
 
 def task_job(kind, fn, *args):
@@ -984,6 +1139,9 @@ def library():
                     top = folder if folder in ("Мои видео", "Со вставками") else os.path.basename(os.path.dirname(root))
                     info = {"kind": "own", "title": os.path.splitext(fn)[0],
                             "group": top if folder == top else f"{top} / {folder}"}
+                elif folder == "Реакции" or os.path.basename(os.path.dirname(root)) == "Реакции":
+                    info = {"kind": "react", "title": os.path.splitext(fn)[0],
+                            "group": "Реакции" if folder == "Реакции" else f"Реакции / {folder}"}
                 elif folder == "Без метаданных":
                     info = {"kind": "clean", "title": os.path.splitext(fn)[0], "group": "Без метаданных"}
                 elif low.startswith("склейка_"):
@@ -1309,6 +1467,27 @@ class Handler(BaseHTTPRequestHandler):
                              queue=[{"source": f"Вариант {i + 1}: {variant_summary(v)}", "status": "wait"} for i, v in enumerate(vs)])
             print("Варианты:", json.dumps(vs, ensure_ascii=False)[:500])
             threading.Thread(target=own_variants_job, args=({**data, "variants": vs},), daemon=True).start()
+            return self._json({"ok": True})
+
+        if u.path == "/api/react":
+            raw = (data.get("source") or "").strip()
+            if not raw:
+                return self._json({"error": "Вставь ссылку на стрим или выбери файл стрима"})
+            source = normalize_source(raw)
+            if not source:
+                return self._json({"error": "Не понимаю ссылку. Вставь ссылку на стрим (YouTube, Twitch, Kick…) или выбери файл"})
+            gameplay = [p.strip().strip('"') for p in (data.get("gameplay") or [])]
+            gameplay = [p for p in gameplay if os.path.isfile(p)]
+            if not gameplay:
+                return self._json({"error": "Выбери хотя бы одно видео с геймплеем"})
+            with state_lock:
+                if state["running"]:
+                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
+                state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
+                             error=None, out_dir=None, started=time.time(), finished=None, task="react",
+                             queue=[{"source": raw, "status": "wait"}])
+            print("Реакция + геймплей:", json.dumps({**data, "source": raw}, ensure_ascii=False)[:500])
+            threading.Thread(target=react_job, args=({**data, "source": source, "gameplay": gameplay},), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path == "/api/own_batch":

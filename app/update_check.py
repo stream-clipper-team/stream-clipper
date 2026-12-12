@@ -43,7 +43,7 @@ def _check():
     try:
         req = urllib.request.Request(LATEST_URL, headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": f"StreamClipper/{VERSION}",
+            "User-Agent": f"ContentFarm/{VERSION}",
         })
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             data = json.loads(r.read().decode("utf-8"))
