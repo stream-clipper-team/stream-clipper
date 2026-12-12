@@ -42,7 +42,31 @@ DEFAULT_OPTS = {
     # монтаж
     "speed": 1.0,              # 0.5 … 2.0
     "rotate": "none",          # none | hflip | vflip | cw | ccw | 180
+    # уникализация (случайные вариации): мелкие отличия кадра, почти незаметные глазу
+    "tweak": None,             # {"zoom": 1.04, "cx": 0.5, "cy": 0.5, "bri": 0.02, "con": 1.03, "sat": 1.05, "hue": 3}
 }
+
+
+def tweak_filter(t):
+    """Лёгкий кроп с приближением и сдвиг цвета — делают каждую вариацию уникальной для площадок."""
+    if not isinstance(t, dict):
+        return ""
+    parts = []
+    z = min(1.25, max(1.0, float(t.get("zoom") or 1.0)))
+    if z > 1.001:
+        cx = min(1.0, max(0.0, float(t.get("cx", 0.5))))
+        cy = min(1.0, max(0.0, float(t.get("cy", 0.5))))
+        parts.append(f"crop=trunc(iw/{z:.4f}/2)*2:trunc(ih/{z:.4f}/2)*2:"
+                     f"(iw-ow)*{cx:.3f}:(ih-oh)*{cy:.3f}")
+    bri = max(-0.15, min(0.15, float(t.get("bri") or 0)))
+    con = max(0.8, min(1.25, float(t.get("con") or 1)))
+    sat = max(0.7, min(1.4, float(t.get("sat") or 1)))
+    if abs(bri) > 1e-3 or abs(con - 1) > 1e-3 or abs(sat - 1) > 1e-3:
+        parts.append(f"eq=brightness={bri:.3f}:contrast={con:.3f}:saturation={sat:.3f}")
+    hue = max(-20.0, min(20.0, float(t.get("hue") or 0)))
+    if abs(hue) > 0.05:
+        parts.append(f"hue=h={hue:.2f}")
+    return ",".join(parts)
 
 ROTATIONS = {"hflip": "hflip", "vflip": "vflip", "cw": "transpose=1", "ccw": "transpose=2", "180": "hflip,vflip"}
 
@@ -477,6 +501,9 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             v = "[cov]null"
         if rot != "none":
             v += "," + ROTATIONS[rot]
+        tw = tweak_filter(o.get("tweak"))
+        if tw:
+            v += "," + tw
         if abs(speed - 1.0) > 1e-3:
             v += f",setpts=PTS/{speed:.4f},fps=30"
         if LOOKS.get(o.get("look")):
