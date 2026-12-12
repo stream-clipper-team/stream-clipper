@@ -745,6 +745,16 @@
         <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="oSamePlace" checked><span class="sw"></span> Новые субтитры — на место старых</label>
         <div class="field" id="oLinesBox" style="margin-top:12px"><label>Текст новых субтитров (можно исправить; одна строка = один титр)</label>
           <textarea id="oLines" class="subs"></textarea></div>
+        <div class="insbox" id="oRandBox">
+          <label class="opt"><input type="checkbox" class="cb" id="oRand" onchange="randToggle()"><span class="sw"></span> 🎲 Случайные вариации: ничего не выбирать, программа сама изменит видео</label>
+          <div id="oRandRow" style="display:none;margin-top:10px">
+            <div class="inline" style="align-items:center;gap:10px"><span>Сколько видео сделать:</span>
+              <input id="oRandN" type="number" min="1" max="50" step="1" value="10" oninput="drawVTabs()"
+                style="width:90px;height:36px;border-radius:10px;border:1px solid var(--line2);background:rgba(3,12,9,.7);color:#e8fff5;padding:0 10px;font-size:14px;outline:none">
+              <span class="hint" style="margin:0">от 1 до 50</span></div>
+            <div class="hint" style="margin:8px 0 0">Каждая вариация получит своё случайное сочетание: скорость 0.9–1.15×, отражение, цвет, лёгкий кроп с приближением, яркость и оттенок, скругление углов, виньетка или зерно. Повторов нет. Субтитры, хук, надпись в конце, вставки и водяной знак — как выбрано здесь.</div>
+          </div>
+        </div>
         <div class="vtabs" id="oVTabs"></div>
         <div class="egrid">
           <div class="field"><label>Цвет</label><select id="oLook">
@@ -769,7 +779,8 @@
           <div id="oIns"></div>
           <button class="btn small" style="margin-top:8px" onclick="addInsert()">＋ Добавить вставку</button>
         </div>
-        <div class="mfoot"><button class="btn" onclick="ownBack()">← Другое видео</button><button class="btn primary" id="oGoB" onclick="ownRender()">✨ Собрать</button></div>
+        <div class="mfoot" style="align-items:center"><label class="opt" style="margin-right:auto;white-space:nowrap" title="Убрать из готовых видео даты, программу, модель телефона, геолокацию и служебные теги"><input type="checkbox" class="cb" id="oStrip" onchange="$('strip_meta').checked=this.checked;saveSet()"><span class="sw"></span> 🧹 Убрать метаданные</label>
+          <button class="btn" onclick="ownBack()">← Другое видео</button><button class="btn primary" id="oGoB" onclick="ownRender()">✨ Собрать</button></div>
       </div>
     </div>
   </div>
@@ -1138,7 +1149,7 @@ function showBatchB() {
   drawBatchInfo();
   $("oBatchNote").style.display = "block";
   $("oBatchNote").innerHTML = `📦 Обработаю <b>${OBATCH.length}</b> видео по очереди. В каждом программа сама найдёт полосу старых субтитров ` +
-    `(если не найдёт — оставит как есть), распознает речь и сделает новые субтитры. Вставки и варианты (вкладки выше) применятся к каждому видео. Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»), без метаданных.`;
+    `(если не найдёт — оставит как есть), распознает речь и сделает новые субтитры. Вставки и варианты применятся к каждому видео (случайные вариации — свои для каждого). Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»).`;
   document.querySelectorAll(".oone").forEach(e => e.style.display = "none");
   $("oLinesBox").style.display = "none"; $("oCover").value = "blur"; $("oSubs").value = "tiktok";
   VARS = [readVar()]; VCUR = 0; drawVTabs();
@@ -1151,6 +1162,7 @@ function openOwn() {
   $("oInfo").textContent = "Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.";
   $("oLook").value = $("look").value; $("oRad").value = $("radius").value; $("oRadV").textContent = $("radius").value;
   OBATCH = []; drawBatch(); INS = []; drawIns();
+  $("oStrip").checked = $("strip_meta").checked; $("oRand").checked = false; randToggle();
   $("ownBg").classList.add("show");
 }
 function closeOwn() { $("ownBg").classList.remove("show"); }
@@ -1192,7 +1204,21 @@ function writeVar(v) {
   }
   $("oRadV").textContent = $("oRad").value;
 }
+const RAND_FIELDS = ["oLook", "oRad", "oSpeed", "oRot", "oVig", "oGrain"];
+function randN() { return Math.max(1, Math.min(50, Math.round(+$("oRandN").value || 1))); }
+function randToggle() {
+  const on = $("oRand").checked;
+  $("oRandRow").style.display = on ? "block" : "none";
+  RAND_FIELDS.forEach(id => { const e = $(id).closest(".field") || $(id).closest("label"); if (e) e.style.display = on ? "none" : ""; });
+  drawVTabs();
+}
 function drawVTabs() {
+  if ($("oRand").checked) {
+    $("oVTabs").style.display = "none";
+    const n = randN(), batch = OBATCH.length > 1 && !OI;
+    $("oGoB").textContent = batch ? `🎲 Сделать: ${OBATCH.length} видео × ${n} = ${OBATCH.length * n}` : `🎲 Сделать вариаций: ${n}`;
+    return;
+  }
   $("oVTabs").style.display = "flex";
   $("oVTabs").innerHTML = `<span class="lbl">Варианты оформления:</span>` +
     VARS.map((v, i) => `<button class="vtab ${i === VCUR ? "on" : ""}" onclick="pickVar(${i})">Вариант ${i + 1}` +
@@ -1245,8 +1271,8 @@ async function ownRender() {
       paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value,
       same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
       grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
-      speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [],
-      ...(VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
+      speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked,
+      ...($("oRand").checked ? { random: randN() } : VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
     if (r.error) { alert(r.error); return; }
     closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
     return;
@@ -1255,10 +1281,20 @@ async function ownRender() {
   if (inserts === null) return;
   const y0 = +$("oY0").value / 100, y1 = +$("oY1").value / 100;
   VARS[VCUR] = readVar();
+  if ($("oRand").checked) {
+    const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
+    const body = { random: randN(), strip_meta: $("oStrip").checked,
+                   base: { ...readVar(), cover: { y0, y1, mode: $("oCover").value }, inserts, ...(subs_y != null ? { subs_y } : {}) } };
+    if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
+    const r = await api("/api/own_variants", body);
+    if (r.error) { alert(r.error); return; }
+    closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+    return;
+  }
   if (VARS.length > 1) {
     const cover = { y0, y1, mode: $("oCover").value };
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
-    const body = { variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
+    const body = { strip_meta: $("oStrip").checked, variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
     if (r.error) { alert(r.error); return; }
@@ -1269,6 +1305,7 @@ async function ownRender() {
     subs_style: $("oSubs").value, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked, grain: $("oGrain").checked,
     hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
     cover: { y0, y1, mode: $("oCover").value }, speed: +$("oSpeed").value, rotate: $("oRot").value, inserts,
+    strip_meta: $("oStrip").checked,
   };
   if ($("oSamePlace").checked && $("oCover").value !== "off") body.subs_y = (y0 + y1) / 2;
   if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
