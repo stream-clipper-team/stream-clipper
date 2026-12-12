@@ -342,6 +342,53 @@ def _probe_insert(path):
             "audio": any(x.get("codec_type") == "audio" for x in j.get("streams", []))}
 
 
+CHROMA_SIM = {"soft": 0.22, "normal": 0.30, "strong": 0.38}
+
+
+def chroma_color(path, at=0.0, crop=None):
+    """Цвет фона хромакея: берём пиксели по краям кадра вставки (там почти всегда фон) и считаем медиану.
+    Если края не похожи на зелёный/синий экран — считаем, что фон зелёный."""
+    import numpy as np
+    vf = "scale=96:96:flags=area,format=rgb24"
+    if crop:
+        vf = f"crop=iw*{crop[0]:.4f}:ih*{crop[1]:.4f}:iw*{crop[2]:.4f}:ih*{crop[3]:.4f}," + vf
+    try:
+        raw = run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", path, "-frames:v", "1", "-vf", vf,
+                   "-f", "rawvideo", "-"], capture_output=True, check=False, timeout=60).stdout
+        a = np.frombuffer(raw, dtype=np.uint8)[:96 * 96 * 3].reshape(96, 96, 3).astype(int)
+    except Exception:
+        return "0x00FF00"
+    edge = np.concatenate([a[:6].reshape(-1, 3), a[-6:].reshape(-1, 3), a[:, :6].reshape(-1, 3), a[:, -6:].reshape(-1, 3)])
+    r, g, b = (int(x) for x in np.median(edge, axis=0))
+    if g > max(r, b) + 25 or b > max(r, g) + 25:
+        return f"0x{r:02X}{g:02X}{b:02X}"
+    return "0x00FF00"
+
+
+def chroma_filter(it, path, tin, crop):
+    """Фильтр «Убрать хромакей»: фон становится прозрачным, зелёная кайма по краям объекта убирается."""
+    ck = it.get("chroma")
+    if not ck:
+        return ""
+    if not isinstance(ck, dict):
+        ck = {}
+    color = ck.get("color") or "auto"
+    if color == "auto":
+        color = chroma_color(path, tin + 0.2, crop)
+    elif color == "green":
+        color = "0x00FF00"
+    elif color == "blue":
+        color = "0x0047BB"
+    sim = CHROMA_SIM.get(ck.get("strength") or "normal", 0.28)
+    try:
+        rgb = int(str(color).replace("#", "").replace("0x", ""), 16)
+        spill = "blue" if (rgb & 0xFF) > ((rgb >> 8) & 0xFF) else "green"
+    except ValueError:
+        spill = "green"
+    # colorkey сравнивает цвета в RGB: серое, белое и кожа не становятся прозрачными, в отличие от chromakey
+    return f"format=rgba,colorkey=color={color}:similarity={sim:.2f}:blend=0.08,format=gbrap,despill=type={spill}:mix=0.5:expand=0,"
+
+
 def _insert_overlay(k, it, last, out_w, out_h, total, inputs, f, tmp):
     """Видео/картинка поверх ролика с заданной секунды. Возвращает (новая метка, метка звука, (t0,t1,громк.))."""
     path = (it or {}).get("path") or ""
@@ -383,8 +430,14 @@ def _insert_overlay(k, it, last, out_w, out_h, total, inputs, f, tmp):
     idx = len(inputs)
     inputs.append(["-loop", "1", "-t", f"{d:.3f}", "-i", path] if is_img else ["-ss", f"{tin:.3f}", "-t", f"{d:.3f}", "-i", path])
     crop = f"crop=trunc(iw*{cw:.4f}/2)*2:trunc(ih*{chh:.4f}/2)*2:trunc(iw*{cl:.4f}):trunc(ih*{ct:.4f})," if (cw < 0.999 or chh < 0.999) else ""
-    ch = f"[{idx}:v]{crop}fps=30,trim=0:{d:.3f},setpts=PTS-STARTPTS,scale={iw}:{ih}:force_original_aspect_ratio=increase,crop={iw}:{ih},setsar=1,format=yuva420p"
+    ck = chroma_filter(it, path, tin, (cw, chh, cl, ct) if (cw < 0.999 or chh < 0.999) else None)
+    if ck:
+        log(f"Вставка {k + 1}: убираю хромакей")
+    ch = (f"[{idx}:v]{crop}fps=30,trim=0:{d:.3f},setpts=PTS-STARTPTS,{ck}scale={iw}:{ih}:force_original_aspect_ratio=increase,"
+          f"crop={iw}:{ih},setsar=1,format=yuva420p")
     r = int(it.get("radius") if it.get("radius") is not None else max(8, iw // 28))
+    if ck:
+        r = 0  # фон уже прозрачный — скругление углов не нужно (и стёрло бы прозрачность)
     if r > 0:
         mk = os.path.join(tmp, f"ins{k}.pgm")
         write_round_mask(iw, ih, min(r, iw // 2, ih // 2), mk)
