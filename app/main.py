@@ -315,8 +315,16 @@ def rel_out(d):
         return d
 
 
+def apply_strip(req):
+    """Галочка «Убрать метаданные» в окне сборки; если её не прислали — берём из настроек."""
+    from clipper import meta
+    v = req.get("strip_meta") if isinstance(req, dict) else None
+    meta.STRIP["on"] = bool(settings.get("strip_meta", True)) if v is None else bool(v)
+
+
 def own_render_job(req):
     from clipper.ownvideo import render_own
+    apply_strip(req)
     info = OWN["info"]
     if not info:
         raise RuntimeError("Сначала выбери и проанализируй видео")
@@ -325,7 +333,7 @@ def own_render_job(req):
     with state_lock:
         state["out_dir"] = out_dir
     opts = {k2: req.get(k2) for k2 in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain",
-                                        "zoom", "jumpcut", "cover", "subs_y", "speed", "rotate", "inserts") if req.get(k2) is not None}
+                                        "zoom", "jumpcut", "cover", "subs_y", "speed", "rotate", "inserts", "tweak") if req.get(k2) is not None}
     if req.get("use_assets"):
         for k2 in ("watermark", "wm_pos", "music", "music_vol"):
             opts[k2] = settings.get(k2)
@@ -333,7 +341,38 @@ def own_render_job(req):
 
 
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
-            "cover", "subs_y", "speed", "rotate", "inserts")
+            "cover", "subs_y", "speed", "rotate", "inserts", "tweak")
+MAX_RANDOM = 50
+
+
+def random_variants(base, n, rnd=None):
+    """n случайных вариаций одного видео: скорость, отражение, цвет, кроп, скругление, виньетка, зерно.
+    Субтитры, хук, надпись в конце, вставки и водяной знак берутся из base и не меняются.
+    Комбинации не повторяются."""
+    import random as _random
+    rnd = rnd or _random.Random()
+    n = max(1, min(MAX_RANDOM, int(n)))
+    out, seen = [], set()
+    tries = 0
+    while len(out) < n and tries < n * 50:
+        tries += 1
+        v = dict(base)
+        v["speed"] = rnd.choice([0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
+        v["rotate"] = "hflip" if rnd.random() < 0.5 else "none"
+        v["look"] = rnd.choice(["none", "none", "warm", "cool", "cinema", "vivid", "retro"])
+        v["radius"] = rnd.choice([0, 0, 0, 16, 24, 36])
+        v["vignette"] = rnd.random() < 0.3
+        v["grain"] = rnd.random() < 0.35
+        v["tweak"] = {"zoom": round(rnd.uniform(1.02, 1.08), 3),
+                      "cx": round(rnd.uniform(0.2, 0.8), 2), "cy": round(rnd.uniform(0.2, 0.8), 2),
+                      "bri": round(rnd.uniform(-0.03, 0.03), 3), "con": round(rnd.uniform(0.97, 1.06), 3),
+                      "sat": round(rnd.uniform(0.94, 1.1), 3), "hue": round(rnd.uniform(-4, 4), 1)}
+        key = (v["speed"], v["rotate"], v["look"], v["radius"], v["vignette"], v["grain"])
+        if key in seen and tries < n * 25:
+            continue
+        seen.add(key)
+        out.append(v)
+    return out
 LOOK_RU = {"none": "", "warm": "тёплый", "cool": "холодный", "cinema": "кино", "vivid": "яркий", "retro": "ретро", "bw": "ч/б"}
 SUBS_RU = {"off": "без субтитров", "classic": "классика", "tiktok": "TikTok", "caps": "КАПС"}
 ROT_RU = {"hflip": "отражение ⇋", "vflip": "отражение ⇵", "cw": "поворот ↻", "ccw": "поворот ↺", "180": "поворот 180°"}
@@ -349,6 +388,8 @@ def variant_summary(o):
         parts.append(f"{float(o['speed']):g}×")
     if ROT_RU.get(o.get("rotate") or ""):
         parts.append(ROT_RU[o["rotate"]])
+    if isinstance(o.get("tweak"), dict):
+        parts.append(f"кроп {round(float(o['tweak'].get('zoom', 1)) * 100)}%")
     if o.get("vignette"):
         parts.append("виньетка")
     if o.get("grain"):
@@ -365,12 +406,12 @@ def own_variants_job(req):
     from clipper.ownvideo import render_own
     utils.cancel_event.clear()
     utils.add_log_listener(_on_log)
-    from clipper import meta
-    meta.STRIP["on"] = bool(settings.get("strip_meta", True))
+    apply_strip(req)
     info = OWN["info"]
     variants = req.get("variants") or []
     out_dir = own_run_dir(any(v.get("inserts") for v in variants),
-                          os.path.splitext(os.path.basename(info["path"]))[0] + f" — вариантов {len(variants)}")
+                          os.path.splitext(os.path.basename(info["path"]))[0] +
+                          (f" — случайных вариаций {len(variants)}" if req.get("random") else f" — вариантов {len(variants)}"))
     ok = 0
     try:
         for k, v in enumerate(variants, 1):
@@ -432,11 +473,11 @@ def own_batch_job(paths, req):
     from clipper.ownvideo import analyze, render_own
     utils.cancel_event.clear()
     utils.add_log_listener(_on_log)
-    from clipper import meta
-    meta.STRIP["on"] = bool(settings.get("strip_meta", True))
+    apply_strip(req)
     work = os.path.join(settings["output_dir"], "Мои видео", "_work")
     out_dir = own_run_dir(bool(req.get("inserts")), f"пакет {len(paths)} видео" +
-                          (f" × {len(req['variants'])} вар." if req.get("variants") else ""))
+                          (f" × {int(req['random'])} случайных" if req.get("random") else
+                           f" × {len(req['variants'])} вар." if req.get("variants") else ""))
     with state_lock:
         state["out_dir"] = out_dir
     ok = 0
@@ -447,7 +488,12 @@ def own_batch_job(paths, req):
                 state["queue"][qi]["status"] = "run"
             _on_log(f"Видео {qi + 1} из {len(paths)}: {os.path.basename(path)}", qi / len(paths))
             try:
-                variants = [v for v in (req.get("variants") or []) if isinstance(v, dict)][:5]
+                if req.get("random"):
+                    variants = random_variants({k: req.get(k) for k in OWN_KEYS if req.get(k) is not None
+                                                and k not in ("cover", "subs_y", "inserts")} | {"use_assets": req.get("use_assets")},
+                                               int(req["random"]))
+                else:
+                    variants = [v for v in (req.get("variants") or []) if isinstance(v, dict)][:5]
                 want_subs = any(x.get("subs_style", "off") != "off" for x in (variants or [req]))
                 info = analyze(path, work, settings["quality"] if settings["quality"] != "off" else "small",
                                settings["language"] or None, bool(req.get("transcribe", True)) and want_subs)
@@ -504,7 +550,7 @@ def own_batch_job(paths, req):
                     state["queue"][qi].update(status="error", error=friendly_error(e))
         with state_lock:
             state["message"] = (f"Готово! Обработано видео: {ok} из {len(paths)} → папка «{rel_out(out_dir)}»" +
-                                (" — в каждом выбери лучший вариант" if req.get("variants") else ""))
+                                (" — в каждом выбери лучший вариант" if (req.get("variants") or req.get("random")) else ""))
             state["progress"] = 1.0
     except utils.Cancelled:
         with state_lock:
@@ -1195,7 +1241,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/own_variants":
             if not OWN["info"]:
                 return self._json({"error": "Сначала выбери видео"})
-            vs = (data.get("variants") or [])[:5]
+            if data.get("random"):
+                base = data.get("base") or {}
+                vs = random_variants(base, int(data["random"]))
+            else:
+                vs = (data.get("variants") or [])[:5]
             if not vs:
                 return self._json({"error": "Нет вариантов"})
             with state_lock:
