@@ -1,4 +1,4 @@
-# Автосборка релиза Stream Clipper.
+# Автосборка релиза программы «Контент-ферма».
 #
 # Как запускается:
 #   • сам — когда в репозиторий отправлен тег вида v1.2.3 (git push origin v1.2.3);
@@ -54,7 +54,7 @@ jobs:
             } else {
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git tag -a $tag -m "Stream Clipper $tag"
+              git tag -a $tag -m "Content Farm $tag"
               git push origin $tag
             }
           }
@@ -71,14 +71,14 @@ jobs:
           key: deps-${{ hashFiles('build/build_portable.ps1', 'build/requirements-win.lock') }}
           restore-keys: deps-
 
-      - name: Собрать StreamClipper.zip
+      - name: Собрать ContentFarm.zip
         run: |
           $buildArgs = @{}
           if ("${{ steps.ver.outputs.version }}") { $buildArgs["Version"] = "${{ steps.ver.outputs.version }}" }
           ./build/build_portable.ps1 @buildArgs
 
       - name: Проверить, что архив запускается
-        run: ./build/smoke_test_zip.ps1 -Zip dist/StreamClipper.zip
+        run: ./build/smoke_test_zip.ps1 -Zip dist/ContentFarm.zip
 
       - name: Сохранить копию ffmpeg в релизе build-deps
         # Сборки ffmpeg у BtbN со временем удаляются. Держим свою копию, чтобы сборка работала и через год.
@@ -101,8 +101,8 @@ jobs:
         if: steps.ver.outputs.tag == ''
         uses: actions/upload-artifact@v4
         with:
-          name: StreamClipper-test-build
-          path: dist/StreamClipper.zip
+          name: ContentFarm-test-build
+          path: dist/ContentFarm.zip
           retention-days: 14
 
       - name: Список изменений
@@ -116,7 +116,7 @@ jobs:
           $notes += if ($lines) { $lines } else { "- Мелкие исправления" }
           $notes += ""
           $notes += "## Как установить"
-          $notes += "Скачайте **StreamClipper.zip** ниже, распакуйте целиком в любую папку и запустите ``Stream Clipper.exe``."
+          $notes += "Скачайте **ContentFarm.zip** ниже, распакуйте целиком в любую папку и запустите ``Content Farm.exe``."
           $notes += "Чтобы сохранить настройки, перенесите папку ``data`` из старой версии в новую."
           if ($prev) { $notes += ""; $notes += "Все изменения: https://github.com/${{ github.repository }}/compare/$prev...$tag" }
           $notes -join "`n" | Out-File -Encoding utf8 notes.md
@@ -129,8 +129,8 @@ jobs:
           $tag = "${{ steps.ver.outputs.tag }}"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dist/StreamClipper.zip --clobber
+            gh release upload $tag dist/ContentFarm.zip --clobber
             gh release edit $tag --notes-file notes.md --latest
           } else {
-            gh release create $tag dist/StreamClipper.zip --title $tag --notes-file notes.md --verify-tag --latest
+            gh release create $tag dist/ContentFarm.zip --title $tag --notes-file notes.md --verify-tag --latest
           }
