@@ -121,19 +121,24 @@ def _ai_texts(words, n, lang, model):
     return None
 
 
-def _cycle(pool, n, rnd):
-    """n фраз без повторов подряд: перемешиваем набор, при нехватке — перемешиваем заново."""
+def _cycle(pool, n, rnd, avoid=None):
+    """n фраз без повторов подряд: перемешиваем набор, при нехватке — перемешиваем заново.
+    avoid — фразы, уже использованные в других роликах этого запуска: они идут в последнюю очередь."""
     out = []
+    avoid = avoid or set()
     while len(out) < n:
-        p = list(pool)
-        rnd.shuffle(p)
+        fresh, used = [x for x in pool if x not in avoid], [x for x in pool if x in avoid]
+        rnd.shuffle(fresh)
+        rnd.shuffle(used)
+        p = fresh + used
+        avoid = set()
         if out and p and p[0] == out[-1]:
             p.append(p.pop(0))
         out.extend(p)
     return out[:n]
 
 
-def make_texts(words, n, lang="auto", use_ai=False, model="claude-sonnet-5-5", fallback_lang="en", rnd=None):
+def make_texts(words, n, lang="auto", use_ai=False, model="claude-sonnet-5-5", fallback_lang="en", rnd=None, avoid=None):
     """Возвращает (язык, [хуки], [концовки]) для n вариаций."""
     rnd = rnd or random.Random()
     if lang not in LANGS:
@@ -145,11 +150,11 @@ def make_texts(words, n, lang="auto", use_ai=False, model="claude-sonnet-5-5", f
         if res:
             hooks, ends = res
     if not hooks:
-        hooks = _cycle(HOOKS[lang], n, rnd)
+        hooks = _cycle(HOOKS[lang], n, rnd, avoid)
     elif len(hooks) < n:
         hooks += _cycle([h for h in HOOKS[lang] if h not in hooks], n - len(hooks), rnd)
     if not ends:
-        ends = _cycle(ENDS[lang], n, rnd)
+        ends = _cycle(ENDS[lang], n, rnd, avoid)
     elif len(ends) < n:
         ends += _cycle([e for e in ENDS[lang] if e not in ends], n - len(ends), rnd)
     return lang, hooks[:n], ends[:n]

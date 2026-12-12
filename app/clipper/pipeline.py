@@ -20,7 +20,9 @@ def source_link(info, t):
     return None
 
 
-def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on_clip=None) -> dict:
+def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on_clip=None, on_moment=None) -> dict:
+    """on_moment(rank, total, moment, media, words, info) — своя обработка каждого момента вместо обычной нарезки
+    (например, реакция стримера поверх своего геймплея)."""
     cfg = cfg or Config()
     os.makedirs(cfg.work_dir, exist_ok=True)
 
@@ -142,7 +144,7 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
         ropts["subs_style"] = "classic"
     if "format" not in ropts:
         ropts["format"] = "vertical" if cfg.vertical else "horizontal"
-    need_words = cfg.transcribe and (ropts.get("subs_style", "off") != "off" or use_llm)
+    need_words = cfg.transcribe and (ropts.get("subs_style", "off") != "off" or use_llm or getattr(cfg, "want_words", False))
     words_by_moment = {}
     if need_words:
         try:
@@ -179,6 +181,29 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
             moments.sort(key=lambda m: (m.llm_score if m.llm_score is not None else -1, m.score), reverse=True)
             moments = [m for m in moments if m.llm_score is None or m.llm_score >= 5]
     moments = moments[: cfg.num_clips] if not cfg.manual else moments
+
+    # 6а. Своя обработка моментов
+    if on_moment is not None:
+        done = 0
+        for rank, m in enumerate(moments, 1):
+            for attempt in (1, 2):
+                try:
+                    on_moment(rank, len(moments), m, media(), words_by_moment.get(id(m), []), info)
+                    done += 1
+                    break
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    if attempt == 2:
+                        log(f"Пропускаю момент {rank}: {str(e)[:150]}")
+                    else:
+                        log(f"Момент {rank} не получился ({str(e)[:100]}) — пробую ещё раз")
+                        if remote:
+                            try:
+                                refresh()
+                            except Exception:
+                                pass
+        return {"video": {k: info.get(k) for k in ("title", "url", "id")}, "clips": [], "moments": done}
 
     # 6. Рендер клипов
     from .render import render_clip, make_thumbnail
