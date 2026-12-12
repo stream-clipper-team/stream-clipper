@@ -7,6 +7,7 @@
 import json
 import os
 import random
+import re
 import shutil
 import tempfile
 
@@ -44,7 +45,25 @@ DEFAULT_OPTS = {
     "rotate": "none",          # none | hflip | vflip | cw | ccw | 180
     # уникализация (случайные вариации): мелкие отличия кадра, почти незаметные глазу
     "tweak": None,             # {"zoom": 1.04, "cx": 0.5, "cy": 0.5, "bri": 0.02, "con": 1.03, "sat": 1.05, "hue": 3}
+    "hook_style": "box",       # box | clean | accent | light
+    "hook_pos": "top",         # top | upper | center
+    "end_style": "accent",     # accent | bottom | clean
+    "accent": "1b8d69",        # цвет плашки (hex без #)
 }
+
+# оформление надписей: всё спокойное и читаемое, отличается только подачей
+TEXT_STYLES = {
+    "box": "fontcolor=white:box=1:boxcolor=black@0.6:boxborderw={pad}",
+    "clean": "fontcolor=white:borderw={bw}:bordercolor=black@0.85:shadowx=0:shadowy={sh}:shadowcolor=black@0.5",
+    "accent": "fontcolor=white:box=1:boxcolor=0x{accent}@0.88:boxborderw={pad}",
+    "light": "fontcolor=0x111111:box=1:boxcolor=white@0.92:boxborderw={pad}",
+}
+
+
+def _text_style(name, fs, accent):
+    tpl = TEXT_STYLES.get(name) or TEXT_STYLES["box"]
+    acc = re.sub(r"[^0-9a-fA-F]", "", str(accent or "1b8d69"))[:6] or "1b8d69"
+    return tpl.format(pad=fs // 3, bw=max(2, fs // 14), sh=max(2, fs // 16), accent=acc)
 
 
 def tweak_filter(t):
@@ -635,22 +654,37 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
 
 
         fs_hook = int(out_w * (0.072 if fmt != "horizontal" else 0.036))
+        wrap_n = 18 if fmt != "horizontal" else 34
         if o["hook"].strip():
             with open(os.path.join(tmp, "hook.txt"), "w", encoding="utf-8") as fh:
-                fh.write(_wrap(o["hook"].strip(), 18 if fmt != "horizontal" else 34))
-            hs = float(o["hook_secs"])
-            y = "h*0.07" if fmt != "vertical" else "h*0.16"
-            f.append(f"[{last}]drawtext=fontfile=fonts/font.ttf:textfile=hook.txt:fontcolor=white:fontsize={fs_hook}:"
-                     f"line_spacing={fs_hook // 5}:text_align=C:box=1:boxcolor=black@0.6:boxborderw={fs_hook // 3}:"
-                     f"x=(w-text_w)/2:y={y}:enable='lt(t,{hs:.2f})':alpha='if(lt(t,{hs - 0.4:.2f}),1,({hs:.2f}-t)/0.4)'[hk]")
+                fh.write(_wrap(o["hook"].strip(), wrap_n))
+            hs = min(float(o["hook_secs"]), max(1.0, total - 0.5))
+            pos = o.get("hook_pos") or "top"
+            if fmt == "vertical":
+                yb = {"top": "h*0.16", "upper": "h*0.24", "center": "h*0.38"}.get(pos, "h*0.16")
+            else:
+                yb = {"top": "h*0.07", "upper": "h*0.14", "center": "h*0.36"}.get(pos, "h*0.07")
+            # мягкое появление: текст чуть всплывает и проявляется, в конце плавно гаснет
+            y = f"{yb}+{fs_hook // 3}*max(0,1-t/0.35)"
+            st = _text_style(o.get("hook_style"), fs_hook, o.get("accent"))
+            f.append(f"[{last}]drawtext=fontfile=fonts/font.ttf:textfile=hook.txt:{st}:fontsize={fs_hook}:"
+                     f"line_spacing={fs_hook // 5}:text_align=C:x=(w-text_w)/2:y='{y}':enable='lt(t,{hs:.2f})':"
+                     f"alpha='min(min(1,t/0.3),if(lt(t,{hs - 0.4:.2f}),1,({hs:.2f}-t)/0.4))'[hk]")
             last = "hk"
         if o["endcard"].strip():
             with open(os.path.join(tmp, "end.txt"), "w", encoding="utf-8") as fh:
-                fh.write(_wrap(o["endcard"].strip(), 18 if fmt != "horizontal" else 34))
+                fh.write(_wrap(o["endcard"].strip(), wrap_n))
             t0 = max(0.0, total - 2.2)
-            f.append(f"[{last}]drawtext=fontfile=fonts/font.ttf:textfile=end.txt:fontcolor=white:fontsize={fs_hook}:"
-                     f"text_align=C:box=1:boxcolor=0x1b8d69@0.85:boxborderw={fs_hook // 3}:"
-                     f"x=(w-text_w)/2:y=(h-text_h)/2:enable='gte(t,{t0:.2f})':alpha='min(1,(t-{t0:.2f})/0.3)'[ec]")
+            es = o.get("end_style") or "accent"
+            if es == "bottom":
+                st, ey = _text_style("box", fs_hook, None), "h*0.74" if fmt == "vertical" else "h*0.78"
+            elif es == "clean":
+                st, ey = _text_style("clean", fs_hook, None), "(h-text_h)/2"
+            else:
+                st, ey = _text_style("accent", fs_hook, o.get("accent")), "(h-text_h)/2"
+            f.append(f"[{last}]drawtext=fontfile=fonts/font.ttf:textfile=end.txt:{st}:fontsize={fs_hook}:"
+                     f"line_spacing={fs_hook // 5}:text_align=C:x=(w-text_w)/2:y={ey}:enable='gte(t,{t0:.2f})':"
+                     f"alpha='min(1,(t-{t0:.2f})/0.3)'[ec]")
             last = "ec"
 
         a = f"[{a_idx}:a]atrim=0:{dur:.3f},asetpts=PTS-STARTPTS"

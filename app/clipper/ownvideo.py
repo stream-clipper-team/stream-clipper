@@ -109,8 +109,13 @@ def render_own(info, opts, out_path, sub_lines=None):
             if tmp_src:
                 media["src"] = tmp_src
                 o["jumpcut"] = False
+        # случайные вариации: чуть другой старт и концовка (только без вставок — у них своя разметка времени)
+        ts = max(0.0, float(o.pop("trim_start", 0) or 0))
+        te = max(0.0, float(o.pop("trim_end", 0) or 0))
+        if o.get("inserts") or duration - ts - te < max(3.0, duration * 0.8):
+            ts = te = 0.0
         log("Собираю видео…")
-        res = render_clip(media, 0.0, duration, out_path, o, words, None)
+        res = render_clip(media, ts, duration - te, out_path, o, words, None)
     finally:
         if tmp_src:
             try:
