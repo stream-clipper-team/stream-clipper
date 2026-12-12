@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="__THEME__">
 <head>
 <meta charset="utf-8">
-<title>Stream Clipper</title>
+<title>Контент-ферма</title>
 <link rel="icon" type="image/png" sizes="256x256" href="/icon.png">
 <link rel="shortcut icon" href="/favicon.ico">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -330,6 +330,17 @@
 
   /* ---------- редактор клипа ---------- */
   .emodal { grid-template-columns: 320px 1fr; }
+  .rmodal { grid-template-columns: 250px 1fr; }
+  .rphone { width: 230px; aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; border: 3px solid rgba(255,255,255,.14); position: relative; background: #000; }
+  .rphone .rp-top, .rphone .rp-game { position: absolute; left: 0; right: 0; display: grid; place-items: center; text-align: center; font-size: 12.5px; font-weight: 600; color: #fff; padding: 8px; }
+  .rphone .rp-top { top: 0; height: 42%; background: linear-gradient(135deg, var(--b1), var(--b2)); }
+  .rphone .rp-game { bottom: 0; height: 58%; background: repeating-linear-gradient(135deg, #1d2a33 0 14px, #18232b 14px 28px); }
+  .rphone.pip .rp-game { height: 100%; }
+  .rphone.pip .rp-top { top: 9%; left: auto; right: 6%; width: 46%; height: 18%; border: 3px solid rgba(255,255,255,.9); border-radius: 6px; font-size: 10.5px; z-index: 2; }
+  .rphone .rp-hook { position: absolute; left: 10%; right: 10%; top: 44%; z-index: 3; text-align: center; font-size: 11px; font-weight: 700; color: #111; background: #fff; border-radius: 4px; padding: 3px 4px; }
+  .rphone.pip .rp-hook { top: 32%; }
+  .rgames .qitem { margin-top: 6px; }
+  .rtotal { font-size: 13px; color: var(--muted); } .rtotal b { color: var(--text); font-size: 16px; }
   .eprev video { width: 100%; border-radius: 14px; background: #000; max-height: 560px; }
   .trim { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   .tbox { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,.02); }
@@ -897,12 +908,8 @@
 <button class="theme-fab" id="themeFab" onclick="toggleThemes(event)" aria-label="Оформление"><span>Оформление</span></button>
 <div class="theme-pop" id="themePop" onclick="event.stopPropagation()"><h4>Оформление программы</h4><div class="theme-grid" id="themeGrid"></div></div>
 <div class="top">
-  <div class="logo" style="background:none;box-shadow:none"><img src="/icon.png" alt="" style="width:48px;height:48px"></div>
-  <div>
-    <h1>Stream Clipper</h1>
-    <div class="sub">Лучшие моменты из стримов и видео: прямо по ссылке, без скачивания</div>
-  </div>
   <div class="spacer"></div>
+  <button class="btn small" onclick="openReact()" title="Лучшие моменты стрима: реакция стримера поверх твоего геймплея, сразу много уникальных вариаций">🎮 Реакция + геймплей</button>
   <button class="btn small" onclick="openOwn()" title="Загрузить готовое видео: заменить вшитые субтитры, применить стиль, убрать метаданные">📼 Своё видео</button>
   <button class="btn small" onclick="stripMeta(this)" title="Сохранить копии любых видео без метаданных: дат, геолокации, модели телефона, программы">🧹 Убрать метаданные</button>
   <button class="btn small" onclick="openFolder()">📁 Папка с клипами</button>
@@ -910,7 +917,7 @@
 <div class="update-bar" id="updateBar" role="status">
   <span class="ub-icon">⬆️</span>
   <div class="ub-text"><b id="updateText">Доступна новая версия</b>
-    <div>Скачайте новый архив StreamClipper.zip и распакуйте его в новую папку. Ваши настройки лежат в папке data, её можно перенести.</div></div>
+    <div>Скачайте новый архив ContentFarm.zip и распакуйте его в новую папку. Ваши настройки лежат в папке data, её можно перенести.</div></div>
   <button class="btn small primary" onclick="openUpdate()">Открыть страницу загрузки</button>
   <button class="btn small" onclick="hideUpdate()" title="Скрыть до следующего запуска">✕</button>
 </div>
@@ -1212,6 +1219,45 @@
   </div>
 </div>
 
+<div id="reactBg" class="modal-bg" onclick="if(event.target===this)closeReact()">
+  <div class="modal rmodal">
+    <div>
+      <div class="rphone" id="rPhone"><div class="rp-top">📹 Реакция стримера<br><span style="font-weight:400;opacity:.85">камера из стрима</span></div>
+        <div class="rp-hook">Хук-вопрос</div><div class="rp-game">🎮 Твой геймплей</div></div>
+      <div class="hint" style="margin-top:10px">Так будет устроен каждый ролик. Звук — со стрима: голос и реакции стримера.</div>
+    </div>
+    <div>
+      <h3>🎮 Реакция стримера + твой геймплей</h3>
+      <div class="hint">Программа найдёт в стриме самые яркие моменты, вырежет из них камеру стримера (если камеры нет — возьмёт кадр стрима целиком) и наложит на твой геймплей. Из каждого момента сделает несколько разных вариаций: свой хук, своя концовка, своя уникализация. Готовые ролики сохраняются в папку «Реакции».</div>
+      <div class="field" style="margin-top:14px"><label>1. Стрим — откуда брать моменты и реакции</label>
+        <div class="inline"><input id="rSrc" type="text" placeholder="Ссылка на стрим (YouTube, Twitch, Kick…) или путь к файлу"><button class="btn small" onclick="reactPickStream()">Файл…</button></div></div>
+      <div class="field" style="margin-top:12px"><label>2. Твой геймплей — на него наложится реакция (можно несколько: для каждого ролика выберется случайный, со случайного места)</label>
+        <button class="btn small" onclick="reactAddGame()">＋ Добавить видео с геймплеем…</button>
+        <div id="rGames" class="queue rgames"></div></div>
+      <div class="egrid">
+        <div class="field"><label>3. Сколько моментов взять из стрима</label><input id="rMoments" type="number" min="1" max="50" value="10" oninput="drawReact()"></div>
+        <div class="field"><label>4. Сколько вариаций из каждого момента</label><input id="rPer" type="number" min="1" max="50" value="10" oninput="drawReact()"></div>
+        <div class="field"><label>Как разместить реакцию</label><select id="rLayout" onchange="drawReact()">
+          <option value="top">Стример сверху, геймплей снизу</option><option value="pip">Геймплей на весь экран, стример в окошке</option></select></div>
+        <div class="field"><label>Субтитры (речь стримера)</label><select id="rSubs">
+          <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option><option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
+        <div class="field"><label>Звук геймплея</label><select id="rGameVol"><option value="0">Выключен (только стример)</option><option value="0.12">Тихо, фоном</option><option value="0.3">Средне</option></select></div>
+        <div class="field"><label>Язык хуков и концовок</label><select id="rHookLang">
+          <option value="auto">Как в стриме</option><option value="pt">Português</option><option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option></select></div>
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px">
+        <label class="opt"><input type="checkbox" class="cb" id="rHooks" checked onchange="drawReact()"><span class="sw"></span> Разные хуки в начале</label>
+        <label class="opt"><input type="checkbox" class="cb" id="rEnds" checked><span class="sw"></span> Разные концовки</label>
+        <label class="opt" title="Водяной знак и музыка из раздела «Оформление клипов»"><input type="checkbox" class="cb" id="rAssets"><span class="sw"></span> Мой водяной знак и музыка</label>
+      </div>
+      <div class="hint" style="margin-top:10px">Уникализация каждой вариации — случайная: скорость 0.9–1.15×, отражение, цвет, лёгкий кроп, яркость и оттенок, скругление, виньетка или зерно, другой кусок геймплея, другое место окошка стримера, чуть другой старт и финал. С ключом Anthropic хуки и концовки придумывает ИИ под каждый момент.</div>
+      <div class="mfoot" style="align-items:center"><label class="opt" style="margin-right:auto;white-space:nowrap"><input type="checkbox" class="cb" id="rStrip" onchange="$('strip_meta').checked=this.checked;saveSet()"><span class="sw"></span> 🧹 Убрать метаданные</label>
+        <span class="rtotal" id="rTotal"></span>
+        <button class="btn" onclick="closeReact()">Отмена</button><button class="btn primary" id="rGo" onclick="runReact()">🎮 Сделать</button></div>
+    </div>
+  </div>
+</div>
+
 <div id="ownBg" class="modal-bg" onclick="if(event.target===this)closeOwn()">
   <div class="modal emodal">
     <div>
@@ -1477,6 +1523,44 @@ async function stripMeta(btn) {
 }
 function clearSrc() { $("src").value = ""; onSrcInput(); $("src").focus(); }
 async function pickFolder() { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { await api("/api/settings", { output_dir: r.path }); refresh(); loadHistory(); } }
+// ---------- реакция стримера + свой геймплей ----------
+let RGAMES = [];
+function openReact() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  if (!$("rSrc").value.trim() && $("src").value.trim()) $("rSrc").value = $("src").value.trim();
+  $("rStrip").checked = $("strip_meta").checked;
+  if ($("subs_style").value && $("subs_style").value !== "off") $("rSubs").value = $("subs_style").value;
+  drawReact(); $("reactBg").classList.add("show");
+}
+function closeReact() { $("reactBg").classList.remove("show"); }
+async function reactPickStream() { const r = await api("/api/pick", { kind: "video" }); if (r.path) $("rSrc").value = r.path; }
+async function reactAddGame() {
+  const r = await api("/api/pick", { kind: "videos" });
+  (Array.isArray(r.path) ? r.path : (r.path ? [r.path] : [])).forEach(p => { if (!RGAMES.includes(p)) RGAMES.push(p); });
+  drawReact();
+}
+function rNum(id) { return Math.max(1, Math.min(50, Math.round(+$(id).value || 1))); }
+function drawReact() {
+  $("rGames").innerHTML = RGAMES.map((p, i) => `<div class="qitem"><span>🎮</span><span class="qt">${esc(fileName(p))}</span>
+    <button title="Убрать" onclick="RGAMES.splice(${i},1);drawReact()">✕</button></div>`).join("") ||
+    `<div class="hint" style="margin:6px 0 0">Пока не выбрано ни одного видео</div>`;
+  $("rPhone").classList.toggle("pip", $("rLayout").value === "pip");
+  $("rPhone").querySelector(".rp-hook").style.display = $("rHooks").checked ? "block" : "none";
+  const n = rNum("rMoments") * rNum("rPer");
+  $("rTotal").innerHTML = `до <b>${n}</b> видео`;
+  $("rGo").textContent = `🎮 Сделать до ${n} видео`;
+}
+async function runReact() {
+  const src = $("rSrc").value.trim();
+  if (!src) { alert("Вставь ссылку на стрим или выбери файл стрима"); return; }
+  if (!RGAMES.length) { alert("Добавь хотя бы одно видео с геймплеем"); return; }
+  const r = await api("/api/react", {
+    source: src, gameplay: RGAMES, moments: rNum("rMoments"), per_moment: rNum("rPer"), layout: $("rLayout").value,
+    subs_style: $("rSubs").value, game_vol: +$("rGameVol").value, rand_hooks: $("rHooks").checked, rand_ends: $("rEnds").checked,
+    hook_lang: $("rHookLang").value, use_assets: $("rAssets").checked, strip_meta: $("rStrip").checked });
+  if (r.error) { alert(r.error); return; }
+  closeReact(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
+}
 function openFolder(p) { api("/api/open", { path: p || null }); }
 function reveal(p) { api("/api/open", { path: p, reveal: true }); }
 async function cancelJob() { await api("/api/cancel", {}); }
@@ -1504,7 +1588,7 @@ function clipCard(c, vertical) {
   d.className = "clip" + (vert ? " vert" : "");
   d.dataset.file = c.file;
   const dur = Math.round(c.duration || (c.end - c.start));
-  const isConcat = c.kind === "concat" || c.kind === "own" || c.kind === "own_var" || /Склейка_/.test(fileName(c.file));
+  const isConcat = c.kind === "concat" || c.kind === "own" || c.kind === "own_var" || c.kind === "react" || /Склейка_/.test(fileName(c.file));
   const isSplit = /_split\d\.mp4$/.test(c.file);
   const dir = dirOf(c.file);
   const poster = c.thumb ? ` poster="${media(c.thumb, c.edited ? Math.round(c.edited) : "")}"` : "";
@@ -1514,7 +1598,7 @@ function clipCard(c, vertical) {
     ${!isConcat && !isSplit ? `<div class="pick ${pi >= 0 ? "on" : ""}" title="Выбрать для склейки">${pi >= 0 ? pi + 1 : "+"}</div>` : ""}
     <video src="${media(c.file, c.edited ? Math.round(c.edited) : "")}"${poster} controls preload="none"></video>
     <div class="info">
-      <div class="t">${c.kind === "own_var" ? "🎨 " : c.kind === "own" ? "📼 " : isConcat ? "⛓ " : "#" + c.rank + " "}${esc(c.title || (c.timestamp ? "Момент " + c.timestamp : fileName(c.file)))}</div>
+      <div class="t">${c.kind === "own_var" ? "🎨 " : c.kind === "react" ? "🎮 " : c.kind === "own" ? "📼 " : isConcat ? "⛓ " : "#" + c.rank + " "}${esc(c.title || (c.timestamp ? "Момент " + c.timestamp : fileName(c.file)))}</div>
       <div class="meta">${c.timestamp ? `<span class="pill">⏱ ${esc(c.timestamp)}</span>` : ""}<span class="pill">${dur} с</span>
         ${c.format === "facecam" ? `<span class="pill">📷 камера+игра</span>` : ""}
         ${c.llm_score != null ? `<span class="pill ai">ИИ: ${c.llm_score}/10</span>` : ""}</div>
@@ -1540,7 +1624,7 @@ function clipCard(c, vertical) {
 
 // ---------- библиотека ----------
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
-const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", clean: "Без метаданных", other: "Другое" };
+const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
 function showPage(pg) {
   $("pageMain").style.display = pg === "main" ? "block" : "none";
@@ -2192,6 +2276,7 @@ async function refresh() {
     $("playAll").style.display = (st.task === "own_variants" && VKEPT !== st.started && st.clips.filter(c => c.kind === "own_var").length > 1) ? "inline-flex" : "none";
     $("resWrap").style.display = "block";
     setText($("resTitle"), st.task === "own_variants" ? "Варианты — сравни и выбери лучший" : st.task === "own_batch" ? "Мои видео"
+      : st.task === "react" ? "Реакции + геймплей" + (st.title ? ": " + st.title : "")
       : (st.queue || []).length > 1 ? `Клипы (${st.queue.length} видео)` : "Клипы" + (st.title ? ": " + st.title : ""));
     curDir = st.out_dir;
     $("openRes").style.display = curDir ? "inline-block" : "none";
