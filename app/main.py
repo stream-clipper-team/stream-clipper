@@ -618,6 +618,9 @@ def own_batch_job(paths, req):
             state["finished"] = time.time()
 
 
+LAYOUT_RU = {"top": "стример сверху", "bottom": "стример снизу", "pip": "стример в окошке"}
+
+
 def react_job(req):
     """Реакция стримера + свой геймплей: моменты стрима → камера стримера над геймплеем (или окном поверх)
     → на каждый момент несколько случайных вариаций с разными хуками, концовками и уникализацией."""
@@ -630,7 +633,7 @@ def react_job(req):
     source = req["source"]
     games = [g for g in req["gameplay"] if os.path.isfile(g)]
     per = max(1, min(MAX_RANDOM, int(req.get("per_moment") or 10)))
-    layout = req.get("layout") if req.get("layout") in react.LAYOUTS else "top"
+    layout_mode = req.get("layout") if req.get("layout") in react.LAYOUT_MODES else "top"
     game_vol = max(0.0, min(1.0, float(req.get("game_vol") or 0)))
     subs = req.get("subs_style") or "off"
     s = dict(settings)
@@ -688,15 +691,15 @@ def react_job(req):
                 g = rnd.choice(games)
                 off = rnd.uniform(0, max(0.0, gp_len.get(g, 0) - dur - 1))
                 corner = rnd.choice(["tl", "tr", "bl", "br"])
+                layout = react.pick_layout(layout_mode, rnd)
                 stacked = os.path.join(work, f"s{rank:02d}_{k:03d}_{int(time.time())}.mp4")
                 try:
-                    react.stack(reaction, rdims, bool(cam), g, off, dur, stacked, layout, corner, game_vol)
+                    _, split = react.stack(reaction, rdims, bool(cam), g, off, dur, stacked, layout, corner, game_vol)
                     opts = {key: v[key] for key in OWN_KEYS if key in v and key not in ("cover", "inserts", "subs_y")}
                     opts["format"] = "original"
                     opts["subs_style"] = subs
-                    if layout == "top" and cam is not None:
-                        th = react.top_height_for(rdims, True) / 1920
-                        opts["subs_y"] = th
+                    if split is not None:
+                        opts["subs_y"] = split  # субтитры — на линии раздела стримера и геймплея
                     if v.get("use_assets"):
                         for key in ("watermark", "wm_pos", "music", "music_vol"):
                             opts[key] = settings.get(key)
@@ -712,7 +715,8 @@ def react_job(req):
                     ctx["made"] += 1
                     with state_lock:
                         state["clips"].append({"rank": ctx["made"], "file": out, "title": f"Момент {rank} · видео {k}",
-                                               "why": variant_summary(opts), "timestamp": "", "start": 0,
+                                               "why": LAYOUT_RU.get(layout, "") + ", " + variant_summary(opts),
+                                               "timestamp": "", "start": 0,
                                                "end": res["duration"], "duration": round(res["duration"], 2),
                                                "thumb": thumb, "kind": "react", "format": res.get("format")})
                         state["message"] = f"Готово видео: {ctx['made']}"
