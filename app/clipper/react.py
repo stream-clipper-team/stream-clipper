@@ -8,7 +8,14 @@ from .utils import log, run_proc, ff_input, probe_duration
 from .composer import probe_dims
 
 W, H = 1080, 1920
-LAYOUTS = ("top", "pip")
+LAYOUTS = ("top", "bottom", "pip")
+# режимы выбора в окне: конкретная раскладка или случайная для каждого ролика
+LAYOUT_MODES = {"top": ("top",), "bottom": ("bottom",), "pip": ("pip",),
+                "random_tb": ("top", "bottom"), "random_all": ("top", "bottom", "pip")}
+
+
+def pick_layout(mode, rnd):
+    return rnd.choice(LAYOUT_MODES.get(mode) or LAYOUT_MODES["top"])
 
 
 def _even(x):
@@ -79,12 +86,17 @@ def stack(reaction, rdims, has_cam, gameplay, gp_offset, dur, out_path, layout="
              f"[0:v]scale={pw}:{ph},setsar=1,pad={pw + 2 * b}:{ph + 2 * b}:{b}:{b}:color=white@0.92[pp];"
              f"[bg][pp]overlay={x}:{y}:shortest=0[v]")
     else:
+        # реакция стримера сверху (top) или снизу (bottom), геймплей — в оставшейся части
         th = top_height_for(rdims, has_cam)
         bh = H - th
-        g = (f"[0:v]scale={W}:{th}:force_original_aspect_ratio=increase,crop={W}:{th},setsar=1[t];"
-             f"[1:v]fps=30,scale={W}:{bh}:force_original_aspect_ratio=increase,crop={W}:{bh},setsar=1[b];"
-             f"[t][b]vstack=inputs=2[v]")
-        split = th / H
+        g = (f"[0:v]scale={W}:{th}:force_original_aspect_ratio=increase,crop={W}:{th},setsar=1[r];"
+             f"[1:v]fps=30,scale={W}:{bh}:force_original_aspect_ratio=increase,crop={W}:{bh},setsar=1[g];")
+        if layout == "bottom":
+            g += "[g][r]vstack=inputs=2[v]"
+            split = bh / H
+        else:
+            g += "[r][g]vstack=inputs=2[v]"
+            split = th / H
     amap = ["-map", "0:a?"]
     if game_vol > 0.01 and _has_audio(gameplay):
         g += (f";[0:a]volume=1[ra];[1:a]volume={game_vol:.2f}[ga];"
