@@ -336,6 +336,9 @@
   .rphone .rp-top { top: 0; height: 42%; background: linear-gradient(135deg, var(--b1), var(--b2)); }
   .rphone .rp-game { bottom: 0; height: 58%; background: repeating-linear-gradient(135deg, #1d2a33 0 14px, #18232b 14px 28px); }
   .rphone.pip .rp-game { height: 100%; }
+  .rphone.bottom .rp-top { top: auto; bottom: 0; } .rphone.bottom .rp-game { bottom: auto; top: 0; }
+  .rphone.rand::after { content: "🎲 у каждого ролика по-разному"; position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4; text-align: center;
+    font-size: 11px; font-weight: 600; color: #fff; background: rgba(0,0,0,.65); border-radius: 8px; padding: 4px 6px; }
   .rphone.pip .rp-top { top: 9%; left: auto; right: 6%; width: 46%; height: 18%; border: 3px solid rgba(255,255,255,.9); border-radius: 6px; font-size: 10.5px; z-index: 2; }
   .rphone .rp-hook { position: absolute; left: 10%; right: 10%; top: 44%; z-index: 3; text-align: center; font-size: 11px; font-weight: 700; color: #111; background: #fff; border-radius: 4px; padding: 3px 4px; }
   .rphone.pip .rp-hook { top: 32%; }
@@ -1238,7 +1241,9 @@
         <div class="field"><label>3. Сколько моментов взять из стрима</label><input id="rMoments" type="number" min="1" max="50" value="10" oninput="drawReact()"></div>
         <div class="field"><label>4. Сколько вариаций из каждого момента</label><input id="rPer" type="number" min="1" max="50" value="10" oninput="drawReact()"></div>
         <div class="field"><label>Как разместить реакцию</label><select id="rLayout" onchange="drawReact()">
-          <option value="top">Стример сверху, геймплей снизу</option><option value="pip">Геймплей на весь экран, стример в окошке</option></select></div>
+          <option value="top">Стример сверху, геймплей снизу</option><option value="bottom">Геймплей сверху, стример снизу</option>
+          <option value="random_tb">🎲 Случайно: стример сверху или снизу</option><option value="pip">Геймплей на весь экран, стример в окошке</option>
+          <option value="random_all">🎲 Случайно: сверху, снизу или в окошке</option></select></div>
         <div class="field"><label>Субтитры (речь стримера)</label><select id="rSubs">
           <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option><option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
         <div class="field"><label>Звук геймплея</label><select id="rGameVol"><option value="0">Выключен (только стример)</option><option value="0.12">Тихо, фоном</option><option value="0.3">Средне</option></select></div>
@@ -1544,7 +1549,10 @@ function drawReact() {
   $("rGames").innerHTML = RGAMES.map((p, i) => `<div class="qitem"><span>🎮</span><span class="qt">${esc(fileName(p))}</span>
     <button title="Убрать" onclick="RGAMES.splice(${i},1);drawReact()">✕</button></div>`).join("") ||
     `<div class="hint" style="margin:6px 0 0">Пока не выбрано ни одного видео</div>`;
-  $("rPhone").classList.toggle("pip", $("rLayout").value === "pip");
+  const lay = $("rLayout").value;
+  $("rPhone").classList.toggle("pip", lay === "pip");
+  $("rPhone").classList.toggle("bottom", lay === "bottom");
+  $("rPhone").classList.toggle("rand", lay.startsWith("random"));
   $("rPhone").querySelector(".rp-hook").style.display = $("rHooks").checked ? "block" : "none";
   const n = rNum("rMoments") * rNum("rPer");
   $("rTotal").innerHTML = `до <b>${n}</b> видео`;
