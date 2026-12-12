@@ -343,7 +343,9 @@ def own_render_job(req):
 
 
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
-            "cover", "subs_y", "speed", "rotate", "inserts", "tweak")
+            "cover", "subs_y", "speed", "rotate", "inserts", "tweak",
+            "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end")
+ACCENTS = ["1b8d69", "1a73c9", "7440e0", "c63f2e", "c9a24d", "0b8c9f", "a8329a", "d0702a"]
 MAX_RANDOM = 50
 
 
@@ -369,6 +371,13 @@ def random_variants(base, n, rnd=None):
                       "cx": round(rnd.uniform(0.2, 0.8), 2), "cy": round(rnd.uniform(0.2, 0.8), 2),
                       "bri": round(rnd.uniform(-0.03, 0.03), 3), "con": round(rnd.uniform(0.97, 1.06), 3),
                       "sat": round(rnd.uniform(0.94, 1.1), 3), "hue": round(rnd.uniform(-4, 4), 1)}
+        # подача хука и концовки + чуть другой старт/финал ролика
+        v["hook_style"] = rnd.choice(["box", "clean", "accent", "light"])
+        v["hook_pos"] = rnd.choice(["top", "top", "upper", "center"])
+        v["end_style"] = rnd.choice(["accent", "bottom", "clean"])
+        v["accent"] = rnd.choice(ACCENTS)
+        v["trim_start"] = round(rnd.choice([0, 0, rnd.uniform(0.1, 0.5)]), 2)
+        v["trim_end"] = round(rnd.choice([0, rnd.uniform(0.2, 1.0), rnd.uniform(0.2, 1.0)]), 2)
         key = (v["speed"], v["rotate"], v["look"], v["radius"], v["vignette"], v["grain"])
         if key in seen and tries < n * 25:
             continue
@@ -378,6 +387,34 @@ def random_variants(base, n, rnd=None):
 LOOK_RU = {"none": "", "warm": "тёплый", "cool": "холодный", "cinema": "кино", "vivid": "яркий", "retro": "ретро", "bw": "ч/б"}
 SUBS_RU = {"off": "без субтитров", "classic": "классика", "tiktok": "TikTok", "caps": "КАПС"}
 ROT_RU = {"hflip": "отражение ⇋", "vflip": "отражение ⇵", "cw": "поворот ↻", "ccw": "поворот ↺", "180": "поворот 180°"}
+
+
+def fill_texts(variants, words, req):
+    """Случайные вариации: каждой свой хук-вопрос в начале и своя надпись в конце."""
+    want_h, want_e = bool(req.get("rand_hooks")), bool(req.get("rand_ends"))
+    if not variants or not (want_h or want_e):
+        return
+    from clipper.hooks import make_texts
+    key = (settings.get("api_key") or "").strip()
+    if key:
+        os.environ["ANTHROPIC_API_KEY"] = key
+    lang, hooks, ends = make_texts(words, len(variants), req.get("hook_lang") or "auto",
+                                   use_ai=bool(key) and bool(req.get("ai_texts", True)), model=Config().llm_model,
+                                   fallback_lang=settings.get("language") or "en")
+    for v, h, e in zip(variants, hooks, ends):
+        if want_h:
+            v["hook"] = h
+        if want_e:
+            v["endcard"] = e
+    _on_log(f"Хуки и концовки ({lang}): {len(variants)} шт.")
+
+
+def _load_words(info):
+    try:
+        with open(info["words_file"], encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return []
 
 
 def variant_summary(o):
@@ -397,7 +434,9 @@ def variant_summary(o):
     if o.get("grain"):
         parts.append("зерно")
     if o.get("hook"):
-        parts.append(f"хук «{o['hook'][:24]}»")
+        parts.append(f"хук «{o['hook'][:30]}»")
+    if o.get("endcard"):
+        parts.append(f"финал «{o['endcard'][:24]}»")
     if o.get("inserts"):
         parts.append(f"вставок: {len(o['inserts'])}")
     return ", ".join(p for p in parts if p)
@@ -416,6 +455,10 @@ def own_variants_job(req):
                           (f" — случайных вариаций {len(variants)}" if req.get("random") else f" — вариантов {len(variants)}"))
     ok = 0
     try:
+        if req.get("random"):
+            fill_texts(variants, _load_words(info), req)
+            for v in variants:
+                v["random_texts"] = True
         for k, v in enumerate(variants, 1):
             utils.check_cancel()
             with state_lock:
@@ -497,8 +540,13 @@ def own_batch_job(paths, req):
                 else:
                     variants = [v for v in (req.get("variants") or []) if isinstance(v, dict)][:5]
                 want_subs = any(x.get("subs_style", "off") != "off" for x in (variants or [req]))
+                want_words = want_subs or (req.get("random") and (req.get("rand_hooks") or req.get("rand_ends")))
                 info = analyze(path, work, settings["quality"] if settings["quality"] != "off" else "small",
-                               settings["language"] or None, bool(req.get("transcribe", True)) and want_subs)
+                               settings["language"] or None, bool(req.get("transcribe", True)) and bool(want_words))
+                if req.get("random"):
+                    fill_texts(variants, _load_words(info), req)
+                    for v in variants:
+                        v["random_texts"] = True
                 base_opts = {k: req.get(k) for k in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette",
                                                      "grain", "speed", "rotate") if req.get(k) is not None}
                 base_opts["inserts"] = inserts_for(req.get("inserts"), path)
