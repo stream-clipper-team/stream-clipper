@@ -76,7 +76,9 @@ DEFAULTS = {
     "vignette": False,
     "grain": False,
     "strip_meta": True,      # убирать метаданные из готовых клипов
+    "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
 }
+THEMES = ("jungle", "ocean", "space", "sunset", "graphite")
 
 
 def load_settings():
@@ -1048,7 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(u.query)
         if u.path in ("/", "/index.html"):
             with open(os.path.join(APP_DIR, "web", "index.html"), "rb") as f:
-                body = f.read().replace(b"__TOKEN__", TOKEN.encode())
+                body = f.read().replace(b"__TOKEN__", TOKEN.encode()).replace(
+                    b"__THEME__", (settings.get("theme") if settings.get("theme") in THEMES else "jungle").encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -1156,6 +1159,8 @@ class Handler(BaseHTTPRequestHandler):
             for k in DEFAULTS:
                 if k in data:
                     settings[k] = data[k]
+            if settings.get("theme") not in THEMES:
+                settings["theme"] = "jungle"
             save_settings(settings)
             return self._json({"ok": True})
 
