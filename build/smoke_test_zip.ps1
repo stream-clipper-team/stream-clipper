@@ -1,10 +1,10 @@
 ﻿<#
 .SYNOPSIS
-  Проверяет готовый StreamClipper.zip: распаковывает во временную папку, запускает
-  "Stream Clipper.exe" и ждёт, пока программа поднимет свой локальный сервер.
+  Проверяет готовый ContentFarm.zip: распаковывает во временную папку, запускает
+  "Content Farm.exe" и ждёт, пока программа поднимет свой локальный сервер.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File build\smoke_test_zip.ps1 -Zip dist\StreamClipper.zip
+  powershell -ExecutionPolicy Bypass -File build\smoke_test_zip.ps1 -Zip dist\ContentFarm.zip
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Zip,
@@ -18,12 +18,12 @@ Write-Host "Распаковываю в $work"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $Zip).Path, $work)
 
-$app = Join-Path $work "StreamClipper"
-$exe = Join-Path $app "Stream Clipper.exe"
-if (-not (Test-Path -LiteralPath $exe)) { throw "в архиве нет 'StreamClipper\Stream Clipper.exe'" }
+$app = Join-Path $work "ContentFarm"
+$exe = Join-Path $app "Content Farm.exe"
+if (-not (Test-Path -LiteralPath $exe)) { throw "в архиве нет 'ContentFarm\Content Farm.exe'" }
 if (-not (Test-Path -LiteralPath (Join-Path $app "Прочитай меня.txt"))) { throw "в архиве нет 'Прочитай меня.txt'" }
 
-Write-Host "Запускаю Stream Clipper.exe"
+Write-Host "Запускаю Content Farm.exe"
 Start-Process -FilePath $exe -WorkingDirectory $app
 $log = Join-Path $app "data\log.txt"
 $deadline = (Get-Date).AddSeconds($TimeoutSec)

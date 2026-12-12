@@ -1,7 +1,7 @@
-# Обязательные файлы и папки сборки (по релизу v1.0). build_portable.ps1 проверяет, что всё это есть в StreamClipper.zip.
+# Обязательные файлы и папки сборки (по релизу v1.0). build_portable.ps1 проверяет, что всё это есть в ContentFarm.zip.
 # Папка app/ проверяется отдельно: в архив должны попасть все файлы app/ из репозитория.
 
-Stream Clipper.exe
+Content Farm.exe
 ffmpeg/avcodec-63.dll
 ffmpeg/avdevice-63.dll
 ffmpeg/avfilter-12.dll

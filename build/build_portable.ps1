@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Собирает портативную программу StreamClipper.zip с нуля на чистой Windows 10/11 (x64).
+  Собирает портативную программу ContentFarm.zip с нуля на чистой Windows 10/11 (x64).
 
 .DESCRIPTION
   Что делает скрипт:
@@ -8,9 +8,9 @@
     2. Кладёт рядом библиотеки Microsoft Visual C++ (нужны numpy, onnxruntime, ctranslate2).
     3. Ставит библиотеки из build\requirements-win.lock (точные версии + sha256) в runtime\Lib\site-packages.
     4. Скачивает ffmpeg (shared-сборка BtbN, зафиксированная версия) в ffmpeg\ и проверяет sha256.
-    5. Собирает лаунчер "Stream Clipper.exe" (windres + gcc из MinGW).
+    5. Собирает лаунчер "Content Farm.exe" (windres + gcc из MinGW).
     6. Копирует app\ и "Прочитай меня.txt", вписывает номер версии.
-    7. Проверяет, что в сборке есть все файлы релиза v1.0, и упаковывает dist\StreamClipper.zip.
+    7. Проверяет, что в сборке есть все файлы релиза v1.0, и упаковывает dist\ContentFarm.zip.
 
   Все скачивания проверяются по sha256. Скачанное кладётся в build\_cache и при повторном запуске
   берётся оттуда.
@@ -19,7 +19,7 @@
   Номер версии, например 1.0.1 или v1.0.1. Если не указан — берётся из app\version.py.
 
 .PARAMETER OutDir
-  Куда положить StreamClipper.zip. По умолчанию — папка dist в корне репозитория.
+  Куда положить ContentFarm.zip. По умолчанию — папка dist в корне репозитория.
 
 .PARAMETER UseSystemMinGW
   Не скачивать MinGW, а взять gcc и windres, которые уже установлены (из PATH).
@@ -81,11 +81,11 @@ $Root    = Split-Path -Parent $PSScriptRoot
 $Cache   = Join-Path $PSScriptRoot "_cache"
 $Tools   = Join-Path $PSScriptRoot "_tools"
 $StageTop = Join-Path $PSScriptRoot "_stage"
-$Stage   = Join-Path $StageTop "StreamClipper"
+$Stage   = Join-Path $StageTop "ContentFarm"
 $Runtime = Join-Path $Stage "runtime"
 $SitePkg = Join-Path $Runtime "Lib\site-packages"
 if (-not $OutDir) { $OutDir = Join-Path $Root "dist" }
-$ZipPath = Join-Path $OutDir "StreamClipper.zip"
+$ZipPath = Join-Path $OutDir "ContentFarm.zip"
 
 function Step($text) { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }
 function Fail($text) { Write-Host ""; Write-Host "ОШИБКА: $text" -ForegroundColor Red; exit 1 }
@@ -152,7 +152,7 @@ if ($Version) { $Version = $Version.Trim().TrimStart("v", "V") } else { $Version
 if ($Version -notmatch '^\d+(\.\d+){0,3}$') { Fail "неправильный номер версии '$Version' (нужно, например, 1.2.3)" }
 $Repo = Read-VersionPy "GITHUB_REPO"
 
-Write-Host "Stream Clipper — сборка версии $Version" -ForegroundColor Green
+Write-Host "Контент-ферма — сборка версии $Version" -ForegroundColor Green
 Write-Host "Репозиторий: $Root"
 
 if (Test-Path $StageTop) { Remove-Item $StageTop -Recurse -Force }
@@ -223,7 +223,7 @@ foreach ($f in $FFMPEG_FILES) { Copy-Item (Join-Path $ffTmp "$FFMPEG_NAME\bin\$f
 # ---------------------------------------------------------------------------
 # 5. Лаунчер
 # ---------------------------------------------------------------------------
-Step "5/7 Лаунчер Stream Clipper.exe"
+Step "5/7 Лаунчер Content Farm.exe"
 $gcc = $null; $windres = $null
 if ($UseSystemMinGW) {
     foreach ($n in @("x86_64-w64-mingw32-gcc", "gcc")) { if (-not $gcc) { $gcc = (Get-Command $n -ErrorAction SilentlyContinue).Source } }
@@ -249,7 +249,7 @@ $resObj = Join-Path $Tools "res.o"
 Push-Location (Join-Path $Root "launcher")
 try {
     Invoke-Native $windres @("res.rc", "-O", "coff", "-o", $resObj)
-    Invoke-Native $gcc @("-O2", "-mwindows", "-municode", "launcher.c", $resObj, "-o", (Join-Path $Stage "Stream Clipper.exe"))
+    Invoke-Native $gcc @("-O2", "-mwindows", "-municode", "launcher.c", $resObj, "-o", (Join-Path $Stage "Content Farm.exe"))
 } finally { Pop-Location }
 
 # ---------------------------------------------------------------------------
