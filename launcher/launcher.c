@@ -1,4 +1,4 @@
-// Stream Clipper launcher: запускает встроенный Python без консольного окна.
+// Контент-ферма launcher: запускает встроенный Python без консольного окна.
 #include <windows.h>
 #include <wchar.h>
 
@@ -11,8 +11,8 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmd, int show) {
     swprintf(py, MAX_PATH * 2, L"%ls\\runtime\\pythonw.exe", dir);
     swprintf(script, MAX_PATH * 2, L"%ls\\app\\main.py", dir);
     if (GetFileAttributesW(py) == INVALID_FILE_ATTRIBUTES) {
-        MessageBoxW(NULL, L"Не найдена папка runtime. Распакуй архив целиком и запускай Stream Clipper.exe из распакованной папки.",
-                    L"Stream Clipper", MB_ICONERROR);
+        MessageBoxW(NULL, L"Не найдена папка runtime. Распакуй архив целиком и запускай Content Farm.exe из распакованной папки.",
+                    L"Контент-ферма", MB_ICONERROR);
         return 1;
     }
     swprintf(line, MAX_PATH * 6, L"\"%ls\" \"%ls\"", py, script);
@@ -20,7 +20,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, PWSTR cmd, int show) {
     ZeroMemory(&si, sizeof si); si.cb = sizeof si;
     ZeroMemory(&pi, sizeof pi);
     if (!CreateProcessW(py, line, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
-        MessageBoxW(NULL, L"Не удалось запустить программу.", L"Stream Clipper", MB_ICONERROR);
+        MessageBoxW(NULL, L"Не удалось запустить программу.", L"Контент-ферма", MB_ICONERROR);
         return 1;
     }
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
