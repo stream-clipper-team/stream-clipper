@@ -1252,7 +1252,15 @@
               <input id="oRandN" type="number" min="1" max="50" step="1" value="10" oninput="drawVTabs()"
                 style="width:90px;height:36px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 10px;font-size:14px;outline:none">
               <span class="hint" style="margin:0">от 1 до 50</span></div>
-            <div class="hint" style="margin:8px 0 0">Каждая вариация получит своё случайное сочетание: скорость 0.9–1.15×, отражение, цвет, лёгкий кроп с приближением, яркость и оттенок, скругление углов, виньетка или зерно. Повторов нет. Субтитры, хук, надпись в конце, вставки и водяной знак — как выбрано здесь.</div>
+            <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:12px">
+              <label class="opt"><input type="checkbox" class="cb" id="oRandHooks" checked onchange="randToggle()"><span class="sw"></span> Разные хуки в начале</label>
+              <label class="opt"><input type="checkbox" class="cb" id="oRandEnds" checked onchange="randToggle()"><span class="sw"></span> Разные концовки</label>
+              <div class="inline" id="oHookLangBox" style="align-items:center;gap:8px"><span class="hint" style="margin:0">Язык текстов:</span>
+                <select id="oHookLang" style="height:34px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 8px">
+                  <option value="auto">Как в видео</option><option value="pt">Português</option><option value="ru">Русский</option>
+                  <option value="en">English</option><option value="es">Español</option></select></div>
+            </div>
+            <div class="hint" style="margin:8px 0 0">Каждая вариация получит своё случайное сочетание: скорость 0.9–1.15×, отражение, цвет, лёгкий кроп с приближением, яркость и оттенок, скругление углов, виньетка или зерно, чуть другой старт и финал ролика. Хук — вопрос или интрига в первые секунды, концовка — вопрос к зрителю или мягкий призыв; у каждой вариации свой текст и своя аккуратная подача (плашка, цвет, место на экране). С ключом Anthropic тексты придумывает ИИ под содержание видео, без ключа — берутся из готовых наборов. Субтитры, вставки и водяной знак — как выбрано здесь.</div>
           </div>
         </div>
         <div class="vtabs" id="oVTabs"></div>
@@ -1726,11 +1734,15 @@ function writeVar(v) {
   $("oRadV").textContent = $("oRad").value;
 }
 const RAND_FIELDS = ["oLook", "oRad", "oSpeed", "oRot", "oVig", "oGrain"];
+function randTexts() { return { rand_hooks: $("oRandHooks").checked, rand_ends: $("oRandEnds").checked, hook_lang: $("oHookLang").value }; }
 function randN() { return Math.max(1, Math.min(50, Math.round(+$("oRandN").value || 1))); }
 function randToggle() {
   const on = $("oRand").checked;
   $("oRandRow").style.display = on ? "block" : "none";
   RAND_FIELDS.forEach(id => { const e = $(id).closest(".field") || $(id).closest("label"); if (e) e.style.display = on ? "none" : ""; });
+  $("oHook").closest(".field").style.display = on && $("oRandHooks").checked ? "none" : "";
+  $("oEnd").closest(".field").style.display = on && $("oRandEnds").checked ? "none" : "";
+  $("oHookLangBox").style.display = $("oRandHooks").checked || $("oRandEnds").checked ? "flex" : "none";
   drawVTabs();
 }
 function drawVTabs() {
@@ -1793,7 +1805,7 @@ async function ownRender() {
       same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
       grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
       speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked,
-      ...($("oRand").checked ? { random: randN() } : VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
+      ...($("oRand").checked ? { random: randN(), ...randTexts() } : VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
     if (r.error) { alert(r.error); return; }
     closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
     return;
@@ -1804,7 +1816,7 @@ async function ownRender() {
   VARS[VCUR] = readVar();
   if ($("oRand").checked) {
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
-    const body = { random: randN(), strip_meta: $("oStrip").checked,
+    const body = { random: randN(), strip_meta: $("oStrip").checked, ...randTexts(),
                    base: { ...readVar(), cover: { y0, y1, mode: $("oCover").value }, inserts, ...(subs_y != null ? { subs_y } : {}) } };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
