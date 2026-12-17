@@ -12,7 +12,7 @@ import tempfile
 
 import numpy as np
 
-from .cutter import _pick_encoder, _venc, _encoder
+from .cutter import _pick_encoder, _venc, _encoder, venc_cmd
 from .utils import log, run, run_proc, ff_input, probe_duration, is_remote
 from .meta import meta_args
 
@@ -306,15 +306,14 @@ def compose(slots, out_path, duration, layout=2, ratio=None, audio_slot=0, srt_p
             "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", *meta_args(), "-movflags", "+faststart", os.path.abspath(out_path)]
 
     def go(name):
-        i = cmd.index("VENC")
-        run_proc(cmd[:i] + _venc(name, 22, "veryfast") + cmd[i + 1:], timeout=max(300.0, duration * 15), cwd=tmp)
+        run_proc(venc_cmd(cmd, name, 22, "veryfast"), timeout=max(300.0, duration * 15), cwd=tmp)
 
     enc = _pick_encoder()
     try:
         try:
             go(enc)
         except RuntimeError:
-            if enc != "nvenc":
+            if enc == "x264":
                 raise
             _encoder["name"] = "x264"
             go("x264")
