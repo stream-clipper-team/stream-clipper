@@ -714,6 +714,30 @@ def localize_job(req):
             localize.mux(path, audio, dubbed)
         _on_log("Озвучка готова. Готовлю видео…", 0.5)
         info = analyze(dubbed, work, "small", None, False)
+        band = info.get("band")
+        screen_look = None
+        if band and req.get("sub_text", "screen") == "screen" and req.get("cover_old", True) and subs != "off":
+            ai_key = (settings.get("api_key") or "").strip()
+            if not ai_key:
+                _on_log("⚠ Чтобы перевести тот же текст с экрана, нужен ключ Anthropic в Настройках — "
+                        "пока ставлю субтитры по новой озвучке")
+            else:
+                from clipper import screentext
+                try:
+                    _on_log("Перевожу текст, который написан в кадре…", 0.5)
+                    sw, screen_look, segs = screentext.localize_screen_text(
+                        path, band, float(info["duration"]), cname, target, ai_key, Config().llm_model)
+                    if sw:
+                        words = sw
+                        _on_log(f"Готово: {len(segs)} надписей переведены, стоят на своих местах и в своё время")
+                    else:
+                        screen_look = None
+                        _on_log("Текста в полосе не прочитала — ставлю субтитры по новой озвучке")
+                except utils.Cancelled:
+                    raise
+                except Exception as e:
+                    screen_look = None
+                    _on_log(f"⚠ Перевести текст с экрана не получилось ({str(e)[:120]}) — ставлю субтитры по озвучке")
         with open(info["words_file"], "w", encoding="utf-8") as fh:
             json.dump(words, fh, ensure_ascii=False)
         if not words and subs != "off":
@@ -722,7 +746,10 @@ def localize_job(req):
         with state_lock:
             state["out_dir"] = out_dir
         base = {"subs_style": subs if words else "off", "hook": "", "endcard": "", "use_assets": bool(req.get("use_assets"))}
-        band = info.get("band")
+        if screen_look:
+            # переведённые надписи: каждая целиком, на всё своё время, цветом и капсом как в оригинале
+            base["subs_style"] = "classic"
+            base["sub_look"] = dict(screen_look)
         if band and req.get("cover_old", True):
             base["cover"] = {"y0": band[0], "y1": band[1], "mode": req.get("cover_mode") or "blur"}
             base["subs_y"] = (band[0] + band[1]) / 2
@@ -740,6 +767,10 @@ def localize_job(req):
             if not hook_lang:
                 treq["rand_hooks"] = treq["rand_ends"] = False
             fill_texts(variants, words, treq)
+        if screen_look:
+            for v in variants:   # в каждом варианте переведённый текст остаётся целиком
+                v["subs_style"] = "classic"
+                v["sub_look"] = {**(v.get("sub_look") or screen_look), "chars": 400, "anchor": True, "upper": screen_look.get("upper")}
         jobs += [("var", v) for v in variants]
         total = len(jobs)
         for k, (kind, v) in enumerate(jobs, 1):
