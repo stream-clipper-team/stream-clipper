@@ -1347,6 +1347,8 @@
         <option value="claude">Claude (ключ Anthropic из «Нарезки стримов»)</option><option value="google">Google Translate (бесплатно, без ключа)</option></select></div>
       <div class="field only-tts" id="lDeeplWrap"><label>Ключ DeepL API Free (<a href="https://www.deepl.com/your-account/keys" target="_blank">получить</a>)</label>
         <input id="lDeepl" type="password" placeholder="…:fx — вставь один раз, программа запомнит"></div>
+      <div class="field"><label>Ключ Anthropic — ИИ точнее читает и переводит надписи в кадре (<a href="https://console.anthropic.com/settings/keys" target="_blank">получить</a>)</label>
+        <input id="lAnth" type="password" placeholder="sk-ant-… — необязательно, без него работает распознавание Windows"></div>
       <div class="field only-dub"><label>Похожесть голоса на оригинал</label><select id="lClone">
         <option value="5">Мягко — чище звучит на новом языке</option><option value="7" selected>Обычно</option><option value="10">Максимально похоже</option></select></div>
       <div class="field full"><label>Ключ ElevenLabs — сервис, который озвучивает (elevenlabs.io → Developers → API Keys)</label>
@@ -2430,6 +2432,7 @@ async function loadVoices(force) {
 }
 function drawLoc() {
   const tts = $("lMode").value !== "dub";
+  if (S && S.settings) $("lAnth").placeholder = S.settings.has_ai_key ? "Ключ Anthropic сохранён — можно не вводить заново" : "sk-ant-… — необязательно, без него работает распознавание Windows";
   if (S && S.settings) $("lDeepl").placeholder = S.settings.deepl_key ? "Ключ DeepL сохранён — можно не вводить заново" : "…:fx — вставь один раз, программа запомнит";
   document.querySelectorAll("#pageLoc .only-tts").forEach(e => e.style.display = tts ? "" : "none");
   document.querySelectorAll("#pageLoc .only-dub").forEach(e => e.style.display = tts ? "none" : "");
@@ -2444,6 +2447,7 @@ async function runLoc() {
   const path = $("lPath").value.trim();
   if (!path) { alert("Выбери видео, которое нужно локализовать"); return; }
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  if ($("lAnth").value.trim()) { await api("/api/settings", { api_key: $("lAnth").value.trim() }); $("lAnth").value = ""; }
   const r = await api("/api/localize", { path, country: $("lCountry").value, count: Math.max(0, Math.min(50, Math.round(+$("lCount").value || 0))),
     subs_style: $("lSubs").value, cover_old: $("lCover").value !== "off", cover_mode: $("lCover").value, sub_text: $("lSubText").value, overlay_text: $("lOvl").value === "1", source_lang: $("lSrcLang").value,
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
