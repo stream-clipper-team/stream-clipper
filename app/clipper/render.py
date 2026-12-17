@@ -614,7 +614,8 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             v = "[cov]null"
         logo = o.get("logo")
         if isinstance(logo, dict) and logo.get("mode", "blur") != "off":
-            # размыть логотип: прямоугольник в долях исходного кадра (до поворота и кропа)
+            # размыть логотип (и, если выбрано, поставить поверх свой):
+            # прямоугольник в долях исходного кадра (до поворота и кропа)
             lx0 = max(0.0, min(1.0, float(logo["x0"])))
             ly0 = max(0.0, min(1.0, float(logo["y0"])))
             lx = _even(lx0 * raw_w)
@@ -627,6 +628,16 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                 f.append(f"[lgin]split=2[lga][lgb];[lgb]crop={lw}:{lh}:{lx}:{ly},gblur=sigma={sig:.1f}:steps=3[lgc];"
                          f"[lga][lgc]overlay={lx}:{ly}[lgo]")
                 v = "[lgo]null"
+                img = logo.get("image") if logo.get("mode") == "replace" else None
+                if img and os.path.isfile(img):
+                    li = len(inputs)
+                    inputs.append(["-i", os.path.abspath(img)])
+                    # поворот/отражение кадра идёт дальше — заранее разворачиваем свой логотип обратно, чтобы он остался ровным
+                    undo = {"hflip": "hflip,", "vflip": "vflip,", "cw": "transpose=2,", "ccw": "transpose=1,",
+                            "180": "hflip,vflip,"}.get(rot, "")
+                    f.append(f"[{li}:v]format=rgba,{undo}scale={lw}:{lh}:force_original_aspect_ratio=decrease[lgi];"
+                             f"[lgo][lgi]overlay=x={lx}+({lw}-w)/2:y={ly}+({lh}-h)/2[lgr]")
+                    v = "[lgr]null"
         if rot != "none":
             v += "," + ROTATIONS[rot]
         tw = tweak_filter(o.get("tweak"))
