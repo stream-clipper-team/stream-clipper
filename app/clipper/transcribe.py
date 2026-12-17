@@ -5,9 +5,25 @@ from .utils import log, run_proc, ff_input
 _model = None
 
 
+def _stub_av():
+    """faster-whisper при импорте тянет PyAV, а его ffmpeg не запускается на Windows 10 до 1703
+    (нет SetThreadDescription в kernel32). Звук мы декодируем сами через ffmpeg, PyAV не нужен —
+    если он не грузится, подставляем пустой модуль."""
+    import sys
+    if "av" in sys.modules:
+        return
+    try:
+        import av  # noqa: F401
+    except Exception as e:
+        import types
+        sys.modules["av"] = types.ModuleType("av")
+        log(f"PyAV не загрузился ({str(e)[:80]}) — распознаю без него")
+
+
 def _get_model(name, device):
     global _model
     if _model is None:
+        _stub_av()
         from faster_whisper import WhisperModel
         if device == "auto":
             try:
