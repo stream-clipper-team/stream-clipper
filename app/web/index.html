@@ -518,6 +518,9 @@
   .opv img { width: 100%; display: block; }
   .opv .band { position: absolute; left: 0; right: 0; border: 2px dashed #ffd166; background: rgba(255,209,102,.18); pointer-events: none; }
   .opv .band span { position: absolute; right: 6px; top: -22px; font-size: 11px; background: #ffd166; color: #1a1a1a; padding: 1px 6px; border-radius: 6px; }
+  .opv .lgbox { position: absolute; border: 2px dashed #4dd2ff; background: rgba(77,210,255,.2); cursor: move; touch-action: none; box-sizing: border-box; }
+  .opv .lgbox span { position: absolute; left: -2px; top: -20px; font-size: 11px; background: #4dd2ff; color: #06202b; padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+  .opv .lgbox i { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px; background: #4dd2ff; cursor: nwse-resize; }
   .ostep { display: none; } .ostep.on { display: block; }
 
   /* ---------- вкладки и библиотека ---------- */
@@ -1661,7 +1664,7 @@
 <div id="ownBg" class="modal-bg" onclick="if(event.target===this)closeOwn()">
   <div class="modal emodal">
     <div>
-      <div class="opv" id="opv"><img id="oImg" alt=""><div class="band" id="oBand" style="display:none"><span>старые субтитры</span></div></div>
+      <div class="opv" id="opv"><img id="oImg" alt=""><div class="band" id="oBand" style="display:none"><span>старые субтитры</span></div><div class="lgbox" id="oLogo" style="display:none"><span>логотип — двигай, уголок — размер</span><i></i></div></div>
       <div class="hint" style="margin-top:8px" id="oInfo">Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.</div>
     </div>
     <div>
@@ -1687,6 +1690,8 @@
           <div class="field"><label>Старые субтитры</label><select id="oCover" onchange="drawBand()">
             <option value="blur">Размыть полосу</option><option value="fill">Заполнить фоном</option>
             <option value="plate">Тёмная плашка</option><option value="off">Не трогать</option></select></div>
+          <div class="field"><label>Логотип в кадре</label><select id="oLogoM" onchange="drawLogo()">
+            <option value="blur">Размыть логотип</option><option value="off">Не трогать</option></select></div>
           <div class="field"><label>Новые субтитры</label><select id="oSubs">
             <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option>
             <option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
@@ -2576,19 +2581,19 @@ function drawBatchInfo() {
 function showBatchB() {
   setTimeout(drawIns, 0);
   OI = null;
-  $("oImg").removeAttribute("src"); $("oBand").style.display = "none";
+  $("oImg").removeAttribute("src"); $("oBand").style.display = "none"; $("oLogo").style.display = "none";
   drawBatchInfo();
   $("oBatchNote").style.display = "block";
   $("oBatchNote").innerHTML = `📦 Обработаю <b>${OBATCH.length}</b> видео по очереди. В каждом программа сама найдёт полосу старых субтитров ` +
-    `(если не найдёт — оставит как есть), распознает речь и сделает новые субтитры. Вставки и варианты применятся к каждому видео (случайные вариации — свои для каждого). Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»).`;
+    `(если не найдёт — оставит как есть), логотип в кадре (если выбрано «Размыть логотип»), распознает речь и сделает новые субтитры. Вставки и варианты применятся к каждому видео (случайные вариации — свои для каждого). Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»).`;
   document.querySelectorAll(".oone").forEach(e => e.style.display = "none");
-  $("oLinesBox").style.display = "none"; $("oCover").value = "blur"; $("oSubs").value = "tiktok";
+  $("oLinesBox").style.display = "none"; $("oCover").value = "blur"; $("oSubs").value = "tiktok"; $("oLogoM").value = "blur";
   VARS = [readVar()]; VCUR = 0; drawVTabs();
   $("oStepA").classList.remove("on"); $("oStepB").classList.add("on");
 }
 function openOwn() {
   $("oStepA").classList.add("on"); $("oStepB").classList.remove("on");
-  $("oWaitA").style.display = "none"; $("oGoA").disabled = false; $("oBand").style.display = "none"; $("oImg").removeAttribute("src");
+  $("oWaitA").style.display = "none"; $("oGoA").disabled = false; $("oBand").style.display = "none"; $("oLogo").style.display = "none"; $("oImg").removeAttribute("src");
   $("oInfo").textContent = "Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.";
   $("oLook").value = $("look").value; $("oRad").value = $("radius").value; $("oRadV").textContent = $("radius").value;
   OBATCH = []; drawBatch(); INS = []; drawIns();
@@ -2682,16 +2687,53 @@ function showOwnB() {
   const b = OI.band || [0.72, 0.8];
   $("oY0").value = (b[0] * 100).toFixed(1); $("oY1").value = (b[1] * 100).toFixed(1);
   $("oCover").value = OI.band ? "blur" : "off";
+  LOGO = OI.logo ? { ...OI.logo } : { x0: 0.74, y0: 0.03, x1: 0.97, y1: 0.12 };
+  $("oLogoM").value = OI.logo ? "blur" : "off";
   $("oLines").value = (OI.lines || []).join("\n"); OI.lines0 = $("oLines").value;
   $("oLinesBox").style.display = (OI.lines || []).length ? "block" : "none";
   if (!(OI.lines || []).length) $("oSubs").value = "off";
   $("oInfo").textContent = `${fileName(OI.path)} · ${OI.width}×${OI.height} · ${Math.round(OI.duration)} с · ` +
     (OI.band ? "старые субтитры найдены — проверь жёлтую рамку" : "вшитых субтитров не нашла — при необходимости укажи полосу ползунками") +
+    (OI.logo ? " · логотип найден — проверь голубую рамку" : " · логотип не нашла — выбери «Размыть логотип» и наведи рамку") +
     " · площадка: " + (PLAT === "youtube" ? "YouTube, кадр как в исходнике"
       : (OI.width > OI.height * 1.05 ? "TikTok — переделаю в вертикальное 9:16" : "TikTok / Reels / Shorts"));
-  $("oStepA").classList.remove("on"); $("oStepB").classList.add("on"); drawBand();
+  $("oStepA").classList.remove("on"); $("oStepB").classList.add("on"); drawBand(); drawLogo();
   VARS = [readVar()]; VCUR = 0; drawVTabs();
 }
+let LOGO = { x0: 0.74, y0: 0.03, x1: 0.97, y1: 0.12 };
+function drawLogo() {
+  const b = $("oLogo");
+  b.style.display = (OI && $("oLogoM").value === "blur") ? "block" : "none";
+  b.style.left = LOGO.x0 * 100 + "%"; b.style.top = LOGO.y0 * 100 + "%";
+  b.style.width = (LOGO.x1 - LOGO.x0) * 100 + "%"; b.style.height = (LOGO.y1 - LOGO.y0) * 100 + "%";
+  b.querySelector("span").style.top = LOGO.y0 < 0.08 ? "calc(100% + 4px)" : "-20px";
+}
+function logoPayload() {
+  if (!OI || $("oLogoM").value !== "blur") return null;
+  const r = v => Math.round(v * 10000) / 10000;
+  return { x0: r(LOGO.x0), y0: r(LOGO.y0), x1: r(LOGO.x1), y1: r(LOGO.y1), mode: "blur" };
+}
+(function () {
+  const box = $("oLogo");
+  box.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const pr = $("opv").getBoundingClientRect(), resize = e.target.tagName === "I", st = { ...LOGO }, sx = e.clientX, sy = e.clientY;
+    box.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      const dx = (ev.clientX - sx) / pr.width, dy = (ev.clientY - sy) / pr.height;
+      if (resize) {
+        LOGO.x1 = Math.min(1, Math.max(st.x0 + 0.02, st.x1 + dx)); LOGO.y1 = Math.min(1, Math.max(st.y0 + 0.02, st.y1 + dy));
+      } else {
+        const w = st.x1 - st.x0, h = st.y1 - st.y0;
+        LOGO.x0 = Math.min(1 - w, Math.max(0, st.x0 + dx)); LOGO.y0 = Math.min(1 - h, Math.max(0, st.y0 + dy));
+        LOGO.x1 = LOGO.x0 + w; LOGO.y1 = LOGO.y0 + h;
+      }
+      drawLogo();
+    };
+    const up = () => { box.removeEventListener("pointermove", mv); box.removeEventListener("pointerup", up); box.removeEventListener("pointercancel", up); };
+    box.addEventListener("pointermove", mv); box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
+  });
+})();
 function drawBand() {
   let y0 = +$("oY0").value, y1 = +$("oY1").value;
   if (y1 < y0 + 1) { y1 = Math.min(100, y0 + 1); $("oY1").value = y1; }
@@ -2710,7 +2752,7 @@ async function ownRender() {
   if (!OI && OBATCH.length > 1) {
     if (insertsPayload() === null) return;
     const r = await api("/api/own_batch", {
-      paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value,
+      paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value, logo_mode: $("oLogoM").value,
       same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
       grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
       speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked, platform: PLAT,
@@ -2722,11 +2764,12 @@ async function ownRender() {
   const inserts = insertsPayload();
   if (inserts === null) return;
   const y0 = +$("oY0").value / 100, y1 = +$("oY1").value / 100;
+  const logo = logoPayload(), lg = logo ? { logo } : {};
   VARS[VCUR] = readVar();
   if ($("oRand").checked) {
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
     const body = { random: randN(), strip_meta: $("oStrip").checked, platform: PLAT, ...randTexts(),
-                   base: { ...readVar(), cover: { y0, y1, mode: $("oCover").value }, inserts, ...(subs_y != null ? { subs_y } : {}) } };
+                   base: { ...readVar(), cover: { y0, y1, mode: $("oCover").value }, ...lg, inserts, ...(subs_y != null ? { subs_y } : {}) } };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
     if (r.error) { alert(r.error); return; }
@@ -2736,7 +2779,7 @@ async function ownRender() {
   if (VARS.length > 1) {
     const cover = { y0, y1, mode: $("oCover").value };
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
-    const body = { strip_meta: $("oStrip").checked, platform: PLAT, variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
+    const body = { strip_meta: $("oStrip").checked, platform: PLAT, variants: VARS.map(v => ({ ...v, cover, ...lg, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
     if (r.error) { alert(r.error); return; }
@@ -2746,7 +2789,7 @@ async function ownRender() {
   const body = {
     subs_style: $("oSubs").value, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked, grain: $("oGrain").checked,
     hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
-    cover: { y0, y1, mode: $("oCover").value }, speed: +$("oSpeed").value, rotate: $("oRot").value, inserts,
+    cover: { y0, y1, mode: $("oCover").value }, ...lg, speed: +$("oSpeed").value, rotate: $("oRot").value, inserts,
     strip_meta: $("oStrip").checked, platform: PLAT,
   };
   if ($("oSamePlace").checked && $("oCover").value !== "off") body.subs_y = (y0 + y1) / 2;
