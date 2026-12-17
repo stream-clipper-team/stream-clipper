@@ -140,7 +140,7 @@ TRANSITIONS = {"fade": "fade", "flash": "fadewhite", "zoom": "zoomin", "slide": 
 
 def concat(d, ranks, transition="fade", tdur=0.5):
     """Склеивает клипы нарезки в один ролик (в заданном порядке) с переходами."""
-    from .cutter import _pick_encoder, _venc, _encoder
+    from .cutter import _pick_encoder, _venc, _encoder, venc_cmd
     from .composer import probe_dims
     rep = load_report(d)
     by = {c["rank"]: c for c in rep["clips"]}
@@ -178,15 +178,14 @@ def concat(d, ranks, transition="fade", tdur=0.5):
     total = sum(durs)
 
     def go(nm):
-        i = cmd.index("VENC")
-        run_proc(cmd[:i] + _venc(nm, 21, "veryfast") + cmd[i + 1:], timeout=max(300.0, total * 6))
+        run_proc(venc_cmd(cmd, nm, 21, "veryfast"), timeout=max(300.0, total * 6))
 
     log(f"Склеиваю {n} клипов…")
     enc = _pick_encoder()
     try:
         go(enc)
     except RuntimeError:
-        if enc != "nvenc":
+        if enc == "x264":
             raise
         _encoder["name"] = "x264"
         go("x264")
