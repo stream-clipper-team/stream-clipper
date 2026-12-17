@@ -537,7 +537,13 @@ def _overlay_texts(f, v, ovl, raw_w, raw_h, start, mapper, tmp):
         bg = b.get("bg")
         f.append(v + f"[ov{k}a]")
         if bg:
-            f.append(f"[ov{k}a]drawbox=x={x}:y={y}:w={bw}:h={bh}:color=0x{bg}:t=fill:enable='{en}'[ov{k}]")
+            ic = b.get("intro_cover")
+            extra = ""
+            if ic:
+                iy = _even(float(ic["y0"]) * raw_h)
+                ih = min(raw_h - iy, _even((float(ic["y1"]) - float(ic["y0"])) * raw_h))
+                extra = f",drawbox=x=0:y={iy}:w=iw:h={ih}:color=0x{bg}:t=fill:enable='lt(t,{clip_t(float(ic['end'])):.3f})'"
+            f.append(f"[ov{k}a]drawbox=x={x}:y={y}:w={bw}:h={bh}:color=0x{bg}:t=fill:enable='{en}'{extra}[ov{k}]")
         else:
             lr = max(2, min(28, min(bw, bh) // 4 - 1))
             f.append(f"[ov{k}a]split=2[ov{k}b][ov{k}c];[ov{k}c]crop={bw}:{bh}:{x}:{y},"
@@ -546,7 +552,13 @@ def _overlay_texts(f, v, ovl, raw_w, raw_h, start, mapper, tmp):
         v = f"[ov{k}]null"
         # размер шрифта — по высоте букв оригинала; длинный перевод ужимаем, а если совсем длинный — в 2 строки
         th = float(b.get("text_h") or (float(b["y1"]) - float(b["y0"])) * 0.6) * raw_h
-        cx, cy = x + bw // 2, y + bh // 2
+        tb = b.get("text_box")
+        if tb:   # закрыли всю полосу, а перевод ставим туда, где были буквы
+            tx, ty = int(float(tb[0]) * raw_w), int(float(tb[1]) * raw_h)
+            bw = max(8, int((float(tb[2]) - float(tb[0])) * raw_w))
+            cx, cy = tx + bw // 2, ty + int((float(tb[3]) - float(tb[1])) * raw_h) // 2
+        else:
+            cx, cy = x + bw // 2, y + bh // 2
         maxw = raw_w * 0.92
         for it, (a, c) in zip(items, spans):
             txt = _ass_escape(it["text"].strip())
