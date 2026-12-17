@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="__THEME__" data-side="__SIDE__">
+<html lang="ru" data-theme="__THEME__" data-side="__SIDE__" data-lite="__LITE__">
 <head>
 <meta charset="utf-8">
 <title>Контент-ферма</title>
@@ -30,6 +30,9 @@
   html[data-theme="graphite"] {
     --acc-rgb: 201,162,77; --acc2-rgb: 224,192,122; --sec-rgb: 140,152,168; --hi-rgb: 235,222,196; --deep-rgb: 9,9,10; --pan-rgb: 20,20,22; --pan2-rgb: 33,33,37; --bgl-rgb: 62,58,52; --bg: #0a0a0b; --text: #f3f1ec; --muted: #a19e98; --cyan: #e3cf9e; --neon: #c9a24d; --neon2: #8c98a8; --b1: #a8822f; --b2: #5d6774; --bright: #e6c46f; --tint: #e2ddd2; --tint2: #dcd8cf; --knob: #bfbab0; --optbg: #141416; --ins1: #2b2b30; --ins2: #18181b; --logtxt: #b9b4aa; --ph: #7d7a74; --h1a: #fffdf7; --h1b: #efe3c4; --h1c: #c9ced6;
   }
+  /* ---------- лёгкий режим: слабый ПК или идёт сборка — без размытия под панелями и бегущих полос ---------- */
+  html[data-lite="1"] *, html.busy * { backdrop-filter: none !important; }
+  html[data-lite="1"] .bar > i, html.busy .bar > i { animation: none !important; }
   /* ---------- фоны тем ---------- */
   .tbg { position: fixed; inset: 0; z-index: -1; pointer-events: none; display: none; }
   .tbg svg { width: 100%; height: 100%; display: block; }
@@ -3097,6 +3100,20 @@ async function runEdit() {
   closeEdit(); window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
 }
 
+// Анимация фона (светлячки, листья) заметно грузит процессор. На слабом ПК она стоит всегда,
+// на остальных — только пока идёт сборка, чтобы процессор доставался ffmpeg.
+let LITE_STATE = null;
+function setBusyLite(busy) {
+  document.documentElement.classList.toggle("busy", busy);
+  const pause = busy || document.documentElement.dataset.lite === "1";
+  if (pause === LITE_STATE) return;
+  LITE_STATE = pause;
+  document.querySelectorAll(".jungle svg, .tbg svg").forEach(s => {
+    try { pause ? s.pauseAnimations() : s.unpauseAnimations(); } catch (e) {}
+  });
+}
+setTimeout(() => setBusyLite(false), 0);
+
 let UPDATE_HIDDEN = false;
 function drawUpdate(u) {
   const s = (u && u.status) || {};
@@ -3140,6 +3157,7 @@ async function refresh() {
   if (!filledOnce || !(ae && ae.closest(".opts, details.more"))) { fillSettings(st.settings, st.has_key); filledOnce = true; }
   else $("keynote").style.display = (st.settings.ai && !st.has_key) ? "block" : "none";
 
+  setBusyLite(!!st.running);
   const active = st.running || st.message || st.error;
   const dismissed = !st.running && DISMISSED && DISMISSED === (st.finished || st.started);
   $("status").classList.toggle("show", !!active && !dismissed);
