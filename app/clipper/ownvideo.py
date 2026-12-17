@@ -53,6 +53,68 @@ def detect_sub_band(path, duration, w, h, n=14):
     return round(a / ah, 4), round(b / ah, 4)
 
 
+def detect_logo(path, duration, w, h, band=None, n=16):
+    """Ищет логотип / водяной знак: чёткие контуры, которые стоят на месте во всех кадрах,
+    у края кадра. Возвращает {"x0", "y0", "x1", "y1"} в долях кадра или None."""
+    import cv2
+    aw = 320
+    ah = max(2, int(round(aw * h / w / 2)) * 2)
+    frames = []
+    for k in range(n):
+        t = duration * (0.03 + 0.94 * k / max(1, n - 1))
+        try:
+            raw = run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1",
+                            "-vf", f"scale={aw}:{ah},format=gray", "-f", "rawvideo", "-"], timeout=60)
+        except Exception:
+            continue
+        if len(raw) >= aw * ah:
+            frames.append(np.frombuffer(raw[: aw * ah], dtype=np.uint8).reshape(ah, aw).astype(np.int16))
+    if len(frames) < 6:
+        return None
+    pers = np.zeros((ah, aw), np.float32)
+    for f in frames:
+        gx = np.zeros_like(f)
+        gy = np.zeros_like(f)
+        gx[:, 1:] = np.abs(np.diff(f, axis=1))
+        gy[1:, :] = np.abs(np.diff(f, axis=0))
+        pers += (np.maximum(gx, gy) > 28)
+    pers /= len(frames)
+    stat = pers >= 0.8                       # контур есть почти во всех кадрах
+    # сцена почти не меняется (статичный фон) — логотип от фона не отличить
+    if stat[int(ah * .3):int(ah * .7), int(aw * .3):int(aw * .7)].mean() > 0.04:
+        return None
+    zone = np.zeros_like(stat)
+    zone[: int(ah * 0.25), :] = True
+    zone[int(ah * 0.75):, :] = True
+    zone[:, : int(aw * 0.3)] = True
+    zone[:, int(aw * 0.7):] = True
+    zone[:2, :] = zone[-2:, :] = False       # рамки и чёрные полосы по краю
+    zone[:, :2] = zone[:, -2:] = False
+    if band:
+        zone[max(0, int(band[0] * ah) - 2): int(band[1] * ah) + 2, :] = False
+    m = (stat & zone).astype(np.uint8)
+    if m.sum() < 20:
+        return None
+    grp = cv2.dilate(m, np.ones((9, 13), np.uint8))
+    cnt, lab, st, _ = cv2.connectedComponentsWithStats(grp, 8)
+    best, best_px = None, 0
+    for i in range(1, cnt):
+        x, y, bw, bh, _ = st[i]
+        px = int(m[lab == i].sum())
+        if px < 20 or bw > aw * 0.5 or bh > ah * 0.3 or bw * bh > aw * ah * 0.12:
+            continue
+        if px > best_px:
+            best, best_px = i, px
+    if best is None:
+        return None
+    ys, xs = np.nonzero((lab == best) & (m > 0))
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    px_, py_ = max(3, int((x1 - x0) * 0.15)), max(3, int((y1 - y0) * 0.25))
+    x0, x1 = max(0, x0 - px_), min(aw, x1 + px_)
+    y0, y1 = max(0, y0 - py_), min(ah, y1 + py_)
+    return {"x0": round(float(x0) / aw, 4), "y0": round(float(y0) / ah, 4), "x1": round(float(x1) / aw, 4), "y1": round(float(y1) / ah, 4)}
+
+
 def analyze(path, work_dir, whisper="small", language=None, transcribe=True):
     """Готовит видео к обработке: размеры, кадр для превью, полоса старых субтитров, распознанная речь."""
     if not os.path.isfile(path):
@@ -72,6 +134,13 @@ def analyze(path, work_dir, whisper="small", language=None, transcribe=True):
     log("Ищу старые субтитры в кадре…")
     band = detect_sub_band(path, dur, w, h)
     log("Нашла полосу субтитров" if band else "Вшитых субтитров не нашла — полосу можно указать вручную")
+    log("Ищу логотип в кадре…")
+    try:
+        logo = detect_logo(path, dur, w, h, band)
+    except Exception as e:
+        logo = None
+        log(f"Поиск логотипа не удался ({str(e)[:100]})")
+    log("Нашла логотип" if logo else "Логотип не нашла — рамку можно поставить вручную")
     words = []
     if transcribe:
         from .transcribe import transcribe_range
@@ -87,7 +156,7 @@ def analyze(path, work_dir, whisper="small", language=None, transcribe=True):
     from .editor import EDIT_CHARS
     lines = ["".join(x["word"] for x in g).strip() for g in group_lines(words, EDIT_CHARS)]
     return {"path": path, "width": w, "height": h, "duration": dur, "preview": preview,
-            "band": band, "words_file": words_file, "lines": lines}
+            "band": band, "logo": logo, "words_file": words_file, "lines": lines}
 
 
 def render_own(info, opts, out_path, sub_lines=None):
