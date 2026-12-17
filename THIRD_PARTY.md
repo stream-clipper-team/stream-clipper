@@ -14,5 +14,6 @@
 | NumPy | BSD | https://numpy.org |
 | Anthropic Python SDK | MIT | https://github.com/anthropics/anthropic-sdk-python |
 | Шрифт DejaVu Sans | Bitstream Vera / Public Domain | https://dejavu-fonts.github.io |
+| Шрифт Montserrat | SIL Open Font License 1.1 (app/fonts/Montserrat-OFL.txt) | https://github.com/JulietaUla/Montserrat |
 
 Модели распознавания речи Whisper скачиваются при первом запуске (MIT, OpenAI).
