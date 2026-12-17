@@ -605,7 +605,7 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
     words — слова с абсолютным временем (как в исходном видео); peak — время пика в исходном видео.
     facecam — {"rect": (x, y, w, h) в пикселях исходника} для формата facecam.
     Возвращает {"duration": итоговая длительность, "keep": куски, "words": слова в времени клипа, "peak": t}."""
-    from .cutter import _pick_encoder, _venc, _encoder
+    from .cutter import _pick_encoder, _venc, _encoder, venc_cmd
 
     o = dict(DEFAULT_OPTS)
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
@@ -946,15 +946,14 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                 os.path.abspath(out_path)]
 
         def go(name):
-            i = cmd.index("VENC")
-            run_proc(cmd[:i] + _venc(name, int(o["crf"]), o["preset"]) + cmd[i + 1:],
+            run_proc(venc_cmd(cmd, name, int(o["crf"]), o["preset"]),
                      timeout=max(240.0, dur * 14), cwd=tmp)
 
         enc = _pick_encoder()
         try:
             go(enc)
         except RuntimeError:
-            if enc != "nvenc":
+            if enc == "x264":
                 raise
             log("Видеокарта не справилась с кодированием — перехожу на процессор")
             _encoder["name"] = "x264"
