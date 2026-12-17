@@ -117,7 +117,8 @@ $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsR
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
 $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq "IAsyncOperation`1" })[0]
+    $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+if (-not $asTaskGeneric) { Write-Output "NOASYNC"; exit 0 }
 function Await($op, $type) {
     $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
 $eng = $null
@@ -126,13 +127,20 @@ foreach ($l in $args[1].Split(",")) {
 if (-not $eng) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
 if (-not $eng) { Write-Output "NOENGINE"; exit 0 }
 foreach ($p in (Get-Content -Encoding UTF8 $args[0])) {
-    $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
-    $st = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-    $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($st)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-    $r = Await ($eng.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
-    Write-Output ("@@" + ($r.Lines | ForEach-Object { $_.Text }) -join " ")
-    $st.Dispose()
+    if (-not $p) { continue }
+    try {
+        $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+        $st = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($st)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $r = Await ($eng.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
+        $line = (($r.Lines | ForEach-Object { $_.Text }) -join " ")
+        Write-Output ("@@" + $line)
+        $st.Dispose()
+    } catch {
+        Write-Output ("@@")
+        [Console]::Error.WriteLine("ERR: " + $_.Exception.Message)
+    }
 }
 '''
 
@@ -154,11 +162,17 @@ def _ocr_windows(images, langs):
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, lst, ",".join(langs)],
                        capture_output=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     out = r.stdout.decode("utf-8", "replace")
+    err = r.stderr.decode("utf-8", "replace")
     if "NOENGINE" in out:
         raise RuntimeError("в Windows не установлен язык для распознавания текста")
+    if "NOASYNC" in out:
+        raise RuntimeError("PowerShell не дал доступ к распознаванию Windows")
     res = [ln[2:].strip() for ln in out.splitlines() if ln.startswith("@@")]
     if len(res) != len(images):
-        raise RuntimeError("распознавание Windows не сработало: " + r.stderr.decode("utf-8", "replace")[-200:])
+        msg = [ln.strip() for ln in err.splitlines() if ln.strip() and not ln.strip().startswith(("+", "~", "At ", "В "))]
+        raise RuntimeError("распознавание Windows не сработало: " + (" ".join(msg)[:240] or err[-240:]))
+    if not any(res) and "ERR:" in err:
+        log("Распознавание Windows: " + err[err.index("ERR:"):][:200])
     return res
 
 
