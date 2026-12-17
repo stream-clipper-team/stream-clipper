@@ -43,7 +43,7 @@ def _decode(mp3_bytes, speed=1.0):
     return np.frombuffer(p.stdout, np.float32).copy()
 
 
-def say(text: str, cfg: dict, lang: str = "pt", with_words=False):
+def say(text: str, cfg: dict, lang: str = "pt", with_words=False, speed: float = 1.0):
     """Фраза -> (моно float32 44.1 кГц, слова с таймингами). Кэширует mp3 и тайминги."""
     import json
     from clipper import voiceover as vo
@@ -64,7 +64,9 @@ def say(text: str, cfg: dict, lang: str = "pt", with_words=False):
                 f.write(mp3)
             with open(pj, "w", encoding="utf-8") as f:
                 json.dump(words, f)
-    return _decode(mp3), words
+    if abs(speed - 1) > 0.01:
+        words = [dict(w, start=w["start"] / speed, end=w["end"] / speed) for w in (words or [])]
+    return _decode(mp3, speed), words
 
 
 def mix_in(track: np.ndarray, clip: np.ndarray, t: float, gain=1.0):

@@ -65,6 +65,7 @@ TEXT = {
         "cta": ["Comenta seu palpite!", "Concorda? Comenta aí!", "Qual vai ser o placar real?", "Segue pra ver o resultado real"],
         "probs": "Chances: {h} {ph}% · Empate {pd}% · {a} {pa}%",
         "based": "Simulação baseada em estatística", "plinko_round": "Rodada {n}",
+        "last": "ÚLTIMOS SEGUNDOS!", "extra": "ACRÉSCIMOS",
         "v_intro": ["Daqui a pouco tem {h} contra {a}. Vamos simular e ver o resultado!",
                     "{h} e {a} se enfrentam em breve. Será que a física acerta o placar?",
                     "Jogão chegando: {h} contra {a}. Bora ver quem vence na simulação!",
@@ -231,7 +232,8 @@ class ArenaSim(Sim):
                     b.vy -= 2 * vn * ny
                     ev.append(("wall", min(1.0, vn / 900)))
                 b.x, b.y = self.CX + nx * (self.R - b.r), self.CY + ny * (self.R - b.r)
-            _keep_speed(b, 600, 1100)
+            k_ = min(0.45, self.t / 70)  # к концу матча быстрее — напряжение растёт
+            _keep_speed(b, 600 * (1 + k_), 1100 * (1 + k_))
         self.t += dt
         return ev
 
@@ -263,7 +265,7 @@ class RingsSim(Sim):
     def step(self, dt):
         ev = []
         for r in self.rings:
-            r["a"] = (r["a"] + r["w"] * dt) % math.tau
+            r["a"] = (r["a"] + r["w"] * (1 + min(0.6, self.t / 60)) * dt) % math.tau
         for b in self.balls:
             b.vy += self.g * dt
             b.x += b.vx * dt
@@ -349,7 +351,7 @@ class HexSim(Sim):
 
     def step(self, dt):
         ev = []
-        self.a = (self.a + self.w * dt) % math.tau
+        self.a = (self.a + self.w * (1 + min(0.6, self.t / 60)) * dt) % math.tau
         b = self.balls[0]
         b.vy += self.g * dt
         b.x += b.vx * dt
@@ -778,16 +780,21 @@ def synth_audio(events, duration, rng, goals, whistle_t, music=True):
         j = min(n, i + len(sig))
         out[i:j] += sig[: j - i] * gain
 
-    tt = np.arange(int(0.12 * SR)) / SR
-    env = np.exp(-tt * 38)
+    tt = np.arange(int(0.16 * SR)) / SR
+    env = np.exp(-tt * 30)
     last = -1
     k = 0
+    bpm = rng.choice([96, 104, 112, 120])
+    beat = 60 / bpm
+    prog_ = [1, 4 / 3, 5 / 3, 3 / 2]          # та же гармония, что у баса
+    arp = [1, 5 / 4, 3 / 2, 2, 5 / 2, 3, 2, 3 / 2]  # ноты аккорда вверх-вниз — отскоки складываются в мелодию
     for t, e in events:
         if e[0] in ("wall", "hit", "peg"):
             if t - last < 0.045:
                 continue
             last = t
-            f = base * scale[k % len(scale)] * (1 if e[0] != "hit" else 0.75)
+            chord = prog_[int(t / (beat * 8)) % 4]
+            f = base * 0.5 * chord * arp[k % len(arp)] * (1 if e[0] != "hit" else 0.75)
             k += 1
             sig = (np.sin(tt * f * math.tau) + 0.3 * np.sin(tt * f * 2 * math.tau)) * env
             put(t, sig, 0.10 + 0.22 * e[1])
@@ -805,8 +812,6 @@ def synth_audio(events, duration, rng, goals, whistle_t, music=True):
     put(whistle_t, wh)
     put(whistle_t + 0.35, wh)
     if music:
-        bpm = rng.choice([96, 104, 112, 120])
-        beat = 60 / bpm
         tk = np.arange(int(0.25 * SR)) / SR
         kick = np.sin(tk * (55 + 90 * np.exp(-tk * 30)) * math.tau) * np.exp(-tk * 14) * 0.35
         hat = np.random.default_rng(7).standard_normal(int(0.05 * SR)) * np.exp(-np.arange(int(0.05 * SR)) / SR * 90) * 0.05
@@ -871,6 +876,7 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
     L.append("Style: Team,Montserrat Black,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1")
     L.append("Style: Score,Montserrat Black,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,7,3,5,10,10,10,1")
     L.append("Style: Big,Montserrat Black,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,9,4,5,10,10,10,1")
+    L.append("Style: Clock,Montserrat Black,36,&H00FFFFFF,&H00FFFFFF,&H00141414,&H00141414,0,0,0,0,100,100,1,0,3,12,0,5,10,10,10,1")
     L.append("Style: Mid,Montserrat ExtraBold,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,40,40,10,1")
     L.append("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
 
@@ -895,6 +901,20 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
         t0, t1 = marks[i], marks[i + 1]
         pop = "{\\t(0,150,\\fscx135\\fscy135)\\t(150,380,\\fscx100\\fscy100)}" if i else ""
         ev(t0, t1, "Score", f"{{\\pos(540,{y})}}{pop}{scores[i][0]} : {scores[i][1]}")
+    # часы матча 0' → 90' и добавленное время — растёт напряжение
+    t_reg = t_whistle * 0.9
+    step = max(0.2, t_reg / 90)
+    m_ = 0
+    while m_ < 90:
+        a_, b_ = m_ * step, min((m_ + 1) * step, t_reg)
+        ev(a_, b_, "Clock", f"{{\\pos(540,566)}}{m_}'", 1)
+        m_ += 1
+    extra = max(1, min(5, int((t_whistle - t_reg) / 0.9) or 1))
+    for j in range(extra):
+        a_ = t_reg + j * (t_whistle - t_reg) / extra
+        b_ = t_reg + (j + 1) * (t_whistle - t_reg) / extra
+        ev(a_, b_, "Clock", f"{{\\pos(540,566)\\3c&H1E1ED8&\\4c&H1E1ED8&}}90+{j + 1}'", 1)
+    ev(t_reg, t_whistle, "Mid", f"{{\\pos(540,1540)\\c&H3C3CFF&\\t(0,300,\\fscx110\\fscy110)\\t(300,600,\\fscx100\\fscy100)}}{T['last']}", 2)
     # голы
     for t, team in goals_tl:
         name = h if team == 0 else a
@@ -1058,8 +1078,6 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
                 if t > t_wh:
                     k = min(1.0, (t - t_wh) / 0.5) * 0.55
                     img[560:1560] = (img[560:1560] * (1 - k)).astype(np.uint8)
-                if t < 0.35:
-                    img = (img.astype(np.float32) * (t / 0.35)).astype(np.uint8)
                 p.stdin.write(img.tobytes())
                 if i % 30 == 0:
                     prog(f"Рендер: {int(100 * i / len(frames))}%", 0.1 + 0.85 * i / len(frames))

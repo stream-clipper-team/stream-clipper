@@ -209,17 +209,29 @@ def screenshot(url, out_png, w=1080, h=1500):
 
 
 # ----------------------------- сценарий -----------------------------
-SCRIPT_PROMPT = """Você é roteirista de um canal de notícias de futebol no TikTok/Reels/Shorts ({lang_name}).
-Escreva um roteiro curto sobre a notícia abaixo. Use APENAS fatos que estão no texto — não invente nada,
-não acrescente números, datas ou nomes que não aparecem. Cite a fonte de forma natural ("segundo o {source}").
+SCRIPT_PROMPT = """Você é o roteirista de um canal viral de notícias de futebol no TikTok/Reels/Shorts ({lang_name}).
+Os vídeos que mais viralizam nesse nicho abrem com uma AFIRMAÇÃO CHOCANTE ou um TEASER de história nos primeiros 2 segundos,
+usam frases curtas e informais (jeito brasileiro de falar, sem ser vulgar), têm uma virada no meio ("Mas tem um detalhe...")
+e terminam com uma pergunta que provoca comentários.
+
+REGRAS DE OURO:
+- Use APENAS fatos do texto abaixo. Não invente números, valores, datas, nomes ou citações.
+- Cite a fonte uma vez, de forma natural ("segundo o {source}").
+- Nada de clickbait falso: o gancho precisa ser verdade pelo texto.
 
 Responda SOMENTE com JSON:
-{{"hook": "frase de abertura que prende em 2 segundos (até 60 caracteres)",
- "script": "texto para narração, 60 a 95 palavras, tom de conversa, frases curtas, termina com uma pergunta para o público",
- "facts": ["3 ou 4 fatos curtos para aparecer na tela (até 42 caracteres cada)"],
+{{"tag": "uma palavra para a etiqueta vermelha: BOMBA, URGENTE, OFICIAL, POLÊMICA, EXCLUSIVO, MERCADO, CRISE ou RECORDE",
+ "hook": "manchete em MAIÚSCULAS de 2 a 5 palavras para a tela de abertura (ex.: 'ENDRICK NO MILAN?')",
+ "hook_line": "primeira frase falada, até 12 palavras, choque ou teaser (ex.: 'O Milan quer o Endrick, e o Real Madrid está travando tudo.')",
+ "script": "narração completa de 70 a 110 palavras, começando EXATAMENTE pela hook_line, frases curtas, uma virada no meio, termina com a pergunta",
+ "number": {{"value": "o número mais forte do texto, curto, ex.: '€ 60 MI', '5 ANOS', '3 GOLS' — ou vazio se não houver número no texto", "label": "o que é esse número, até 30 caracteres"}},
+ "quote": "uma frase real entre aspas do texto (até 90 caracteres) ou vazio se não houver",
+ "quote_by": "quem disse a frase, ou vazio",
+ "facts": ["2 ou 3 fatos curtos para a tela, até 40 caracteres cada"],
+ "question": "pergunta final para os comentários, até 50 caracteres",
  "title": "título do post (até 80 caracteres)",
- "description": "descrição do post (1-2 frases)",
- "hashtags": ["5 a 8 hashtags sem #"]}}
+ "description": "descrição do post (1-2 frases) terminando com a pergunta",
+ "hashtags": ["6 a 8 hashtags sem #, misturando amplas (futebol) e específicas (nomes de clubes/jogadores)"]}}
 
 Fonte: {source}
 Título: {title}
@@ -227,6 +239,42 @@ Resumo: {summary}
 Texto:
 {text}
 """
+
+TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE"]
+
+
+def _guess_tag(t):
+    t = t.lower()
+    for k, v in (("oficial", "OFICIAL"), ("anuncia", "OFICIAL"), ("contrat", "MERCADO"), ("proposta", "MERCADO"),
+                 ("milhões", "MERCADO"), ("demit", "CRISE"), ("crise", "CRISE"), ("polêm", "POLÊMICA"), ("recorde", "RECORDE"),
+                 ("lesão", "URGENTE"), ("cirurgia", "URGENTE")):
+        if k in t:
+            return v
+    return "URGENTE"
+
+
+def _short_hook(title):
+    """Заголовок -> короткая манчета капсом для экрана-хука (без ИИ): до первой запятой/двоеточия, максимум 7 слов."""
+    t = re.split(r"[:;,—–]\s|\s-\s", title)[0].strip()
+    words = t.split()
+    if len(words) > 7:
+        t = " ".join(words[:7]) + "…"
+    return t.upper()
+
+
+def _find_number(text):
+    m = re.search(r"((?:R\$|€|US\$|\$)\s?\d[\d.,]*\s?(?:mi|milhões|milhão|bi|bilhão|mil)?)", text, re.I)
+    if m:
+        return m.group(1).upper().replace("MILHÕES", "MI").replace("MILHÃO", "MI").strip()
+    m = re.search(r"\b(\d{1,3})\s+(anos|gols|jogos|títulos|vitórias|partidas)\b", text, re.I)
+    if m:
+        return f"{m.group(1)} {m.group(2).upper()}"
+    return ""
+
+
+def _find_quote(text):
+    m = re.search(r"[“\"]([^”\"]{25,110})[”\"]", text)
+    return m.group(1).strip() if m else ""
 
 
 def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
@@ -238,36 +286,38 @@ def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
         try:
             import anthropic
             client = anthropic.Anthropic(api_key=api_key)
-            msg = client.messages.create(model=model, max_tokens=1200, messages=[{"role": "user", "content": SCRIPT_PROMPT.format(
-                lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4000])}])
+            msg = client.messages.create(model=model, max_tokens=1500, messages=[{"role": "user", "content": SCRIPT_PROMPT.format(
+                lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])}])
             raw = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-            m = re.search(r"\{.*\}", raw, re.S)
-            js = json.loads(m.group(0))
-            js["facts"] = [f for f in js.get("facts", []) if f][:4]
+            js = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
+            js["facts"] = [f for f in js.get("facts", []) if f][:3]
+            js["tag"] = (js.get("tag") or "").upper() if (js.get("tag") or "").upper() in TAGS else _guess_tag(title)
+            js["hook"] = (js.get("hook") or _short_hook(title)).upper()[:40]
+            js.setdefault("number", {})
             js["by"] = "ai"
             return js
         except Exception as e:  # без ИИ — запасной вариант ниже
             print("Сценарий ИИ не получился:", e)
-    sents = re.split(r"(?<=[.!?])\s+", (summary + " " + text).strip())
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", (summary + " " + text).strip()) if x.strip()]
     words, script = 0, []
     for s_ in sents:
-        if not s_:
-            continue
         script.append(s_)
         words += len(s_.split())
-        if words > 70:
+        if words > 75:
             break
     facts = []
     for s_ in sents[1:8]:
-        s_ = s_.strip()
         if 25 <= len(s_) <= 160 and not s_.lower().startswith(("publicado", "atualizado", "foto", "por ")) \
                 and not re.search(r"informação|novidades|cadastr|e-mail|clique|siga", s_, re.I):
-            facts.append(s_ if len(s_) <= 64 else s_[:62].rsplit(" ", 1)[0].rstrip(",;:") + "…")
-    facts = facts[:3]
-    hook = title if len(title) <= 90 else title[:88].rsplit(" ", 1)[0] + "…"
-    return {"hook": hook, "script": f"Segundo o {item['source']}: " + " ".join(script) + " O que você acha?",
-            "facts": facts, "title": title[:90], "description": summary[:200], "hashtags": ["futebol", "noticias", "brasileirao"],
-            "by": "template"}
+            facts.append(s_ if len(s_) <= 44 else s_[:42].rsplit(" ", 1)[0].rstrip(",;:") + "…")
+    num = _find_number(title + " " + summary)  # без ИИ — только число из заголовка/анонса, чтобы не потерять смысл
+    quote = _find_quote(text)
+    hook_line = title if len(title.split()) <= 14 else " ".join(title.split()[:14]) + "…"
+    return {"tag": _guess_tag(title + " " + summary), "hook": _short_hook(title), "hook_line": hook_line,
+            "script": hook_line + " Segundo o " + item["source"] + ": " + " ".join(script) + " E aí, o que você acha?",
+            "number": {"value": num, "label": ""}, "quote": quote, "quote_by": "", "facts": facts[:3],
+            "question": "O que você acha?", "title": title[:90], "description": summary[:200],
+            "hashtags": ["futebol", "noticias", "futebolbrasileiro", "mercadodabola", "fyp"], "by": "template"}
 
 
 # ----------------------------- видео -----------------------------
@@ -347,7 +397,46 @@ def _est_words(text, total):
     return [{"word": " " + w, "start": i * step, "end": (i + 1) * step} for i, w in enumerate(ws)]
 
 
+def _sfx_whoosh(sr, dur=0.38, seed=0):
+    n = int(sr * dur)
+    t = np.arange(n) / sr
+    noise = np.random.default_rng(seed).standard_normal(n).astype(np.float32)
+    k = 12
+    noise = np.convolve(noise, np.ones(k) / k, "same")  # мягче
+    env = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 2
+    sweep = np.sin(2 * np.pi * (300 + 1800 * t / dur) * t) * 0.15
+    return (noise * 0.9 + sweep) * env * 0.5
+
+
+def _sfx_boom(sr, dur=0.9):
+    t = np.arange(int(sr * dur)) / sr
+    body = np.sin(2 * np.pi * (48 + 60 * np.exp(-t * 18)) * t) * np.exp(-t * 4.5)
+    click = np.random.default_rng(3).standard_normal(len(t)) * np.exp(-t * 60) * 0.4
+    return (body + click) * 0.8
+
+
+def _ken(card, z, W=1080):
+    """Карточка с медленным приближением, обрезанная до исходного размера."""
+    h, w = card.shape[:2]
+    zz = cv2.resize(card, (int(w * z), int(h * z)), interpolation=cv2.INTER_LINEAR)
+    y0, x0 = (zz.shape[0] - h) // 2, (zz.shape[1] - w) // 2
+    return zz[y0:y0 + h, x0:x0 + w]
+
+
+def _shadowed(img, card, x, y, mask):
+    sh = np.zeros(img.shape[:2], np.uint8)
+    h, w = card.shape[:2]
+    cv2.rectangle(sh, (x + 8, y + 18), (x + w + 8, y + h + 18), 255, -1)
+    sh = cv2.GaussianBlur(sh[::4, ::4], (0, 0), 6)
+    sh = cv2.resize(sh, (img.shape[1], img.shape[0]))
+    img[:] = (img * (1 - sh[..., None] / 255.0 * 0.6)).astype(np.uint8)
+    _paste(img, card, mask, x, y)
+
+
 def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed=None, tmp_keep=None):
+    """Новостной ролик по формуле вирусных спортивных шортсов:
+    0–2.5 с — экран-хук (красная плашка + манчет капсом, удар), дальше смена картинки каждые 2–4 с:
+    скриншот источника, крупная цифра, цитата, факты; субтитры с подсветкой слова; в конце вопрос в комментарии."""
     settings = settings or {}
     prog = progress or (lambda *_: None)
     rng = random.Random(seed)
@@ -365,137 +454,228 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         img_url = art.get("image") or item.get("image")
         if img_url and settings.get("news_photo", True):
             try:
-                pth = os.path.join(tmp, "photo.jpg")
-                with open(pth, "wb") as f:
-                    f.write(_get(img_url))
-                photo = cv2.imread(pth)
+                photo = cv2.imdecode(np.frombuffer(_get(img_url), np.uint8), cv2.IMREAD_COLOR)
             except Exception:
                 photo = None
-        prog("Пишу сценарий…", 0.2)
+        prog("Агент пишет сценарий…", 0.2)
         sc = write_script(item, art, geo, (settings.get("api_key") or "").strip() or None)
         lang = GEOS[geo]["lang"]
 
-        # озвучка (обязательна, если не выключена галочкой «С голосом»)
         from . import voice as VC
         cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
         vclip, words, vdur = None, [], 0.0
         if cfg:
             prog("Озвучка…", 0.3)
             try:
-                vclip, words = VC.say(sc["script"], cfg, lang)
+                vclip, words = VC.say(sc["script"], cfg, lang, speed=1.08)
             except Exception as e:
                 raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
             vdur = words[-1]["end"] if words else len(vclip) / VC.SR
-        lead = 1.2
         if vclip is None:
-            vdur = max(14.0, min(30.0, len(sc["script"].split()) / 2.6))
+            vdur = max(16.0, min(32.0, len(sc["script"].split()) / 2.7))
             words = _est_words(sc["script"], vdur)
-        total = lead + vdur + 2.2
+        lead = 0.15
+        end_len = 3.2
+        total = lead + vdur + 1.2
+        total = max(total, 12.0)
 
-        # картинки
+        # ---------- картинки ----------
         W, H = 1080, 1920
         shot_img = cv2.imread(shot) if has_shot else None
         base = shot_img if shot_img is not None else photo
         if base is None:
             base = np.full((1200, 1080, 3), (60, 40, 30), np.uint8)
-        bg = _fit(base, W, H)
-        bg = cv2.GaussianBlur(bg, (0, 0), 28)
-        bg = (bg.astype(np.float32) * 0.35).astype(np.uint8)
         theme = rng.choice(zalip.THEMES)
-        tint = np.full_like(bg, theme["bg1"])
-        bg = cv2.addWeighted(bg, 0.8, tint, 0.2, 0)
+        bgb = _fit(base, W, H)
+        bgb = cv2.GaussianBlur(bgb[::4, ::4], (0, 0), 7)
+        bgb = cv2.resize(bgb, (W, H))
+        bgb = cv2.addWeighted((bgb.astype(np.float32) * 0.5).astype(np.uint8), 0.75, np.full_like(bgb, theme["bg1"]), 0.25, 0)
+        bgb = zalip.vignette(bgb)
+        bg_dark = (bgb.astype(np.float32) * 0.72).astype(np.uint8)
 
-        cards = []
         cw = 960
+        cards = {}
         if shot_img is not None:
-            sh = shot_img[: int(shot_img.shape[1] * 1.05)]  # верх страницы: заголовок и фото
-            s = cw / sh.shape[1]
-            sh = cv2.resize(sh, (cw, int(sh.shape[0] * s)), interpolation=cv2.INTER_AREA)
-            sh = sh[:1050]
-            cards.append(("shot", sh))
+            top = shot_img[: int(shot_img.shape[1] * 1.0)]
+            s_ = cw / top.shape[1]
+            top = cv2.resize(top, (cw, int(top.shape[0] * s_)), interpolation=cv2.INTER_AREA)[:860]
+            cards["shot"] = top
+            # второй ракурс: крупно верхняя часть страницы (заголовок)
+            hh = max(200, int(top.shape[0] * 0.55))
+            crop = top[:hh, 40:cw - 40]
+            cards["shot2"] = cv2.resize(crop, (cw, int(crop.shape[0] * cw / crop.shape[1])), interpolation=cv2.INTER_CUBIC)[:760]
         if photo is not None:
-            ph = _fit(photo, cw, int(cw * 0.66))
-            cards.append(("photo", ph))
-        if not cards:
-            cards.append(("none", np.full((700, cw, 3), (40, 30, 25), np.uint8)))
+            cards["photo"] = _fit(photo, cw, int(cw * 0.75))
+        masks = {k: _round_card(v) for k, v in cards.items()}
 
-        # ASS: плашка «NOTÍCIA», источник, хук, факты, субтитры, концовка
+        # ---------- сценарий кадров (биты) ----------
+        hook_end = lead + min(3.0, max(2.0, next((w["end"] for i, w in enumerate(words) if i >= min(9, len(words) - 1)), 2.4)))
+        t_end_card = total - end_len
+        beats = []
+        num = (sc.get("number") or {}).get("value") or ""
+        q = (sc.get("quote") or "").strip()
+        order = ["shot"] if "shot" in cards else (["photo"] if "photo" in cards else [])
+        if num:
+            order.append("number")
+        if "photo" in cards and "photo" not in order:
+            order.append("photo")
+        if q:
+            order.append("quote")
+        if "shot2" in cards:
+            order.append("shot2")
+        if sc.get("facts"):
+            order.append("facts")
+        if not order:
+            order = ["facts"]
+        span = t_end_card - hook_end
+        n_beats = max(len(order), int(span / 3.2))
+        vis = [k for k in ("shot", "photo", "shot2") if k in cards] or ["facts"]
+        seq = order + [vis[i % len(vis)] for i in range(max(0, n_beats - len(order)))]
+        for i in range(1, len(seq)):  # не два одинаковых подряд
+            if seq[i] == seq[i - 1] and len(vis) > 1:
+                seq[i] = vis[(vis.index(seq[i]) + 1) % len(vis)] if seq[i] in vis else seq[i]
+        # не ставим подряд одинаковые и не повторяем цифру/цитату чаще одного раза за цикл
+        dur = span / len(seq)
+        t = hook_end
+        for k in seq:
+            beats.append((t, t + dur, k))
+            t += dur
+
+        # ---------- текст (ASS) ----------
+        ts, es = zalip._ts, zalip._esc
         L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
              "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-             "Style: Tag,Montserrat Black,40,&H00FFFFFF,&H00FFFFFF,&H002020D8,&H002020D8,0,0,0,0,100,100,2,0,3,14,0,7,60,60,70,1",
-             "Style: Src,Montserrat ExtraBold,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,9,60,60,80,1",
-             "Style: Hook,Montserrat Black,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,8,60,60,170,1",
-             "Style: Fact,Montserrat ExtraBold,48,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,0,0,3,18,0,5,70,70,10,1",
-             "Style: Cap,Montserrat Black,68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,250,1",
-             "Style: End,Montserrat ExtraBold,56,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,5,60,60,10,1",
+             "Style: Tag,Montserrat Black,54,&H00FFFFFF,&H00FFFFFF,&H001E1ED8,&H001E1ED8,0,0,0,0,100,100,3,0,3,18,0,5,10,10,10,1",
+             "Style: HookBig,Montserrat Black,112,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,5,5,60,60,10,1",
+             "Style: Pill,Montserrat ExtraBold,32,&H00FFFFFF,&H00FFFFFF,&H00141414,&H00141414,0,0,0,0,100,100,1,0,3,12,0,8,60,60,60,1",
+             "Style: Num,Montserrat Black,170,&H0000D7FF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,6,5,40,40,10,1",
+             "Style: Lab,Montserrat ExtraBold,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,3,5,80,80,10,1",
+             "Style: Quote,Montserrat Black,72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,3,5,90,90,10,1",
+             "Style: QMark,Montserrat Black,260,&H0000D7FF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,10,10,10,1",
+             "Style: Fact,Montserrat ExtraBold,52,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,0,0,3,20,0,5,90,90,10,1",
+             "Style: Cap,Montserrat Black,72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,4,2,60,60,300,1",
+             "Style: Ask,Montserrat Black,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,5,5,70,70,10,1",
              "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-        ts = zalip._ts
-        es = zalip._esc
-        L.append(f"Dialogue: 0,{ts(0)},{ts(total)},Tag,,0,0,0,,NOTÍCIA")
-        L.append(f"Dialogue: 0,{ts(0)},{ts(total)},Src,,0,0,0,,Fonte: {es(item['source'])}")
-        L.append(f"Dialogue: 0,{ts(0)},{ts(total)},Hook,,0,0,0,,{{\\fad(200,0)}}{es(sc['hook'])}")
+
+        def ev(a_, b_, st, txt, layer=0):
+            L.append(f"Dialogue: {layer},{ts(a_)},{ts(b_)},{st},,0,0,0,,{txt}")
+
+        pop = "\\t(0,140,\\fscx118\\fscy118)\\t(140,320,\\fscx100\\fscy100)"
+        # хук
+        ev(0, hook_end, "Tag", f"{{\\pos(540,640){pop}}}{es(sc['tag'])}", 3)
+        hs = 118 if len(sc["hook"]) <= 18 else 100 if len(sc["hook"]) <= 30 else 84
+        ev(0.05, hook_end, "HookBig", f"{{\\pos(540,930)\\fs{hs}{pop}}}{es(sc['hook'])}", 3)
+        # постоянная плашка источника
+        ev(hook_end, total, "Pill", f"{{\\pos(540,250)\\fad(150,0)}}{es(sc['tag'])} · Fonte: {es(item['source'])}", 2)
+        fi = 0
         facts = sc.get("facts") or []
-        if facts:
-            span = vdur * 0.75
-            t0 = lead + vdur * 0.2
-            per = span / len(facts)
-            for i, f in enumerate(facts):
-                a, b = t0 + i * per, t0 + (i + 1) * per - 0.15
-                L.append(f"Dialogue: 2,{ts(a)},{ts(b)},Fact,,0,0,0,,{{\\move(700,1270,540,1270,0,220)\\fad(120,150)}}{es(f)}")
-        for a, b, txt in _karaoke(words, lead):
-            L.append(f"Dialogue: 1,{ts(a)},{ts(b)},Cap,,0,0,0,,{txt}")
-        cta = {"pt": "Segue pra mais notícias do futebol!"}.get(lang, "")
-        L.append(f"Dialogue: 3,{ts(total - 2.2)},{ts(total)},End,,0,0,0,,{{\\pos(540,1500)\\fad(200,0)}}{es(cta)}")
-        os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
+        for a_, b_, k in beats:
+            if k == "number":
+                val = num
+                m = re.search(r"\d[\d.,]*", val)
+                if m and len(m.group(0)) <= 6:
+                    raw = m.group(0)
+                    try:
+                        target = float(raw.replace(".", "").replace(",", "."))
+                    except ValueError:
+                        target = None
+                    if target:
+                        steps = 10
+                        for i in range(steps):
+                            v = target * (i + 1) / steps
+                            shown = (f"{v:.0f}" if target >= 10 or float(target).is_integer() else f"{v:.1f}").replace(".", ",")
+                            ev(a_ + i * 0.05, a_ + (i + 1) * 0.05, "Num", f"{{\\pos(540,820)}}{es(val.replace(raw, shown))}", 3)
+                        ev(a_ + steps * 0.05, b_, "Num", f"{{\\pos(540,820)\\t(0,120,\\fscx112\\fscy112)\\t(120,300,\\fscx100\\fscy100)}}{es(val)}", 3)
+                    else:
+                        ev(a_, b_, "Num", f"{{\\pos(540,820){pop}}}{es(val)}", 3)
+                else:
+                    ev(a_, b_, "Num", f"{{\\pos(540,820){pop}}}{es(val)}", 3)
+                lab = (sc.get("number") or {}).get("label") or ""
+                if lab:
+                    ev(a_ + 0.3, b_, "Lab", f"{{\\pos(540,1000)\\fad(150,0)}}{es(lab.upper())}", 3)
+            elif k == "quote":
+                ev(a_, b_, "QMark", f"{{\\pos(200,560)\\fad(120,0)}}“", 3)
+                ev(a_ + 0.1, b_, "Quote", f"{{\\pos(540,820)\\fad(150,0)}}{es(q)}", 3)
+                if sc.get("quote_by"):
+                    ev(a_ + 0.4, b_, "Lab", f"{{\\pos(540,1110)\\fad(150,0)}}— {es(sc['quote_by'])}", 3)
+            elif k == "facts" and facts:
+                n_ = max(1, min(3, len(facts)))
+                per = (b_ - a_) / n_
+                for j in range(n_):
+                    f_ = facts[(fi + j) % len(facts)]
+                    ev(a_ + j * per, a_ + (j + 1) * per - 0.05, "Fact",
+                       f"{{\\move(760,{700 + j * 150},540,{700 + j * 150},0,200)\\fad(80,0)}}{es(f_)}", 3)
+                fi += n_
+        for a_, b_, txt in _karaoke(words, lead):
+            if b_ > t_end_card + 0.2:
+                b_ = max(a_ + 0.05, b_)
+            ev(a_, b_, "Cap", txt, 1)
+        question = (sc.get("question") or "O que você acha?").upper()
+        ev(t_end_card, total, "Ask", f"{{\\pos(540,820){pop}}}{es(question)}", 4)
+        cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS"}.get(lang, "")
+        ev(t_end_card + 0.4, total, "Tag", f"{{\\pos(540,1080)\\fad(150,0)}}{es(cta)}", 4)
         zalip.copy_fonts(tmp)
         with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
             f.write("\n".join(L) + "\n")
 
-        # звук: голос + тихая музыкальная подложка
-        bed = zalip.synth_audio([], total, rng, [], total + 10, True) * 0.18
-        mix = bed
+        # ---------- звук: голос + музыка + вуш на каждой смене кадра ----------
+        SR = zalip.SR
+        bed = zalip.synth_audio([], total, rng, [], total + 10, True) * 0.16
+        mix = np.zeros(int((total + 1) * SR), np.float32)
+        mix[:min(len(mix), len(bed))] += bed[:len(mix)]
+
+        def put(t0, sig, g=1.0):
+            i = int(t0 * SR)
+            j = min(len(mix), i + len(sig))
+            if i < j:
+                mix[i:j] += sig[: j - i] * g
+
+        put(0.0, _sfx_boom(SR), 0.9)
+        for i_, (a_, b_, k) in enumerate(beats):
+            put(max(0, a_ - 0.12), _sfx_whoosh(SR, seed=i_), 0.55)
+            if k == "number":
+                put(a_ + 0.55, _sfx_boom(SR, 0.6), 0.5)
+        put(t_end_card - 0.12, _sfx_whoosh(SR, seed=99), 0.6)
         if vclip is not None:
-            v = vclip
-            i0 = int(lead * zalip.SR)
-            mix = np.zeros(max(len(bed), i0 + len(v)), np.float32)
-            mix[:len(bed)] += bed
-            mix[i0:i0 + len(v)] += v * 0.95
-        mix = mix[: int(total * zalip.SR)]
-        mix = mix / (np.max(np.abs(mix)) or 1) * 0.9
+            put(lead, vclip, 1.0)
+        mix = mix[: int(total * SR)]
+        mix = mix / (np.max(np.abs(mix)) or 1) * 0.92
         zalip.write_wav(os.path.join(tmp, "a.wav"), mix)
 
-        prog("Собираю видео…", 0.4)
+        # ---------- кадры ----------
+        prog("Монтаж…", 0.4)
         fps = 30
         p = zalip._ffmpeg_writer(out_path, tmp, fps, "a.wav", W, H, settings.get("quality", "std"))
         n = int(total * fps)
-        seg = [(cards[i % len(cards)]) for i in range(max(2, len(cards)))]
-        seg_len = total / len(seg)
-        masks = {}
         try:
             for i in range(n):
                 t = i / fps
-                img = bg.copy()
-                k = min(len(seg) - 1, int(t / seg_len))
-                kind, card = seg[k]
-                lt = (t - k * seg_len) / seg_len
-                z = 1.0 + 0.07 * lt
-                ch, cw2 = card.shape[:2]
-                view = card[:860]
-                vz = cv2.resize(view, (int(view.shape[1] * z), int(view.shape[0] * z)), interpolation=cv2.INTER_LINEAR)
-                vz = vz[: min(vz.shape[0], 900)]
-                key_m = (vz.shape[1], vz.shape[0])
-                if key_m not in masks:
-                    masks[key_m] = _round_card(vz)
-                x = (W - vz.shape[1]) // 2
-                y = 420 + (760 - vz.shape[0]) // 2 if vz.shape[0] < 760 else 400
-                cv2.rectangle(img, (x + 10, y + 14), (x + vz.shape[1] + 10, y + vz.shape[0] + 14), (0, 0, 0), -1)
-                _paste(img, vz, masks[key_m], x, y)
-                # переход между карточками — короткая вспышка
-                if k > 0 and (t - k * seg_len) < 0.18:
-                    a = 1 - (t - k * seg_len) / 0.18
-                    img = cv2.addWeighted(img, 1 - 0.5 * a, np.full_like(img, 255), 0.5 * a, 0)
-                # полоса прогресса
-                cv2.rectangle(img, (0, H - 12), (int(W * t / total), H), theme["glow"], -1)
+                if t < hook_end:
+                    # экран-хук: размытая страница с резким «наездом» камеры
+                    z = 1.18 - 0.18 * min(1.0, t / 0.35)
+                    img = _ken(bg_dark, z)
+                    ov = img.copy()
+                    cv2.rectangle(ov, (0, 560), (W, 1180), (0, 0, 0), -1)
+                    img = cv2.addWeighted(ov, 0.35, img, 0.65, 0)
+                elif t >= t_end_card:
+                    lt = t - t_end_card
+                    img = _ken(bg_dark, 1.0 + 0.03 * lt)
+                else:
+                    seg = next(bt for bt in beats if bt[0] <= t < bt[1] + 1e-6) if beats else (hook_end, t_end_card, "facts")
+                    a_, b_, k = seg
+                    lt = (t - a_) / max(0.01, b_ - a_)
+                    if k in cards:
+                        img = bgb.copy()
+                        card = _ken(cards[k], 1.0 + 0.07 * lt)
+                        x = (W - card.shape[1]) // 2
+                        y = 360 + max(0, (900 - card.shape[0]) // 2) - 40
+                        _shadowed(img, card, x, y, masks[k])
+                    else:
+                        img = _ken(bg_dark, 1.0 + 0.04 * lt)
+                    if t - a_ < 0.1:  # вспышка на смене кадра
+                        a2 = 1 - (t - a_) / 0.1
+                        cv2.add(img, (int(70 * a2),) * 3 + (0,), img)
+                cv2.rectangle(img, (0, 0), (int(W * t / total), 10), theme["glow"], -1)
                 p.stdin.write(img.tobytes())
                 if i % 30 == 0:
                     prog(f"Рендер новости: {int(100 * i / n)}%", 0.4 + 0.58 * i / n)
@@ -511,10 +691,9 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
             raise
         if p.returncode != 0:
             raise RuntimeError("ffmpeg: " + err.decode("utf-8", "replace")[-400:])
-        if tmp_keep:
-            shutil.copy(shot, tmp_keep) if has_shot else None
         return {"file": out_path, "title": sc.get("title"), "description": sc.get("description"), "hashtags": sc.get("hashtags"),
-                "hook": sc.get("hook"), "script": sc.get("script"), "facts": facts, "source": item["source"],
+                "hook": sc.get("hook"), "tag": sc.get("tag"), "script": sc.get("script"), "facts": facts,
+                "number": num, "quote": q, "question": sc.get("question"), "source": item["source"],
                 "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": sc.get("by"),
                 "duration": round(total, 1)}
     finally:
