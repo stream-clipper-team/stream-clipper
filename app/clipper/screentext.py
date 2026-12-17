@@ -24,9 +24,12 @@ For every image:
    keep the meaning, tone, slang level, emojis, punctuation and the hook power. Keep it about as short as the original.
    If the caption is already in {lang}, keep it unchanged.
 3. Note the main text colour as a hex RGB (e.g. "FFFFFF", "FFE500") and whether it is written in ALL CAPS.
+4. "overlay": true if it is a caption, title or subtitle that the video editor put on top of the footage;
+   false if the text is part of the footage itself (game interface, health bars, scores, signs, logos,
+   usernames, watermarks) — such text must stay untouched.
 
 Answer ONLY with a JSON array, one object per image, in the same order:
-[{{"i": 1, "src": "...", "text": "...", "color": "FFFFFF", "caps": false}}]"""
+[{{"i": 1, "src": "...", "text": "...", "color": "FFFFFF", "caps": false, "overlay": true}}]"""
 
 
 def _band_stream(path, y0, y1, duration, aw=360):
@@ -127,6 +130,7 @@ def read_and_translate(path, segs, band, country, lang, api_key, model):
             s["text"] = str(a.get("text") or "").strip()
             s["color"] = re.sub(r"[^0-9A-Fa-f]", "", str(a.get("color") or ""))[:6].upper() or "FFFFFF"
             s["caps"] = bool(a.get("caps"))
+            s["overlay"] = a.get("overlay", True) is not False
     return segs
 
 
@@ -134,7 +138,7 @@ def merge_same(segs, gap=0.6):
     """Соседние отрезки с одинаковым текстом (текст не менялся, просто дрогнул фон) — склеиваем."""
     out = []
     for s in segs:
-        if not s.get("text"):
+        if not s.get("text") or not s.get("overlay", True):
             continue
         if out and out[-1]["src"].lower() == s["src"].lower() and s["start"] - out[-1]["end"] <= gap:
             out[-1]["end"] = s["end"]
@@ -178,3 +182,130 @@ def localize_screen_text(path, band, duration, country, lang, api_key, model):
     read_and_translate(path, segs, band, country, lang, api_key, model)
     segs = merge_same(segs)
     return to_words(segs), look_of(segs), segs
+
+
+# ---------------------------------------------------------------------------
+# Надписи в кадре (заголовок сверху, подпись в середине и т.п.) — отдельно от полосы субтитров.
+
+def _frames_gray(path, duration, aw=360, n=16):
+    from .composer import probe_dims
+    w, h = probe_dims(path)
+    ah = int(round(aw * h / w / 2)) * 2
+    out = []
+    for k in range(n):
+        t = duration * (0.03 + 0.94 * k / max(1, n - 1))
+        try:
+            raw = run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1",
+                            "-vf", f"scale={aw}:{ah},format=gray", "-f", "rawvideo", "-"], timeout=60)
+        except Exception:
+            continue
+        if len(raw) >= aw * ah:
+            out.append(np.frombuffer(raw[: aw * ah], dtype=np.uint8).reshape(ah, aw))
+    return out, w, h
+
+
+def find_text_blocks(path, duration, exclude=None, max_blocks=6):
+    """Горизонтальные блоки, где в кадре есть текст. → [{x0, y0, x1, y1}] в долях кадра."""
+    frames, w, h = _frames_gray(path, duration)
+    if len(frames) < 4:
+        return []
+    masks = np.stack([_text_mask(f) for f in frames]).astype(np.float32)   # кадры × строки × столбцы
+    ah, aw = masks.shape[1], masks.shape[2]
+    rowd = masks.mean(axis=2)                                               # кадры × строки
+    cand = (rowd > 0.03).sum(axis=0) >= 2
+    blocks, a = [], None
+    for r in range(ah + 1):
+        on = r < ah and cand[r]
+        if on and a is None:
+            a = r
+        elif not on and a is not None:
+            # небольшие разрывы между строками одной надписи склеиваем
+            if blocks and a - blocks[-1][1] <= 3:
+                blocks[-1][1] = r
+            else:
+                blocks.append([a, r])
+            a = None
+    out = []
+    for a, b in blocks:
+        hh = b - a
+        if hh < 5 or hh > ah * 0.22:       # слишком мелко или это уже картинка (текстуры игры), а не текст
+            continue
+        y0, y1 = a / ah, b / ah
+        if exclude and not (y1 < exclude[0] - 0.01 or y0 > exclude[1] + 0.01):
+            continue
+        cols = masks[:, a:b, :].mean(axis=(0, 1))
+        xs = np.where(cols > cols.max() * 0.12)[0]
+        if not len(xs):
+            continue
+        x0, x1 = xs[0] / aw, (xs[-1] + 1) / aw
+        if x1 - x0 < 0.08:
+            continue
+        # как часто текст меняется: субтитры меняются, заголовок стоит на месте
+        reg = masks[:, a:b, :] > 0
+        dens = reg.mean(axis=(1, 2))
+        present = dens > max(0.01, dens.max() * 0.25)
+        flips = []
+        for k in range(1, len(reg)):
+            if present[k] and present[k - 1]:
+                flips.append((reg[k] ^ reg[k - 1]).sum() / max(1, (reg[k] | reg[k - 1]).sum()) > 0.5)
+            elif present[k] != present[k - 1]:
+                flips.append(True)
+        change = float(np.mean(flips)) if flips else 0.0
+        pad_y, pad_x = hh / ah * 0.35, 0.02
+        out.append({"x0": round(float(max(0.0, x0 - pad_x)), 4), "y0": round(float(max(0.0, y0 - pad_y)), 4),
+                    "x1": round(float(min(1.0, x1 + pad_x)), 4), "y1": round(float(min(1.0, y1 + pad_y)), 4),
+                    "text_h": round(hh / ah, 4), "score": float(rowd[:, a:b].mean()), "change": round(change, 3)})
+    out.sort(key=lambda b: -b["score"])
+    return out[:max_blocks]
+
+
+def _box_bg(path, t, box):
+    """Фон вокруг надписи: если однотонный (чёрная полоса и т.п.) — его цвет 'RRGGBB', иначе None."""
+    try:
+        raw = run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
+                        "-vf", f"crop=iw*{box['x1'] - box['x0']:.4f}:ih*{box['y1'] - box['y0']:.4f}:"
+                               f"iw*{box['x0']:.4f}:ih*{box['y0']:.4f},scale=200:-2",
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=60)
+    except Exception:
+        return None
+    a = np.frombuffer(raw, dtype=np.uint8)
+    hh = len(a) // (200 * 3)
+    if hh < 4:
+        return None
+    a = a[: hh * 600].reshape(hh, 200, 3).astype(np.int16)
+    edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    if edge.std(axis=0).max() > 14:
+        return None
+    med = np.median(edge, axis=0).astype(int)
+    return "%02X%02X%02X" % tuple(med)
+
+
+def split_blocks(blocks):
+    """Какой блок — субтитры (текст часто меняется), а какие — надписи (заголовок и т.п.).
+    → (полоса субтитров (y0, y1) или None, остальные блоки)"""
+    subs = [b for b in blocks if b["change"] >= 0.15]
+    if not subs:
+        return None, list(blocks)
+    sb = max(subs, key=lambda b: (b["change"], b["score"]))
+    return (sb["y0"], sb["y1"]), [b for b in blocks if b is not sb]
+
+
+def translate_overlays(path, duration, blocks, country, lang, api_key, model):
+    """Переводит надписи вне полосы субтитров (заголовки и т.п.) и готовит их к замене.
+    → [{x0, y0, x1, y1, text_h, bg, items: [{start, end, text, color, caps}]}]"""
+    res = []
+    for b in blocks:
+        check_cancel()
+        segs = find_segments(path, (b["y0"], b["y1"]), duration)
+        if not segs:
+            continue
+        read_and_translate(path, segs, (b["y0"], b["y1"]), country, lang, api_key, model)
+        segs = merge_same(segs)
+        if not segs:
+            continue
+        b["bg"] = _box_bg(path, segs[0]["t"], b)
+        b["items"] = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"], "src": s.get("src") or "",
+                       "color": s.get("color") or "FFFFFF", "caps": bool(s.get("caps"))} for s in segs]
+        res.append(b)
+        log("Переведу надпись: " + " / ".join(i["text"] for i in b["items"][:3])[:120])
+    return res

@@ -512,6 +512,82 @@ def _insert_overlay(k, it, last, out_w, out_h, total, inputs, f, tmp):
     return f"io{k}", alabel, span
 
 
+OVL_FONT = os.path.join(APP_DIR, "fonts", "Montserrat-Black.ttf")
+
+
+def _overlay_texts(f, v, ovl, raw_w, raw_h, start, mapper, tmp):
+    """Переведённые надписи в кадре: закрываем оригинал (однотонным фоном или размытием) только пока он виден
+    и пишем перевод на то же место. Координаты — доли исходного кадра, время — как в исходном видео."""
+    def clip_t(t):
+        r = mapper(max(0.0, t - start))
+        return max(0.0, t - start) if r is None else r
+
+    CHW = 0.47   # средняя ширина буквы Montserrat Black в долях размера шрифта ASS
+    ev = []
+    for k, b in enumerate(ovl):
+        x = _even(max(0.0, float(b["x0"])) * raw_w)
+        y = _even(max(0.0, float(b["y0"])) * raw_h)
+        bw = min(raw_w - x, _even((float(b["x1"]) - float(b["x0"])) * raw_w))
+        bh = min(raw_h - y, _even((float(b["y1"]) - float(b["y0"])) * raw_h))
+        items = [it for it in b.get("items") or [] if (it.get("text") or "").strip()]
+        if bw < 8 or bh < 8 or not items:
+            continue
+        spans = [(clip_t(it["start"]), clip_t(it["end"])) for it in items]
+        en = "+".join(f"between(t,{a:.3f},{c:.3f})" for a, c in spans)
+        bg = b.get("bg")
+        f.append(v + f"[ov{k}a]")
+        if bg:
+            f.append(f"[ov{k}a]drawbox=x={x}:y={y}:w={bw}:h={bh}:color=0x{bg}:t=fill:enable='{en}'[ov{k}]")
+        else:
+            lr = max(2, min(28, min(bw, bh) // 4 - 1))
+            f.append(f"[ov{k}a]split=2[ov{k}b][ov{k}c];[ov{k}c]crop={bw}:{bh}:{x}:{y},"
+                     f"boxblur=luma_radius={lr}:luma_power=4:chroma_radius={max(1, lr // 2)}:chroma_power=4[ov{k}d];"
+                     f"[ov{k}b][ov{k}d]overlay={x}:{y}:enable='{en}'[ov{k}]")
+        v = f"[ov{k}]null"
+        # размер шрифта — по высоте букв оригинала; длинный перевод ужимаем, а если совсем длинный — в 2 строки
+        th = float(b.get("text_h") or (float(b["y1"]) - float(b["y0"])) * 0.6) * raw_h
+        cx, cy = x + bw // 2, y + bh // 2
+        maxw = raw_w * 0.92
+        for it, (a, c) in zip(items, spans):
+            txt = _ass_escape(it["text"].strip())
+            if it.get("caps"):
+                txt = txt.upper()
+            fs = max(14.0, th * 1.3)
+            src = (it.get("src") or "").strip()
+            if len(src) >= 3:   # размер как у оригинала: по ширине его строки
+                fs = max(fs, min(th * 3.0, (bw - 0.04 * raw_w) / (len(src) * CHW)))
+            est = len(txt) * fs * CHW
+            if est > maxw:
+                if est * 0.72 <= maxw or " " not in txt:
+                    fs *= maxw / est
+                else:
+                    ws = txt.split()
+                    best = min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:]))))
+                    txt = " ".join(ws[:best]) + "\\N" + " ".join(ws[best:])
+                    fs = min(fs, maxw / (max(len(" ".join(ws[:best])), len(" ".join(ws[best:]))) * CHW))
+            col = "&H" + _ass_col(it.get("color") or "FFFFFF")[4:] + "&"
+            bord = 0 if bg else max(2, int(fs / 12))
+            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(c)},Ov,,0,0,0,,"
+                      f"{{\\an5\\pos({cx},{cy})\\fs{int(fs)}\\c{col}\\bord{bord}}}{txt}")
+    if not ev:
+        return v
+    if os.path.isfile(OVL_FONT):
+        shutil.copy(OVL_FONT, os.path.join(tmp, "fonts", "Montserrat-Black.ttf"))
+    fname = "Montserrat Black" if os.path.isfile(OVL_FONT) else FONT_NAME
+    head = ("[Script Info]\nScriptType: v4.00+\n"
+            f"PlayResX: {raw_w}\nPlayResY: {raw_h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+            "[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            f"Style: Ov,{fname},48,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    with open(os.path.join(tmp, "ovl.ass"), "w", encoding="utf-8") as fh:
+        fh.write(head + "\n".join(ev) + "\n")
+    f.append(v + "[ovt]")
+    f.append("[ovt]subtitles=ovl.ass:fontsdir=fonts[ovx]")
+    return "[ovx]null"
+
+
 def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, facecam=None):
     """media: {"src", "headers", "audio_src", "audio_headers", "width", "height"}
     words — слова с абсолютным временем (как в исходном видео); peak — время пика в исходном видео.
@@ -527,8 +603,8 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
     dur = float(end - start)
     src_w, src_h = media.get("width") or 1920, media.get("height") or 1080
     rot = o.get("rotate") or "none"
-    if rot not in ROTATIONS:
-        rot = "none"
+    if rot not in ROTATIONS or o.get("overlays"):
+        rot = "none"                     # переведённые надписи в кадре не должны переворачиваться
     raw_w, raw_h = src_w, src_h          # размеры до поворота (для закрытия старых субтитров)
     if rot in ("cw", "ccw"):
         src_w, src_h = src_h, src_w
@@ -641,6 +717,9 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                     f.append(f"[{li}:v]format=rgba,{undo}scale={lw}:{lh}:force_original_aspect_ratio=decrease[lgi];"
                              f"[lgo][lgi]overlay=x={lx}+({lw}-w)/2:y={ly}+({lh}-h)/2[lgr]")
                     v = "[lgr]null"
+        ovl = o.get("overlays")
+        if ovl:
+            v = _overlay_texts(f, v, ovl, raw_w, raw_h, start, mapper, tmp)
         if rot != "none":
             v += "," + ROTATIONS[rot]
         tw = tweak_filter(o.get("tweak"))
