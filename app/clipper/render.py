@@ -314,7 +314,10 @@ def build_ass(words, style, out_w, out_h, fmt, top_h=None, subs_y=None, look=Non
             toks = [t.upper() for t in toks]
         a, b = g[0]["start"], max(g[-1]["end"], g[0]["start"] + 0.3)
         if style != "tiktok":
-            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Main,,0,0,0,,{' '.join(toks)}")
+            pre = ""
+            if look.get("anchor") and subs_y is not None:   # надпись целиком по центру старой полосы
+                pre = "{\\an5\\pos(%d,%d)}" % (out_w // 2, int(out_h * float(subs_y)))
+            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Main,,0,0,0,,{pre}{' '.join(toks)}")
             continue
         for k, w in enumerate(g):
             wa = w["start"]
@@ -547,7 +550,7 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
         t1 = mapper(min(w["end"], end) - start)
         if t0 is None:
             continue
-        rel_words.append({"start": t0, "end": t1 if t1 is not None else t0 + 0.25, "word": w["word"]})
+        rel_words.append({"start": t0, "end": t1 if t1 is not None else t0 + 0.25, "word": w["word"], "br": bool(w.get("br"))})
     tpeak = mapper(peak - start) if peak is not None else None
     if abs(speed - 1.0) > 1e-3:
         for w in rel_words:
