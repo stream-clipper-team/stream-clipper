@@ -369,7 +369,7 @@ def own_render_job(req):
     with state_lock:
         state["out_dir"] = out_dir
     opts = {k2: req.get(k2) for k2 in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain",
-                                        "zoom", "jumpcut", "cover", "subs_y", "speed", "rotate", "inserts", "tweak") if req.get(k2) is not None}
+                                        "zoom", "jumpcut", "cover", "logo", "subs_y", "speed", "rotate", "inserts", "tweak") if req.get(k2) is not None}
     apply_platform(opts, req.get("platform"), info)
     if req.get("use_assets"):
         for k2 in ("watermark", "wm_pos", "music", "music_vol"):
@@ -378,7 +378,7 @@ def own_render_job(req):
 
 
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
-            "cover", "subs_y", "speed", "rotate", "inserts", "tweak",
+            "cover", "logo", "subs_y", "speed", "rotate", "inserts", "tweak",
             "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro",
             "format", "audio")
 PLATFORM_RU = {"tiktok": "TikTok / Reels / Shorts", "youtube": "YouTube"}
@@ -600,6 +600,8 @@ def variant_summary(o):
         parts.append(f"финал «{o['endcard'][:24]}»")
     if o.get("inserts"):
         parts.append(f"вставок: {len(o['inserts'])}")
+    if isinstance(o.get("logo"), dict):
+        parts.append("логотип размыт")
     return ", ".join(p for p in parts if p)
 
 
@@ -824,7 +826,7 @@ def own_batch_job(paths, req):
             try:
                 if req.get("random"):
                     variants = random_variants({k: req.get(k) for k in OWN_KEYS if req.get(k) is not None
-                                                and k not in ("cover", "subs_y", "inserts")} | {"use_assets": req.get("use_assets")},
+                                                and k not in ("cover", "logo", "subs_y", "inserts")} | {"use_assets": req.get("use_assets")},
                                                int(req["random"]), platform=req.get("platform"))
                 else:
                     variants = [v for v in (req.get("variants") or []) if isinstance(v, dict)][:5]
@@ -847,6 +849,8 @@ def own_batch_job(paths, req):
                     base_opts["cover"] = {"y0": band[0], "y1": band[1], "mode": mode}
                     if req.get("same_place", True):
                         base_opts["subs_y"] = (band[0] + band[1]) / 2
+                if req.get("logo_mode") == "blur" and info.get("logo"):
+                    base_opts["logo"] = dict(info["logo"], mode="blur")
                 base = os.path.splitext(os.path.basename(path))[0]
                 note = "субтитры заменены" if (band and mode != "off") else "старых субтитров не нашла"
                 jobs = []
@@ -854,7 +858,7 @@ def own_batch_job(paths, req):
                     o = dict(base_opts)
                     use_assets = req.get("use_assets")
                     if v:
-                        o.update({k: v[k] for k in OWN_KEYS if k in v and k not in ("cover", "inserts")
+                        o.update({k: v[k] for k in OWN_KEYS if k in v and k not in ("cover", "logo", "inserts")
                                   and not (k == "subs_y" and "subs_y" in base_opts)})
                         if base_opts.get("no_flip") and o.get("rotate") == "hflip":
                             o["rotate"] = "none"
