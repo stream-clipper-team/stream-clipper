@@ -237,12 +237,12 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
     (ca, _), (cb, _) = colors
     L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
          "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-         "Style: Top,DejaVu Sans,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,6,3,8,60,60,110,1",
-         "Style: Date,DejaVu Sans,40,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,1,0,0,0,100,100,1,0,3,14,0,5,10,10,10,1",
-         "Style: Lab,DejaVu Sans,38,&H00E0E0E0,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,3,0,1,4,2,5,10,10,10,1",
-         "Style: Sc,DejaVu Sans,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,6,3,5,10,10,10,1",
-         "Style: Stamp,DejaVu Sans,72,&H0050E050,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,2,-6,1,8,4,5,10,10,10,1",
-         "Style: Rec,DejaVu Sans,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,2,5,60,60,10,1",
+         "Style: Top,Montserrat Black,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,8,60,60,110,1",
+         "Style: Date,Montserrat ExtraBold,40,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,1,0,3,14,0,5,10,10,10,1",
+         "Style: Lab,Montserrat ExtraBold,38,&H00E0E0E0,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,3,0,1,4,2,5,10,10,10,1",
+         "Style: Sc,Montserrat Black,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,5,10,10,10,1",
+         "Style: Stamp,Montserrat Black,72,&H0050E050,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,-6,1,8,4,5,10,10,10,1",
+         "Style: Rec,Montserrat ExtraBold,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,60,60,10,1",
          "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
 
     def ev(t0, t1, style, txt, layer=0):
@@ -256,15 +256,14 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
     ev(t_pred, total, "Sc", f"{{\\pos(540,{yp})\\fad(200,0)}}{es(h)} {ph} x {pa} {es(a)}", 2)
     ev(t_real, total, "Lab", f"{{\\pos(540,{yr - 70})\\fad(200,0)}}{T['real']}", 2)
     ev(t_real + 0.6, total, "Sc", f"{{\\pos(540,{yr})\\fad(150,0)\\t(0,200,\\fscx125\\fscy125)\\t(200,420,\\fscx100\\fscy100)}}{es(h)} {rh} x {ra} {es(a)}", 2)
-    ev(beats["verdict"], total, "Stamp", f"{{\\pos(540,1000)\\fad(80,0)\\t(0,160,\\fscx140\\fscy140)\\t(160,380,\\fscx100\\fscy100)}}{T[kind]} ✓", 4)
+    ev(beats["verdict"], total, "Stamp", f"{{\\pos(540,1000)\\fad(80,0)\\t(0,160,\\fscx140\\fscy140)\\t(160,380,\\fscx100\\fscy100)}}{T[kind]}", 4)
     ev(beats["record"], total, "Rec", f"{{\\pos(540,1640)\\fad(200,0)}}{es(T['record'].format(h=st['hits'], t=st['total']).replace(' 1 acertos', ' 1 acerto').replace(' 1 previsões', ' 1 previsão'))}", 3)
     ev(total - 1.6, total, "Rec", f"{{\\pos(540,1760)\\fad(200,0)}}{es(T['cta'])}", 3)
 
     tmp = tempfile.mkdtemp(prefix="proof_")
     try:
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
-        if os.path.isfile(ZL.FONT_FILE):
-            shutil.copy(ZL.FONT_FILE, os.path.join(tmp, "fonts", "font.ttf"))
+        ZL.copy_fonts(tmp)
         with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
             f.write("\n".join(L) + "\n")
         # звук: музыка + «ура» на вердикте + голос

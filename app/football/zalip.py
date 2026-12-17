@@ -27,7 +27,18 @@ except ImportError:  # pragma: no cover
     cv2 = None
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FONT_FILE = os.path.join(APP_DIR, "fonts", "DejaVuSans-Bold.ttf")
+FONT_DIR = os.path.join(APP_DIR, "fonts")
+FONT_FILE = os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf")
+FONT_BLACK = "Montserrat-Black.ttf"
+
+
+def copy_fonts(tmp):
+    """Шрифты для субтитров/надписей во временную папку рендера (ffmpeg ищет их в ./fonts)."""
+    d = os.path.join(tmp, "fonts")
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(FONT_DIR) if os.path.isdir(FONT_DIR) else []:
+        if f.lower().endswith((".ttf", ".otf")):
+            shutil.copy(os.path.join(FONT_DIR, f), os.path.join(d, f))
 SR = 44100
 
 FORMATS = {
@@ -207,7 +218,7 @@ class ArenaSim(Sim):
             if d + b.r > self.R:
                 if self.goals_on and (in_left or in_right) and d > self.R + b.r * 0.3:
                     scorer = 1 if in_left else 0  # левые ворота защищает команда 0
-                    ev.append(("goal", scorer))
+                    ev.append(("goal", scorer, b.x, b.y))
                     self.flash = (0 if in_left else 1, self.t)
                     self.respawn(b)
                     continue
@@ -265,7 +276,7 @@ class RingsSim(Sim):
             ang = math.atan2(dy, dx)
             if d > outer + b.r + 6:
                 if self.goals_on:
-                    ev.append(("goal", b.team))
+                    ev.append(("goal", b.team, b.x, b.y))
                     self.escaped.append((b.team, self.t))
                 self.respawn(b)
                 continue
@@ -350,7 +361,7 @@ class HexSim(Sim):
                 ang %= math.tau
                 edge = int(ang // (math.pi / 3)) % 6
                 defender = 0 if edge in (0, 5, 1) else 1
-                ev.append(("goal", 1 - defender))
+                ev.append(("goal", 1 - defender, b.x, b.y))
                 self.flash = (defender, self.t)
             self.respawn(b)
             self.t += dt
@@ -610,25 +621,140 @@ def make_bg(theme, rng):
     return (img.astype(np.float32) * shade).astype(np.uint8)
 
 
-def draw_ball(img, x, y, r, col, col2, label=None, soccer=False):
-    x, y = int(round(x)), int(round(y))
+_CTX = {"tmp": None, "cache": {}}
+
+
+def text_sprite(text, size, color=(255, 255, 255), border=0, border_color=(0, 0, 0), font=FONT_BLACK):
+    """Надпись TTF-шрифтом (через ffmpeg drawtext) -> RGBA. Кэшируется на время ролика."""
+    text = "".join(ch for ch in str(text).upper() if ch.isalnum() or ch == " ")[:12] or "?"
+    key = ("t", text, size, color, border, border_color, font)
+    c = _CTX["cache"]
+    if key in c:
+        return c[key]
+    tmp = _CTX.get("tmp")
+    out = None
+    if tmp and os.path.isfile(os.path.join(tmp, "fonts", font)):
+        w, h = int(size * (len(text) * 0.85 + 1)), int(size * 1.6)
+        b, g, r = color
+        bb, bg_, br = border_color
+        vf = (f"drawtext=fontfile=fonts/{font}:text={text.replace(' ', '\\ ')}:fontsize={size}:fontcolor=0x{r:02x}{g:02x}{b:02x}"
+              f":borderw={border}:bordercolor=0x{br:02x}{bg_:02x}{bb:02x}:x=(w-text_w)/2:y=(h-text_h)/2")
+        try:
+            pr = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=black@0.0:s={w}x{h}:d=1,format=rgba",
+                                 "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+                                capture_output=True, cwd=tmp, timeout=20,
+                                **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+            if pr.returncode == 0 and len(pr.stdout) == w * h * 4:
+                rgba = np.frombuffer(pr.stdout, np.uint8).reshape(h, w, 4)
+                out = np.ascontiguousarray(rgba[..., [2, 1, 0, 3]])  # -> BGRA
+                ys, xs = np.nonzero(out[..., 3] > 8)
+                if len(xs):
+                    out = out[ys.min():ys.max() + 1, xs.min():xs.max() + 1].copy()
+        except Exception:
+            out = None
+    c[key] = out
+    return out
+
+
+def blit(img, spr, cx, cy, alpha=1.0):
+    """Наложить BGRA-спрайт центром в (cx, cy)."""
+    if spr is None:
+        return
+    h, w = spr.shape[:2]
+    x0, y0 = int(round(cx - w / 2)), int(round(cy - h / 2))
+    H, W = img.shape[:2]
+    xa, ya, xb, yb = max(0, x0), max(0, y0), min(W, x0 + w), min(H, y0 + h)
+    if xa >= xb or ya >= yb:
+        return
+    s_ = spr[ya - y0:yb - y0, xa - x0:xb - x0]
+    a = s_[..., 3:4].astype(np.float32) * (alpha / 255.0)
+    d = img[ya:yb, xa:xb]
+    img[ya:yb, xa:xb] = (d * (1 - a) + s_[..., :3] * a).astype(np.uint8)
+
+
+def ball_sprite(r, col, col2, label=None, soccer=False):
+    """Объёмный шар: заливка, диагональная полоса второго цвета, тень-градиент, блик, обод, надпись."""
+    key = ("b", r, col, col2, label, soccer)
+    c = _CTX["cache"]
+    if key in c:
+        return c[key]
+    S = 3
+    R = r * S
+    size = 2 * R + 8 * S
+    cx = cy = size // 2
+    img = np.zeros((size, size, 3), np.float32)
+    mask = np.zeros((size, size), np.uint8)
+    cv2.circle(mask, (cx, cy), R, 255, -1, cv2.LINE_AA)
     if soccer:
-        cv2.circle(img, (x, y), r, (245, 245, 245), -1, cv2.LINE_AA)
-        cv2.circle(img, (x, y), r, (30, 30, 30), 3, cv2.LINE_AA)
-        cv2.circle(img, (x, y), int(r * 0.32), (25, 25, 25), -1, cv2.LINE_AA)
+        img[:] = (245, 245, 245)
+        cv2.circle(img, (cx, cy), int(R * 0.3), (28, 28, 28), -1, cv2.LINE_AA)
         for k in range(5):
             a = k * math.tau / 5 - math.pi / 2
-            cv2.circle(img, (int(x + r * 0.78 * math.cos(a)), int(y + r * 0.78 * math.sin(a))), int(r * 0.2), (25, 25, 25), -1, cv2.LINE_AA)
-        return
-    cv2.circle(img, (x + 4, y + 6), r, (0, 0, 0), -1, cv2.LINE_AA)
-    cv2.circle(img, (x, y), r, col, -1, cv2.LINE_AA)
-    cv2.circle(img, (x, y), r, col2, max(4, r // 9), cv2.LINE_AA)
-    cv2.circle(img, (x - r // 3, y - r // 3), max(3, r // 5), tuple(min(255, c + 70) for c in col), -1, cv2.LINE_AA)
-    if label:
-        fs = r / 46.0 if len(label) <= 3 else r / 58.0
-        tc = (255, 255, 255) if _lum(col) < 150 else (15, 15, 15)
-        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_DUPLEX, fs, 2)
-        cv2.putText(img, label, (x - tw // 2, y + th // 2), cv2.FONT_HERSHEY_DUPLEX, fs, tc, 2 if r < 50 else 3, cv2.LINE_AA)
+            px, py = int(cx + R * 0.8 * math.cos(a)), int(cy + R * 0.8 * math.sin(a))
+            cv2.circle(img, (px, py), int(R * 0.22), (28, 28, 28), -1, cv2.LINE_AA)
+            cv2.line(img, (cx, cy), (px, py), (60, 60, 60), max(1, S * 2), cv2.LINE_AA)
+    else:
+        img[:] = col
+        band = np.zeros((size, size), np.uint8)
+        d = int(R * 0.34)
+        cv2.line(band, (cx - 2 * R, cy + 2 * R - d), (cx + 2 * R, cy - 2 * R - d), 255, int(R * 0.42), cv2.LINE_AA)
+        bm = band.astype(np.float32)[..., None] / 255
+        img = img * (1 - bm) + np.array(col2, np.float32) * bm
+    # объём: светлее слева-сверху, темнее справа-снизу
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    dx, dy = (xx - (cx - R * 0.35)) / R, (yy - (cy - R * 0.4)) / R
+    shade = np.clip(1.18 - 0.42 * np.sqrt(dx * dx + dy * dy), 0.45, 1.18)
+    img = np.clip(img * shade[..., None], 0, 255)
+    # блик
+    hl = np.zeros((size, size), np.uint8)
+    cv2.ellipse(hl, (int(cx - R * 0.38), int(cy - R * 0.45)), (int(R * 0.32), int(R * 0.18)), -35, 0, 360, 255, -1, cv2.LINE_AA)
+    hl = cv2.GaussianBlur(hl, (0, 0), R * 0.08).astype(np.float32)[..., None] / 255 * 0.55
+    img = img * (1 - hl) + 255 * hl
+    rim = np.zeros((size, size), np.uint8)
+    cv2.circle(rim, (cx, cy), R - S, 255, max(2, int(R * 0.06)), cv2.LINE_AA)
+    rm = rim.astype(np.float32)[..., None] / 255 * 0.55
+    img = img * (1 - rm)
+    out = np.dstack([img.astype(np.uint8), mask])
+    out = cv2.resize(out, (size // S, size // S), interpolation=cv2.INTER_AREA)
+    if label and not soccer:
+        light = _lum(col) > 150 and _lum(col2) > 150
+        ts = text_sprite(label, int(r * (0.62 if len(label) <= 3 else 0.48)), (20, 20, 20) if light else (255, 255, 255),
+                         border=max(2, r // 14), border_color=(255, 255, 255) if light else (15, 15, 15))
+        if ts is not None:
+            blit_rgba(out, ts)
+    c[key] = out
+    return out
+
+
+def blit_rgba(dst, spr):
+    """Спрайт поверх BGRA-холста по центру (для надписи на шаре)."""
+    h, w = spr.shape[:2]
+    H, W = dst.shape[:2]
+    if w > W * 0.9:
+        k = W * 0.9 / w
+        spr = cv2.resize(spr, (int(w * k), max(1, int(h * k))), interpolation=cv2.INTER_AREA)
+        h, w = spr.shape[:2]
+    y0, x0 = (H - h) // 2, (W - w) // 2
+    a = spr[..., 3:4].astype(np.float32) / 255
+    d = dst[y0:y0 + h, x0:x0 + w, :3].astype(np.float32)
+    dst[y0:y0 + h, x0:x0 + w, :3] = (d * (1 - a) + spr[..., :3] * a).astype(np.uint8)
+
+
+def shadow_sprite(r):
+    key = ("s", r)
+    c = _CTX["cache"]
+    if key not in c:
+        size = int(r * 3)
+        m = np.zeros((size, size), np.uint8)
+        cv2.ellipse(m, (size // 2, size // 2), (r, int(r * 0.9)), 0, 0, 360, 150, -1, cv2.LINE_AA)
+        m = cv2.GaussianBlur(m, (0, 0), r * 0.25)
+        c[key] = np.dstack([np.zeros((size, size, 3), np.uint8), m])
+    return c[key]
+
+
+def draw_ball(img, x, y, r, col, col2, label=None, soccer=False):
+    blit(img, shadow_sprite(r), x + r * 0.12, y + r * 0.22)
+    blit(img, ball_sprite(r, col, col2, label, soccer), x, y)
 
 
 def glow_circle(img, center, R, color, thick):
@@ -740,12 +866,12 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
     L.append("[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
              "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
              "MarginL, MarginR, MarginV, Encoding")
-    L.append("Style: Hook,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,6,3,8,60,60,120,1")
-    L.append("Style: Small,DejaVu Sans,34,&H00E0E0E0,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,1,0,1,3,2,8,40,40,60,1")
-    L.append("Style: Team,DejaVu Sans,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1")
-    L.append("Style: Score,DejaVu Sans,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,2,0,1,7,3,5,10,10,10,1")
-    L.append("Style: Big,DejaVu Sans,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,2,0,1,9,4,5,10,10,10,1")
-    L.append("Style: Mid,DejaVu Sans,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,2,5,40,40,10,1")
+    L.append("Style: Hook,Montserrat Black,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,8,60,60,120,1")
+    L.append("Style: Small,Montserrat ExtraBold,34,&H00E0E0E0,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,1,0,1,3,2,8,40,40,60,1")
+    L.append("Style: Team,Montserrat Black,46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1")
+    L.append("Style: Score,Montserrat Black,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,7,3,5,10,10,10,1")
+    L.append("Style: Big,Montserrat Black,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,9,4,5,10,10,10,1")
+    L.append("Style: Mid,Montserrat ExtraBold,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,40,40,10,1")
     L.append("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
 
     def ev(t0, t1, style, text, layer=0):
@@ -757,7 +883,7 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
     # табло
     y = 470
     for x, nm, col in ((250, h, ca), (830, a, cb)):
-        fs = 46 if len(nm) <= 11 else 38 if len(nm) <= 14 else 32
+        fs = 50 if len(nm) <= 10 else 42 if len(nm) <= 13 else 34
         ev(0, t_end, "Team", f"{{\\pos({x},{y})\\fs{fs}\\c&HFFFFFF&\\3c{_ass_col(col)}\\bord7}}" + _esc(nm.upper()[:18]))
     sh = sa = 0
     marks = [0.0] + [t for t, _ in goals_tl] + [t_end]
@@ -773,7 +899,7 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
     for t, team in goals_tl:
         name = h if team == 0 else a
         col = ca if team == 0 else cb
-        ev(t, t + 1.4, "Big", f"{{\\pos(540,1030)\\fad(60,250)\\c{_ass_col(col)}\\3c&H000000&\\t(0,180,\\fscx130\\fscy130)\\t(180,400,\\fscx100\\fscy100)}}{T['goal']}!", 2)
+        ev(t, t + 1.4, "Big", f"{{\\pos(540,1030)\\fad(60,250)\\c&HFFFFFF&\\3c{_ass_col(col)}\\bord12\\shad6\\t(0,180,\\fscx130\\fscy130)\\t(180,400,\\fscx100\\fscy100)}}{T['goal']}!", 2)
         ev(t + 0.15, t + 1.4, "Mid", f"{{\\pos(540,1150)\\fad(60,250)}}{T['of'] if lang == 'pt' else ''} {_esc(name)}", 2)
     # финал
     ev(t_whistle, t_end, "Big", f"{{\\pos(540,880)\\fad(200,0)\\t(0,250,\\fscx115\\fscy115)\\t(250,450,\\fscx100\\fscy100)}}{T['final']}", 3)
@@ -881,8 +1007,7 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
     tmp = tempfile.mkdtemp(prefix="zalip_")
     try:
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
-        if os.path.isfile(FONT_FILE):
-            shutil.copy(FONT_FILE, os.path.join(tmp, "fonts", "font.ttf"))
+        copy_fonts(tmp)
         info = {"home": match["home"], "away": match["away"], "league": match.get("league_name") or match.get("league", ""),
                 "when": match.get("when", ""), "probs": match.get("probs")}
         ass, hook, cta = build_ass(info, goals_tl, t_wh, t_end, colors, rng, lang)
@@ -899,19 +1024,42 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
             audio = audio / (np.max(np.abs(audio)) or 1) * 0.9
         write_wav(os.path.join(tmp, "a.wav"), audio)
 
-        bg = make_bg(theme, rng)
+        _CTX["tmp"], _CTX["cache"] = tmp, {}
+        bg = vignette(make_bg(theme, rng))
+        scoreboard_panel(bg, colors)
         W, H = (1080, 1920)
         p = _ffmpeg_writer(out_path, tmp, fps, "a.wav", W, H, quality)
         labels = (match.get("home_abbr") or match["home"][:3].upper(), match.get("away_abbr") or match["away"][:3].upper())
         trails = {}
+        parts = Particles(rng.randrange(1 << 20))
+        gfx = {}
+        for t, e in events:
+            if e[0] == "goal":
+                gx, gy = (e[2], e[3]) if len(e) >= 4 else (540, 1030)
+                gfx.setdefault(int(t * fps), []).append((e[1], gx, gy))
+        last_goal = -10.0
         try:
             for i, fr in enumerate(frames):
                 img = bg.copy()
                 t = i / fps
                 _draw_frame(img, fmt, fr, t, theme, colors, labels, trails, t_wh, plk)
+                for team, gx, gy in gfx.get(i, []):
+                    c1, c2 = colors[team]
+                    parts.burst(min(1030, max(50, gx)), min(1600, max(600, gy)), [c1, c2, (255, 255, 255), theme["glow"]])
+                    last_goal = t
+                parts.step_draw(img, 1.0 / fps)
+                since = t - last_goal
+                if since < 0.08:
+                    cv2.add(img, (55, 55, 55, 0), img)
+                if since < 0.35:
+                    amp = 14 * (1 - since / 0.35)
+                    M = np.float32([[1, 0, rng.uniform(-amp, amp)], [0, 1, rng.uniform(-amp, amp)]])
+                    img = cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REFLECT)
                 if t > t_wh:
                     k = min(1.0, (t - t_wh) / 0.5) * 0.55
-                    img[600:1500] = (img[600:1500] * (1 - k)).astype(np.uint8)
+                    img[560:1560] = (img[560:1560] * (1 - k)).astype(np.uint8)
+                if t < 0.35:
+                    img = (img.astype(np.float32) * (t / 0.35)).astype(np.uint8)
                 p.stdin.write(img.tobytes())
                 if i % 30 == 0:
                     prog(f"Рендер: {int(100 * i / len(frames))}%", 0.1 + 0.85 * i / len(frames))
@@ -987,17 +1135,13 @@ def _draw_frame(img, fmt, fr, t, theme, colors, labels, trails, t_wh, plk):
             else:
                 cv2.line(img, tuple(map(int, p)), tuple(map(int, q)), line, 10, cv2.LINE_AA)
         # подписи ворот
-        for i, col, lab in ((0, ca, labels[0]), (3, cb, labels[1])):
+        for i, col, lab in ((0, ca, labels[0]), (3, cb, labels[1])):  # значки команд у ворот
             mx = (v[i][0] + v[i + 1][0]) / 2
             my = (v[i][1] + v[i + 1][1]) / 2
             dx, dy = mx - CX, my - CY
             dl = math.hypot(dx, dy)
             px, py = int(mx + dx / dl * 95), int(my + dy / dl * 95)
-            cv2.circle(img, (px, py), 42, col, -1, cv2.LINE_AA)
-            cv2.circle(img, (px, py), 42, (255, 255, 255), 4, cv2.LINE_AA)
-            (tw, th), _ = cv2.getTextSize(lab, cv2.FONT_HERSHEY_DUPLEX, 0.9, 2)
-            tc = (255, 255, 255) if _lum(col) < 150 else (15, 15, 15)
-            cv2.putText(img, lab, (px - tw // 2, py + th // 2), cv2.FONT_HERSHEY_DUPLEX, 0.9, tc, 2, cv2.LINE_AA)
+            draw_ball(img, px, py, 46, col, colors[0 if i == 0 else 1][1], lab)
         x, y, _, _ = fr["balls"][0]
         tr = trails.setdefault("s", [])
         tr.append((x, y))
@@ -1009,6 +1153,60 @@ def _draw_frame(img, fmt, fr, t, theme, colors, labels, trails, t_wh, plk):
         _draw_plinko(img, plk, t, theme, colors, labels)
 
 
+def scoreboard_panel(img, colors):
+    """Табло: тёмная стеклянная плашка, цветные края команд, окно счёта."""
+    (ca, _), (cb, _) = colors
+    y0, y1 = 410, 532
+    ov = img.copy()
+    cv2.rectangle(ov, (50, y0), (1030, y1), (12, 12, 14), -1, cv2.LINE_AA)
+    img[:] = cv2.addWeighted(ov, 0.62, img, 0.38, 0)
+    cv2.rectangle(img, (50, y0), (64, y1), ca, -1)
+    cv2.rectangle(img, (1016, y0), (1030, y1), cb, -1)
+    ov = img.copy()
+    cv2.rectangle(ov, (430, y0 + 8), (650, y1 - 8), (0, 0, 0), -1, cv2.LINE_AA)
+    img[:] = cv2.addWeighted(ov, 0.5, img, 0.5, 0)
+    cv2.rectangle(img, (50, y0), (1030, y1), (255, 255, 255), 1, cv2.LINE_AA)
+
+
+def vignette(img):
+    H, W = img.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d = np.sqrt(((xx - W / 2) / (W * 0.75)) ** 2 + ((yy - H * 0.52) / (H * 0.7)) ** 2)
+    m = np.clip(1.15 - d * 0.75, 0.45, 1.0)
+    return (img.astype(np.float32) * m[..., None]).astype(np.uint8)
+
+
+class Particles:
+    def __init__(self, seed=1):
+        self.p = []
+        self.rng = random.Random(seed)
+
+    def burst(self, x, y, cols, n=70):
+        for _ in range(n):
+            a = self.rng.uniform(0, math.tau)
+            sp = self.rng.uniform(250, 1100)
+            self.p.append([x, y, math.cos(a) * sp, math.sin(a) * sp - 300, self.rng.uniform(0.7, 1.4),
+                           self.rng.choice(cols), self.rng.randint(5, 11), self.rng.uniform(0, math.pi)])
+
+    def step_draw(self, img, dt):
+        keep = []
+        for q in self.p:
+            q[0] += q[2] * dt
+            q[1] += q[3] * dt
+            q[3] += 1400 * dt
+            q[2] *= 0.985
+            q[4] -= dt
+            q[7] += dt * 9
+            if q[4] <= 0:
+                continue
+            keep.append(q)
+            s_ = q[6]
+            ca, sa = math.cos(q[7]) * s_, math.sin(q[7]) * s_ * 0.5
+            pts = np.array([(q[0] - ca, q[1] - sa), (q[0] + sa, q[1] - ca * 0.5), (q[0] + ca, q[1] + sa), (q[0] - sa, q[1] + ca * 0.5)], np.int32)
+            cv2.fillConvexPoly(img, pts, q[5], cv2.LINE_AA)
+        self.p = keep
+
+
 def _balls(img, fr, colors, labels, trails, r):
     for idx, (x, y, team, alive) in enumerate(fr["balls"]):
         col, col2 = colors[team]
@@ -1017,9 +1215,12 @@ def _balls(img, fr, colors, labels, trails, r):
             tr.clear()  # респаун — без «хвоста» через всю арену
         tr.append((x, y))
         del tr[:-12]
-        for k, (tx, ty) in enumerate(tr[:-1]):
-            f = (k + 1) / len(tr)
-            cv2.circle(img, (int(tx), int(ty)), max(2, int(r * 0.55 * f)), tuple(int(c * 0.55 * f) for c in col), -1, cv2.LINE_AA)
+        if len(tr) > 2:
+            ov = img.copy()
+            for k, (tx, ty) in enumerate(tr[:-1]):
+                f = (k + 1) / len(tr)
+                cv2.circle(ov, (int(tx), int(ty)), max(2, int(r * 0.8 * f)), col, -1, cv2.LINE_AA)
+            cv2.addWeighted(ov, 0.35, img, 0.65, 0, img)
         draw_ball(img, x, y, r, col, col2, labels[team])
 
 
@@ -1055,6 +1256,7 @@ def _plinko_timeline(rng, gh, ga, fps):
                 events.append((t0 + th, ("peg", inten)))
             if goal:
                 goals_tl.append((t_land, team))
+                events.append((t_land, ("goal", team, pl.bin_x0 + bi * pl.bin_w + pl.bin_w / 2, 1540)))
     goals_tl.sort()
     t_wh = max(d["t0"] + d["path"][-1][0] for d in drops) + 1.0
     n_frames = int((t_wh + 4.5) * fps)
