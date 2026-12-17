@@ -727,19 +727,18 @@ def localize_job(req):
             band, blocks = screentext.split_blocks(blocks)
         if req.get("overlay_text", True) and blocks:
             ai_key = (settings.get("api_key") or "").strip()
-            if not ai_key:
-                _on_log("⚠ Надписи в кадре (заголовки) переводит ИИ — нужен ключ Anthropic в Настройках. Пока оставляю их как есть")
-            else:
-                try:
-                    _on_log("Перевожу надписи в кадре (заголовки, подписи)…", 0.5)
-                    overlays = screentext.translate_overlays(path, float(info["duration"]), blocks, cname, target,
-                                                             ai_key, Config().llm_model)
-                    _on_log(f"Надписей переведено: {len(overlays)}" if overlays else "Надписей, кроме субтитров, не нашла")
-                except utils.Cancelled:
-                    raise
-                except Exception as e:
-                    overlays = []
-                    _on_log(f"⚠ Перевести надписи в кадре не получилось ({str(e)[:120]})")
+            try:
+                _on_log("Перевожу надписи в кадре (заголовки, подписи)" + ("" if ai_key else " — без ИИ: распознавание Windows + переводчик") + "…", 0.5)
+                overlays = screentext.translate_overlays(
+                    path, float(info["duration"]), blocks, cname, target, ai_key or None, Config().llm_model,
+                    src_lang=req.get("source_lang") or None,
+                    engine=req.get("translator") or "auto", deepl_key=(settings.get("deepl_key") or "").strip() or None)
+                _on_log(f"Надписей переведено: {len(overlays)}" if overlays else "Надписей, кроме субтитров, не нашла")
+            except utils.Cancelled:
+                raise
+            except Exception as e:
+                overlays = []
+                _on_log(f"⚠ Перевести надписи в кадре не получилось ({str(e)[:160]})")
         screen_look = None
         if band and req.get("sub_text", "speech") == "screen" and req.get("cover_old", True) and subs != "off":
             ai_key = (settings.get("api_key") or "").strip()

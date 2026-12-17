@@ -97,11 +97,115 @@ def find_segments(path, band, duration):
     return segs
 
 
-def _crop_jpeg(path, t, band):
+def _crop_jpeg(path, t, band, up=False):
     y0, y1 = max(0.0, band[0] - 0.03), min(1.0, band[1] + 0.03)
+    if up:   # для распознавания Windows: крупно и без сжатия
+        return run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
+                         "-vf", f"crop=iw:ih*{y1 - y0:.4f}:0:ih*{y0:.4f},scale=1600:-2:flags=lanczos",
+                         "-f", "image2", "-c:v", "png", "-"], timeout=60)
     return run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
                      "-vf", f"crop=iw:ih*{y1 - y0:.4f}:0:ih*{y0:.4f},scale='min(900,iw)':-2",
                      "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "-"], timeout=60)
+
+
+OCR_PS = r'''
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq "IAsyncOperation`1" })[0]
+function Await($op, $type) {
+    $t = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+$eng = $null
+foreach ($l in $args[1].Split(",")) {
+    if ($l -and -not $eng) { try { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language $l)) } catch {} } }
+if (-not $eng) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+if (-not $eng) { Write-Output "NOENGINE"; exit 0 }
+foreach ($p in (Get-Content -Encoding UTF8 $args[0])) {
+    $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+    $st = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($st)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $r = Await ($eng.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
+    Write-Output ("@@" + ($r.Lines | ForEach-Object { $_.Text }) -join " ")
+    $st.Dispose()
+}
+'''
+
+
+def _ocr_windows(images, langs):
+    """Встроенное распознавание текста Windows (без ключей и интернета). images — пути к картинкам."""
+    import os
+    import subprocess
+    import tempfile
+    if os.name != "nt":
+        raise RuntimeError("распознавание текста без ИИ есть только в Windows")
+    tmp = tempfile.mkdtemp(prefix="ocr_")
+    ps1 = os.path.join(tmp, "ocr.ps1")
+    lst = os.path.join(tmp, "list.txt")
+    with open(ps1, "w", encoding="utf-8-sig") as fh:
+        fh.write(OCR_PS)
+    with open(lst, "w", encoding="utf-8-sig") as fh:
+        fh.write("\n".join(os.path.abspath(x) for x in images))
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, lst, ",".join(langs)],
+                       capture_output=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = r.stdout.decode("utf-8", "replace")
+    if "NOENGINE" in out:
+        raise RuntimeError("в Windows не установлен язык для распознавания текста")
+    res = [ln[2:].strip() for ln in out.splitlines() if ln.startswith("@@")]
+    if len(res) != len(images):
+        raise RuntimeError("распознавание Windows не сработало: " + r.stderr.decode("utf-8", "replace")[-200:])
+    return res
+
+
+def _text_color(img_bytes):
+    """Цвет букв на кропе: самые яркие/насыщенные пиксели у резких перепадов."""
+    import cv2
+    a = cv2.imdecode(np.frombuffer(img_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if a is None:
+        return "FFFFFF"
+    g = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+    m = _text_mask(g)
+    px = a[:, 1:][m]
+    if len(px) < 20:
+        return "FFFFFF"
+    br = px.astype(int).sum(axis=1)
+    px = px[br >= np.percentile(br, 60)]
+    b, gg, r = np.median(px, axis=0).astype(int)
+    return "%02X%02X%02X" % (r, gg, b)
+
+
+def read_local(path, segs, band, country, lang, src_lang=None, engine="auto", deepl_key=None, work=None):
+    """Без ключа Anthropic: читает текст распознаванием Windows и переводит DeepL / Google."""
+    import os
+    import tempfile
+    from . import voiceover
+    work = work or tempfile.mkdtemp(prefix="st_")
+    imgs = []
+    for j, sg in enumerate(segs):
+        img = _crop_jpeg(path, sg["t"], band, up=True)
+        fn = os.path.join(work, f"ocr_{j:03d}.png")
+        open(fn, "wb").write(img)
+        imgs.append(fn)
+        sg["color"] = _text_color(img)
+    langs = [x for x in [src_lang, "ru", "uk", "en", "es", "pt"] if x]
+    log("Читаю надписи распознаванием Windows…")
+    texts = _ocr_windows(imgs, langs)
+    srcs = [re.sub(r"\s+", " ", t).strip() for t in texts]
+    todo = [t for t in srcs if t]
+    tr = dict(zip(todo, voiceover.translate(todo, src_lang, lang, country, None, None,
+                                              "google" if engine == "claude" else engine, deepl_key))) if todo else {}
+    for sg, src in zip(segs, srcs):
+        letters = sum(ch.isalpha() for ch in src)
+        sg["src"] = src
+        sg["text"] = tr.get(src, "") if letters >= 3 else ""
+        sg["caps"] = letters >= 3 and src.upper() == src
+        sg["overlay"] = letters >= 3        # «72/100», счёт и т.п. — это игра, не трогаем
+    return segs
 
 
 def read_and_translate(path, segs, band, country, lang, api_key, model):
@@ -134,13 +238,19 @@ def read_and_translate(path, segs, band, country, lang, api_key, model):
     return segs
 
 
+def _same(a, b):
+    import difflib
+    a, b = re.sub(r"\W+", "", a.lower()), re.sub(r"\W+", "", b.lower())
+    return a == b or (len(a) > 4 and difflib.SequenceMatcher(None, a, b).ratio() > 0.8)
+
+
 def merge_same(segs, gap=0.6):
     """Соседние отрезки с одинаковым текстом (текст не менялся, просто дрогнул фон) — склеиваем."""
     out = []
     for s in segs:
         if not s.get("text") or not s.get("overlay", True):
             continue
-        if out and out[-1]["src"].lower() == s["src"].lower() and s["start"] - out[-1]["end"] <= gap:
+        if out and _same(out[-1]["src"], s["src"]) and s["start"] - out[-1]["end"] <= gap:
             out[-1]["end"] = s["end"]
             continue
         out.append(dict(s))
@@ -283,29 +393,94 @@ def _box_bg(path, t, box):
 def split_blocks(blocks):
     """Какой блок — субтитры (текст часто меняется), а какие — надписи (заголовок и т.п.).
     → (полоса субтитров (y0, y1) или None, остальные блоки)"""
-    subs = [b for b in blocks if b["change"] >= 0.15]
+    subs = [b for b in blocks if b["change"] >= 0.15 and b["score"] >= 0.04]
     if not subs:
         return None, list(blocks)
     sb = max(subs, key=lambda b: (b["change"], b["score"]))
     return (sb["y0"], sb["y1"]), [b for b in blocks if b is not sb]
 
 
-def translate_overlays(path, duration, blocks, country, lang, api_key, model):
+def _grow_to_bar(path, t, box):
+    """Надпись на однотонной полосе (чёрная плашка сверху и т.п.): закрываем всю полосу по ширине и высоте,
+    чтобы спрятать и анимацию появления (свечение, искры), а не только сами буквы."""
+    from .composer import probe_dims
+    w, h = probe_dims(path)
+    aw = 240
+    ah = int(round(aw * h / w / 2)) * 2
+    try:
+        raw = run_proc(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
+                        "-vf", f"scale={aw}:{ah}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=60)
+    except Exception:
+        return
+    if len(raw) < aw * ah * 3:
+        return
+    a = np.frombuffer(raw[: aw * ah * 3], dtype=np.uint8).reshape(ah, aw, 3).astype(np.int16)
+    bg = np.array([int(box["bg"][i:i + 2], 16) for i in (0, 2, 4)])
+    def flat(r):
+        return a[r].std(axis=0).max() < 18 and np.abs(a[r].mean(axis=0) - bg).max() < 26
+    top, bot = int(box["y0"] * ah), min(ah - 1, int(box["y1"] * ah))
+    lim = max(3, int(ah * 0.05))   # свечение/тень букв может заходить за рамку — перешагиваем его
+    def walk(r, step):
+        k = 0
+        while 0 <= r + step < ah and k < lim and not flat(r + step):
+            r += step
+            k += 1
+        if not (0 <= r + step < ah) or not flat(r + step):
+            return None
+        while 0 <= r + step < ah and flat(r + step):
+            r += step
+        return r
+    t2, b2 = walk(top, -1), walk(bot, 1)
+    top = t2 if t2 is not None else top
+    bot = b2 if b2 is not None else bot
+    inset = 1
+    box["text_box"] = [box["x0"], box["y0"], box["x1"], box["y1"]]   # где стояли буквы — там же будет перевод
+    box["x0"], box["x1"] = 0.0, 1.0
+    box["y0"] = round(max(0.0, (top + inset) / ah), 4) if top > 0 else 0.0
+    box["y1"] = round(min(1.0, (bot + 1 - inset) / ah), 4) if bot < ah - 1 else 1.0
+
+
+def translate_overlays(path, duration, blocks, country, lang, api_key, model,
+                       src_lang=None, engine="auto", deepl_key=None):
     """Переводит надписи вне полосы субтитров (заголовки и т.п.) и готовит их к замене.
-    → [{x0, y0, x1, y1, text_h, bg, items: [{start, end, text, color, caps}]}]"""
+    С ключом Anthropic читает и переводит ИИ, без него — распознавание Windows + DeepL / Google.
+    → [{x0, y0, x1, y1, text_h, bg, items: [{start, end, text, src, color, caps}]}]"""
     res = []
     for b in blocks:
         check_cancel()
         segs = find_segments(path, (b["y0"], b["y1"]), duration)
         if not segs:
             continue
-        read_and_translate(path, segs, (b["y0"], b["y1"]), country, lang, api_key, model)
+        band = (b["y0"], b["y1"])
+        if api_key:
+            try:
+                read_and_translate(path, segs, band, country, lang, api_key, model)
+            except Exception as e:
+                log(f"ИИ не прочитал надпись ({str(e)[:90]}) — пробую распознавание Windows")
+                read_local(path, segs, band, country, lang, src_lang, engine, deepl_key)
+        else:
+            read_local(path, segs, band, country, lang, src_lang, engine, deepl_key)
         segs = merge_same(segs)
         if not segs:
             continue
+        # заголовок, который висит весь ролик: закрываем и его появление в начале, и самый конец
+        intro_end = segs[0]["start"] if 0.3 < segs[0]["start"] <= 5.0 else 0.0
+        if segs[0]["start"] <= 5.0:
+            segs[0]["start"] = 0.0
+        if duration - segs[-1]["end"] <= 1.5:
+            segs[-1]["end"] = duration
         b["bg"] = _box_bg(path, segs[0]["t"], b)
+        if b["bg"]:
+            orig = dict(b)
+            _grow_to_bar(path, segs[-1]["t"], b)
+            if intro_end:
+                # в начале надпись появляется с анимацией, а полоса может быть другой высоты — закрываем и её
+                ib = dict(orig)
+                _grow_to_bar(path, intro_end * 0.5, ib)
+                if ib["y1"] > b["y1"] + 0.005 or ib["y0"] < b["y0"] - 0.005:
+                    b["intro_cover"] = {"y0": min(ib["y0"], b["y0"]), "y1": max(ib["y1"], b["y1"]), "end": round(intro_end, 3)}
         b["items"] = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"], "src": s.get("src") or "",
                        "color": s.get("color") or "FFFFFF", "caps": bool(s.get("caps"))} for s in segs]
         res.append(b)
-        log("Переведу надпись: " + " / ".join(i["text"] for i in b["items"][:3])[:120])
+        log("Надпись «" + b["items"][0]["src"][:60] + "» → «" + b["items"][0]["text"][:60] + "»")
     return res
