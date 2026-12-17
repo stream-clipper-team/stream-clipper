@@ -9,22 +9,38 @@ _encoder = {"name": None}
 
 
 def _pick_encoder():
-    """h264_nvenc на видеокартах NVIDIA в разы быстрее процессора. Проверяем один раз."""
+    """Кодирование на видеокарте в разы быстрее процессора: NVIDIA (nvenc) или встроенная графика Intel
+    (Quick Sync, есть почти в любом ноутбуке). Проверяем один раз; не вышло — libx264 на процессоре."""
     if _encoder["name"] is None:
-        try:
-            run_proc(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=0.2",
-                      "-c:v", "h264_nvenc", "-f", "null", "-"], timeout=30)
-            _encoder["name"] = "nvenc"
-            log("Кодирую клипы на видеокарте NVIDIA")
-        except Exception:
-            _encoder["name"] = "x264"
+        _encoder["name"] = "x264"
+        for name, args, msg in (("nvenc", ["-c:v", "h264_nvenc"], "Кодирую клипы на видеокарте NVIDIA"),
+                                ("qsv", ["-c:v", "h264_qsv", "-pix_fmt", "nv12"], "Кодирую клипы на встроенной графике Intel")):
+            try:
+                run_proc(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=0.2",
+                          *args, "-f", "null", "-"], timeout=30)
+                _encoder["name"] = name
+                log(msg)
+                break
+            except Exception:
+                pass
     return _encoder["name"]
 
 
 def _venc(name, crf, preset):
     if name == "nvenc":
         return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", str(crf + 1), "-b:v", "0"]
+    if name == "qsv":
+        return ["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", str(crf + 2)]
     return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf)]
+
+
+def venc_cmd(cmd, name, crf, preset):
+    """Подставляет кодировщик вместо метки VENC. Quick Sync принимает кадры только в nv12."""
+    i = cmd.index("VENC")
+    out = cmd[:i] + _venc(name, crf, preset) + cmd[i + 1:]
+    if name == "qsv":
+        out = ["nv12" if (x == "yuv420p" and k and out[k - 1] == "-pix_fmt") else x for k, x in enumerate(out)]
+    return out
 
 
 def _sub_filter(srt_name, vertical):
@@ -73,14 +89,13 @@ def cut_clip(src, start, end, out_path, vertical=False, srt_path=None, crf=22, p
     timeout = max(240.0, dur * 12)
 
     def go(name):
-        i = cmd.index("VENC")
-        run_proc(cmd[:i] + _venc(name, crf, preset) + cmd[i + 1:], timeout=timeout, cwd=tmp)
+        run_proc(venc_cmd(cmd, name, crf, preset), timeout=timeout, cwd=tmp)
 
     try:
         try:
             go(enc)
         except RuntimeError:
-            if enc != "nvenc":
+            if enc == "x264":
                 raise
             log("Видеокарта не справилась с кодированием — перехожу на процессор")
             _encoder["name"] = "x264"
