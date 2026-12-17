@@ -612,6 +612,21 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                 f.append(f"[raw]split=2[cv0][cv1];[cv1]crop=iw:{bh}:0:{by},"
                          f"boxblur=luma_radius={lr}:luma_power=4:chroma_radius={cr}:chroma_power=4[cvb];[cv0][cvb]overlay=0:{by}[cov]")
             v = "[cov]null"
+        logo = o.get("logo")
+        if isinstance(logo, dict) and logo.get("mode", "blur") != "off":
+            # размыть логотип: прямоугольник в долях исходного кадра (до поворота и кропа)
+            lx0 = max(0.0, min(1.0, float(logo["x0"])))
+            ly0 = max(0.0, min(1.0, float(logo["y0"])))
+            lx = _even(lx0 * raw_w)
+            ly = _even(ly0 * raw_h)
+            lw = min(raw_w - lx, max(8, _even((max(lx0, min(1.0, float(logo["x1"]))) - lx0) * raw_w)))
+            lh = min(raw_h - ly, max(8, _even((max(ly0, min(1.0, float(logo["y1"]))) - ly0) * raw_h)))
+            if lw >= 4 and lh >= 4:
+                sig = max(6.0, min(40.0, min(lw, lh) * 0.3))
+                f.append(v + "[lgin]")
+                f.append(f"[lgin]split=2[lga][lgb];[lgb]crop={lw}:{lh}:{lx}:{ly},gblur=sigma={sig:.1f}:steps=3[lgc];"
+                         f"[lga][lgc]overlay={lx}:{ly}[lgo]")
+                v = "[lgo]null"
         if rot != "none":
             v += "," + ROTATIONS[rot]
         tw = tweak_filter(o.get("tweak"))
