@@ -601,7 +601,7 @@ def variant_summary(o):
     if o.get("inserts"):
         parts.append(f"вставок: {len(o['inserts'])}")
     if isinstance(o.get("logo"), dict):
-        parts.append("логотип размыт")
+        parts.append("свой логотип" if o["logo"].get("mode") == "replace" else "логотип размыт")
     return ", ".join(p for p in parts if p)
 
 
@@ -849,8 +849,10 @@ def own_batch_job(paths, req):
                     base_opts["cover"] = {"y0": band[0], "y1": band[1], "mode": mode}
                     if req.get("same_place", True):
                         base_opts["subs_y"] = (band[0] + band[1]) / 2
-                if req.get("logo_mode") == "blur" and info.get("logo"):
-                    base_opts["logo"] = dict(info["logo"], mode="blur")
+                if req.get("logo_mode") in ("blur", "replace") and info.get("logo"):
+                    base_opts["logo"] = dict(info["logo"], mode=req["logo_mode"])
+                    if req["logo_mode"] == "replace":
+                        base_opts["logo"]["image"] = req.get("logo_image") or ""
                 base = os.path.splitext(os.path.basename(path))[0]
                 note = "субтитры заменены" if (band and mode != "off") else "старых субтитров не нашла"
                 jobs = []
