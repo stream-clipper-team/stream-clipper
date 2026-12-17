@@ -79,7 +79,7 @@ def detect_logo(path, duration, w, h, band=None, n=16):
         gy[1:, :] = np.abs(np.diff(f, axis=0))
         pers += (np.maximum(gx, gy) > 28)
     pers /= len(frames)
-    stat = pers >= 0.8                       # контур есть почти во всех кадрах
+    stat = pers >= 0.7                       # контур есть почти во всех кадрах
     # сцена почти не меняется (статичный фон) — логотип от фона не отличить
     if stat[int(ah * .3):int(ah * .7), int(aw * .3):int(aw * .7)].mean() > 0.04:
         return None
@@ -97,19 +97,31 @@ def detect_logo(path, duration, w, h, band=None, n=16):
         return None
     grp = cv2.dilate(m, np.ones((9, 13), np.uint8))
     cnt, lab, st, _ = cv2.connectedComponentsWithStats(grp, 8)
-    best, best_px = None, 0
+    # кандидатов может быть несколько (логотип канала, плашка или бегущая строка снизу): логотип —
+    # компактный значок с отступом от края, ближе к углу, чаще верхнему. Плашки с текстом дают много
+    # контуров, поэтому число точек почти не решает, а длинные полосы и прижатые к краю получают штраф
+    best, best_score = None, 0.0
     for i in range(1, cnt):
         x, y, bw, bh, _ = st[i]
-        px = int(m[lab == i].sum())
+        own = (lab == i) & (m > 0)
+        px = int(own.sum())
         if px < 20 or bw > aw * 0.5 or bh > ah * 0.3 or bw * bh > aw * ah * 0.12:
             continue
-        if px > best_px:
-            best, best_px = i, px
+        ys_, xs_ = np.nonzero(own)
+        rx0, rx1, ry0, ry1 = xs_.min(), xs_.max() + 1, ys_.min(), ys_.max() + 1
+        asp = max(rx1 - rx0, ry1 - ry0) / max(1, min(rx1 - rx0, ry1 - ry0))
+        shape = 1.0 if asp <= 4 else (4.0 / asp) ** 2
+        cx, cy = (rx0 + rx1) / 2 / aw, (ry0 + ry1) / 2 / ah
+        corner = 1.5 - min(np.hypot(cx - a, cy - b) for a in (0, 1) for b in (0, 1))
+        edge = 0.5 if (rx0 <= 4 or rx1 >= aw - 4 or ry1 >= ah - 4) else 1.0
+        score = px ** 0.3 * shape * corner * edge * (1.3 if cy < 0.5 else 1.0)
+        if score > best_score:
+            best, best_score = i, score
     if best is None:
         return None
     ys, xs = np.nonzero((lab == best) & (m > 0))
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
-    px_, py_ = max(3, int((x1 - x0) * 0.15)), max(3, int((y1 - y0) * 0.25))
+    px_, py_ = max(4, int((x1 - x0) * 0.25)), max(4, int((y1 - y0) * 0.3))
     x0, x1 = max(0, x0 - px_), min(aw, x1 + px_)
     y0, y1 = max(0, y0 - py_), min(ah, y1 + py_)
     return {"x0": round(float(x0) / aw, 4), "y0": round(float(y0) / ah, 4), "x1": round(float(x1) / aw, 4), "y1": round(float(y1) / ah, 4)}
