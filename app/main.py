@@ -380,7 +380,7 @@ def own_render_job(req):
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
             "cover", "logo", "subs_y", "speed", "rotate", "inserts", "tweak",
             "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro",
-            "format", "audio")
+            "format", "audio", "overlays")
 PLATFORM_RU = {"tiktok": "TikTok / Reels / Shorts", "youtube": "YouTube"}
 
 
@@ -715,16 +715,40 @@ def localize_job(req):
         _on_log("Озвучка готова. Готовлю видео…", 0.5)
         info = analyze(dubbed, work, "small", None, False)
         band = info.get("band")
+        overlays = []
+        from clipper import screentext
+        try:
+            blocks = screentext.find_text_blocks(path, float(info["duration"]), max_blocks=8)
+        except Exception as e:
+            blocks = []
+            _on_log(f"⚠ Не смогла разобрать текст в кадре ({str(e)[:80]})")
+        if blocks:
+            # субтитры — тот текст, что меняется; неподвижный заголовок субтитрами не считаем
+            band, blocks = screentext.split_blocks(blocks)
+        if req.get("overlay_text", True) and blocks:
+            ai_key = (settings.get("api_key") or "").strip()
+            if not ai_key:
+                _on_log("⚠ Надписи в кадре (заголовки) переводит ИИ — нужен ключ Anthropic в Настройках. Пока оставляю их как есть")
+            else:
+                try:
+                    _on_log("Перевожу надписи в кадре (заголовки, подписи)…", 0.5)
+                    overlays = screentext.translate_overlays(path, float(info["duration"]), blocks, cname, target,
+                                                             ai_key, Config().llm_model)
+                    _on_log(f"Надписей переведено: {len(overlays)}" if overlays else "Надписей, кроме субтитров, не нашла")
+                except utils.Cancelled:
+                    raise
+                except Exception as e:
+                    overlays = []
+                    _on_log(f"⚠ Перевести надписи в кадре не получилось ({str(e)[:120]})")
         screen_look = None
-        if band and req.get("sub_text", "screen") == "screen" and req.get("cover_old", True) and subs != "off":
+        if band and req.get("sub_text", "speech") == "screen" and req.get("cover_old", True) and subs != "off":
             ai_key = (settings.get("api_key") or "").strip()
             if not ai_key:
                 _on_log("⚠ Чтобы перевести тот же текст с экрана, нужен ключ Anthropic в Настройках — "
                         "пока ставлю субтитры по новой озвучке")
             else:
-                from clipper import screentext
                 try:
-                    _on_log("Перевожу текст, который написан в кадре…", 0.5)
+                    _on_log("Перевожу текст старых субтитров…", 0.5)
                     sw, screen_look, segs = screentext.localize_screen_text(
                         path, band, float(info["duration"]), cname, target, ai_key, Config().llm_model)
                     if sw:
@@ -746,6 +770,9 @@ def localize_job(req):
         with state_lock:
             state["out_dir"] = out_dir
         base = {"subs_style": subs if words else "off", "hook": "", "endcard": "", "use_assets": bool(req.get("use_assets"))}
+        if overlays:
+            base["overlays"] = overlays
+            base["no_flip"] = True
         if screen_look:
             # переведённые надписи: каждая целиком, на всё своё время, цветом и капсом как в оригинале
             base["subs_style"] = "classic"

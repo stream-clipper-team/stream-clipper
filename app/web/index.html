@@ -1328,9 +1328,12 @@
         <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option><option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
       <div class="field"><label>Старые вшитые субтитры (если найдутся)</label><select id="lCover">
         <option value="blur">Размыть полосу</option><option value="fill">Заполнить фоном</option><option value="plate">Тёмная плашка</option><option value="off">Не трогать</option></select></div>
+      <div class="field"><label>Надписи на видео (заголовок сверху и т.п.)</label><select id="lOvl">
+        <option value="1">Перевести и оставить на месте (нужен ключ Anthropic)</option>
+        <option value="0">Не трогать — оставить как есть</option></select></div>
       <div class="field"><label>Что писать вместо старых субтитров</label><select id="lSubText">
-        <option value="screen">Тот же текст, что был в кадре, — переведённый (нужен ключ Anthropic)</option>
-        <option value="speech">Субтитры по новой озвучке</option></select></div>
+        <option value="speech">Субтитры по новой озвучке</option>
+        <option value="screen">Тот же текст, что был в субтитрах, — переведённый</option></select></div>
       <div class="field"><label>Язык оригинала</label><select id="lSrcLang">
         <option value="">Определить самому</option><option value="ru">Русский</option><option value="uk">Украинский</option><option value="en">Английский</option>
         <option value="kk">Казахский</option><option value="es">Испанский</option><option value="pt">Португальский</option></select></div>
@@ -2442,7 +2445,7 @@ async function runLoc() {
   if (!path) { alert("Выбери видео, которое нужно локализовать"); return; }
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
   const r = await api("/api/localize", { path, country: $("lCountry").value, count: Math.max(0, Math.min(50, Math.round(+$("lCount").value || 0))),
-    subs_style: $("lSubs").value, cover_old: $("lCover").value !== "off", cover_mode: $("lCover").value, sub_text: $("lSubText").value, source_lang: $("lSrcLang").value,
+    subs_style: $("lSubs").value, cover_old: $("lCover").value !== "off", cover_mode: $("lCover").value, sub_text: $("lSubText").value, overlay_text: $("lOvl").value === "1", source_lang: $("lSrcLang").value,
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
     use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim(),
     mode: $("lMode").value, voice: $("lVoice").value, tts_quality: $("lQual").value, keep_bg: $("lBg").value === "1",
