@@ -1691,7 +1691,9 @@
             <option value="blur">Размыть полосу</option><option value="fill">Заполнить фоном</option>
             <option value="plate">Тёмная плашка</option><option value="off">Не трогать</option></select></div>
           <div class="field"><label>Логотип в кадре</label><select id="oLogoM" onchange="drawLogo()">
-            <option value="blur">Размыть логотип</option><option value="off">Не трогать</option></select></div>
+            <option value="blur">Размыть логотип</option><option value="replace">Заменить своим логотипом</option><option value="off">Не трогать</option></select></div>
+          <div class="field" id="oLogoImgBox" style="display:none"><label>Мой логотип (PNG с прозрачным фоном или JPG)</label>
+            <div class="inline"><input id="oLogoImg" type="text" placeholder="Путь к картинке" onchange="saveLogoImg()"><button class="btn small" onclick="pickLogoImg()">Выбрать…</button></div></div>
           <div class="field"><label>Новые субтитры</label><select id="oSubs">
             <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option>
             <option value="caps">Крупные КАПСОМ</option><option value="off">Без субтитров</option></select></div>
@@ -2585,7 +2587,7 @@ function showBatchB() {
   drawBatchInfo();
   $("oBatchNote").style.display = "block";
   $("oBatchNote").innerHTML = `📦 Обработаю <b>${OBATCH.length}</b> видео по очереди. В каждом программа сама найдёт полосу старых субтитров ` +
-    `(если не найдёт — оставит как есть), логотип в кадре (если выбрано «Размыть логотип»), распознает речь и сделает новые субтитры. Вставки и варианты применятся к каждому видео (случайные вариации — свои для каждого). Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»).`;
+    `(если не найдёт — оставит как есть), логотип в кадре (если выбрано «Размыть» или «Заменить своим»), распознает речь и сделает новые субтитры. Вставки и варианты применятся к каждому видео (случайные вариации — свои для каждого). Готовые ролики сохранятся в отдельную пронумерованную папку («Мои видео» или «Со вставками»).`;
   document.querySelectorAll(".oone").forEach(e => e.style.display = "none");
   $("oLinesBox").style.display = "none"; $("oCover").value = "blur"; $("oSubs").value = "tiktok"; $("oLogoM").value = "blur";
   VARS = [readVar()]; VCUR = 0; drawVTabs();
@@ -2694,7 +2696,7 @@ function showOwnB() {
   if (!(OI.lines || []).length) $("oSubs").value = "off";
   $("oInfo").textContent = `${fileName(OI.path)} · ${OI.width}×${OI.height} · ${Math.round(OI.duration)} с · ` +
     (OI.band ? "старые субтитры найдены — проверь жёлтую рамку" : "вшитых субтитров не нашла — при необходимости укажи полосу ползунками") +
-    (OI.logo ? " · логотип найден — проверь голубую рамку" : " · логотип не нашла — выбери «Размыть логотип» и наведи рамку") +
+    (OI.logo ? " · логотип найден — проверь голубую рамку" : " · логотип не нашла — выбери «Размыть» или «Заменить своим» и наведи рамку") +
     " · площадка: " + (PLAT === "youtube" ? "YouTube, кадр как в исходнике"
       : (OI.width > OI.height * 1.05 ? "TikTok — переделаю в вертикальное 9:16" : "TikTok / Reels / Shorts"));
   $("oStepA").classList.remove("on"); $("oStepB").classList.add("on"); drawBand(); drawLogo();
@@ -2703,15 +2705,26 @@ function showOwnB() {
 let LOGO = { x0: 0.74, y0: 0.03, x1: 0.97, y1: 0.12 };
 function drawLogo() {
   const b = $("oLogo");
-  b.style.display = (OI && $("oLogoM").value === "blur") ? "block" : "none";
+  const m = $("oLogoM").value;
+  $("oLogoImgBox").style.display = m === "replace" ? "" : "none";
+  if (m === "replace" && !$("oLogoImg").value) { try { $("oLogoImg").value = localStorage.getItem("cf_logo_img") || ""; } catch (e) {} }
+  b.style.display = (OI && m !== "off") ? "block" : "none";
   b.style.left = LOGO.x0 * 100 + "%"; b.style.top = LOGO.y0 * 100 + "%";
   b.style.width = (LOGO.x1 - LOGO.x0) * 100 + "%"; b.style.height = (LOGO.y1 - LOGO.y0) * 100 + "%";
   b.querySelector("span").style.top = LOGO.y0 < 0.08 ? "calc(100% + 4px)" : "-20px";
 }
 function logoPayload() {
-  if (!OI || $("oLogoM").value !== "blur") return null;
+  const m = $("oLogoM").value;
+  if (!OI || m === "off") return null;
   const r = v => Math.round(v * 10000) / 10000;
-  return { x0: r(LOGO.x0), y0: r(LOGO.y0), x1: r(LOGO.x1), y1: r(LOGO.y1), mode: "blur" };
+  return { x0: r(LOGO.x0), y0: r(LOGO.y0), x1: r(LOGO.x1), y1: r(LOGO.y1), mode: m,
+           ...(m === "replace" ? { image: $("oLogoImg").value.trim() } : {}) };
+}
+function saveLogoImg() { try { localStorage.setItem("cf_logo_img", $("oLogoImg").value.trim()); } catch (e) {} }
+async function pickLogoImg() { const r = await api("/api/pick", { kind: "image" }); if (r.path) { $("oLogoImg").value = r.path; saveLogoImg(); } }
+function logoImgMissing() {
+  if ($("oLogoM").value === "replace" && !$("oLogoImg").value.trim()) { alert("Выбери картинку своего логотипа или поставь «Размыть логотип»"); return true; }
+  return false;
 }
 (function () {
   const box = $("oLogo");
@@ -2750,9 +2763,10 @@ function setPlat(p, auto) {
 }
 async function ownRender() {
   if (!OI && OBATCH.length > 1) {
-    if (insertsPayload() === null) return;
+    if (insertsPayload() === null || logoImgMissing()) return;
     const r = await api("/api/own_batch", {
       paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value, logo_mode: $("oLogoM").value,
+      logo_image: $("oLogoImg").value.trim(),
       same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
       grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
       speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked, platform: PLAT,
@@ -2762,7 +2776,7 @@ async function ownRender() {
     return;
   }
   const inserts = insertsPayload();
-  if (inserts === null) return;
+  if (inserts === null || logoImgMissing()) return;
   const y0 = +$("oY0").value / 100, y1 = +$("oY1").value / 100;
   const logo = logoPayload(), lg = logo ? { logo } : {};
   VARS[VCUR] = readVar();
