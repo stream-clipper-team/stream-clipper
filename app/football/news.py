@@ -316,6 +316,30 @@ def _caption_events(words, offset=0.0, per=3):
     return out
 
 
+def _karaoke(words, offset=0.0, per=3):
+    """Субтитры кусками по 2–3 слова, текущее слово подсвечено жёлтым."""
+    chunks, cur = [], []
+    for w in words:
+        cur.append(w)
+        if len(cur) >= per or w["word"].strip()[-1:] in ".,!?":
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    out = []
+    for ci, ch in enumerate(chunks):
+        end_chunk = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else ch[-1]["end"] + 0.3
+        for j, w in enumerate(ch):
+            a = w["start"]
+            b = ch[j + 1]["start"] if j + 1 < len(ch) else end_chunk
+            parts = []
+            for k, x in enumerate(ch):
+                t = zalip._esc(x["word"].strip())
+                parts.append("{\\c&H00D7FF&\\fscx108\\fscy108}" + t + "{\\c&HFFFFFF&\\fscx100\\fscy100}" if k == j else t)
+            out.append((a + offset, max(a + 0.05, b) + offset, " ".join(parts)))
+    return out
+
+
 def _est_words(text, total):
     ws = text.split()
     n = len(ws) or 1
@@ -398,12 +422,12 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         # ASS: плашка «NOTÍCIA», источник, хук, факты, субтитры, концовка
         L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
              "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-             "Style: Tag,DejaVu Sans,40,&H00FFFFFF,&H00FFFFFF,&H002020D8,&H002020D8,1,0,0,0,100,100,2,0,3,14,0,7,60,60,70,1",
-             "Style: Src,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,3,1,9,60,60,80,1",
-             "Style: Hook,DejaVu Sans,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,6,3,8,60,60,170,1",
-             "Style: Fact,DejaVu Sans,48,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,1,0,0,0,100,100,0,0,3,18,0,5,70,70,10,1",
-             "Style: Cap,DejaVu Sans,68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,7,3,2,60,60,250,1",
-             "Style: End,DejaVu Sans,56,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,6,3,5,60,60,10,1",
+             "Style: Tag,Montserrat Black,40,&H00FFFFFF,&H00FFFFFF,&H002020D8,&H002020D8,0,0,0,0,100,100,2,0,3,14,0,7,60,60,70,1",
+             "Style: Src,Montserrat ExtraBold,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,9,60,60,80,1",
+             "Style: Hook,Montserrat Black,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,8,60,60,170,1",
+             "Style: Fact,Montserrat ExtraBold,48,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,0,0,3,18,0,5,70,70,10,1",
+             "Style: Cap,Montserrat Black,68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,250,1",
+             "Style: End,Montserrat ExtraBold,56,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,5,60,60,10,1",
              "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
         ts = zalip._ts
         es = zalip._esc
@@ -417,14 +441,13 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
             per = span / len(facts)
             for i, f in enumerate(facts):
                 a, b = t0 + i * per, t0 + (i + 1) * per - 0.15
-                L.append(f"Dialogue: 2,{ts(a)},{ts(b)},Fact,,0,0,0,,{{\\pos(540,1270)\\fad(150,150)\\t(0,180,\\fscx106\\fscy106)\\t(180,360,\\fscx100\\fscy100)}}{es(f)}")
-        for a, b, txt in _caption_events(words, lead):
-            L.append(f"Dialogue: 1,{ts(a)},{ts(b)},Cap,,0,0,0,,{es(txt)}")
+                L.append(f"Dialogue: 2,{ts(a)},{ts(b)},Fact,,0,0,0,,{{\\move(700,1270,540,1270,0,220)\\fad(120,150)}}{es(f)}")
+        for a, b, txt in _karaoke(words, lead):
+            L.append(f"Dialogue: 1,{ts(a)},{ts(b)},Cap,,0,0,0,,{txt}")
         cta = {"pt": "Segue pra mais notícias do futebol!"}.get(lang, "")
         L.append(f"Dialogue: 3,{ts(total - 2.2)},{ts(total)},End,,0,0,0,,{{\\pos(540,1500)\\fad(200,0)}}{es(cta)}")
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
-        if os.path.isfile(zalip.FONT_FILE):
-            shutil.copy(zalip.FONT_FILE, os.path.join(tmp, "fonts", "font.ttf"))
+        zalip.copy_fonts(tmp)
         with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
             f.write("\n".join(L) + "\n")
 
