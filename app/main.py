@@ -43,6 +43,19 @@ def _ffmpeg_dir():
     return os.path.join(ROOT, "ffmpeg")
 
 
+def _lite_pc():
+    """Слабый компьютер (старая Windows или 4 потока и меньше): окно без анимаций фона и размытия,
+    чтобы процессор доставался сборке видео."""
+    try:
+        if sys.platform == "win32" and sys.getwindowsversion().build < 15063:
+            return True
+    except Exception:
+        pass
+    return (os.cpu_count() or 8) <= 4
+
+
+LITE_PC = _lite_pc()
+
 # встроенные инструменты: ffmpeg и deno (нужен yt-dlp для YouTube)
 os.environ["PATH"] = os.pathsep.join([
     _ffmpeg_dir(),
@@ -1840,7 +1853,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(APP_DIR, "web", "index.html"), "rb") as f:
                 body = f.read().replace(b"__TOKEN__", TOKEN.encode()).replace(
                     b"__THEME__", (settings.get("theme") if settings.get("theme") in THEMES else "jungle").encode()).replace(
-                    b"__SIDE__", b"mini" if settings.get("sidebar") == "mini" else b"open")
+                    b"__SIDE__", b"mini" if settings.get("sidebar") == "mini" else b"open").replace(
+                    b"__LITE__", b"1" if LITE_PC else b"0")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
