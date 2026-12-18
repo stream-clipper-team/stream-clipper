@@ -503,7 +503,7 @@ def random_variants(base, n, rnd=None, platform=None):
         v = dict(base)
         v["speed"] = rnd.choice([0.96, 0.98, 1.0, 1.02, 1.04, 1.06] if yt else [0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
         # вшитый текст, который не закрываем, при отражении стал бы задом наперёд — тогда не отражаем
-        v["rotate"] = "hflip" if (rnd.random() < 0.5 and not base.get("no_flip")) else "none"
+        v["rotate"] = "none"   # без зеркала: отражённый ролик читается плохо (текст задом наперёд)
         v.pop("no_flip", None)
         v["look"] = rnd.choice(["none", "none", "warm", "cool", "cinema", "vivid", "retro"])
         if yt:
