@@ -383,7 +383,8 @@ def own_render_job(req):
         state["out_dir"] = out_dir
     opts = {k2: req.get(k2) for k2 in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain",
                                         "zoom", "jumpcut", "cover", "logo", "subs_y", "speed", "rotate", "inserts", "tweak",
-                                        "cover_img", "cover_pos", "cover_secs") if req.get(k2) is not None}
+                                        "cover_img", "cover_imgs", "cover_pos", "cover_secs") if req.get(k2) is not None}
+    pick_cover(opts, 0)
     apply_platform(opts, req.get("platform"), info)
     if req.get("use_assets"):
         for k2 in ("watermark", "wm_pos", "music", "music_vol"):
@@ -394,7 +395,16 @@ def own_render_job(req):
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
             "cover", "logo", "subs_y", "speed", "rotate", "inserts", "tweak",
             "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro",
-            "format", "audio", "overlays", "cover_img", "cover_pos", "cover_secs")
+            "format", "audio", "overlays", "cover_img", "cover_imgs", "cover_pos", "cover_secs")
+
+
+def pick_cover(o, i):
+    """Несколько картинок-превью: i-я вариация получает i-ю картинку (по кругу)."""
+    imgs = [x for x in (o.pop("cover_imgs", None) or []) if isinstance(x, str) and x]
+    if imgs:
+        o["cover_img"] = imgs[i % len(imgs)]
+
+
 PLATFORM_RU = {"tiktok": "TikTok / Reels / Shorts", "youtube": "YouTube"}
 
 
@@ -615,7 +625,8 @@ def variant_summary(o):
     if o.get("inserts"):
         parts.append(f"вставок: {len(o['inserts'])}")
     if o.get("cover_img") and o.get("cover_pos") in ("start", "end", "both"):
-        parts.append({"start": "превью в начале", "end": "превью в конце", "both": "превью в начале и в конце"}[o["cover_pos"]])
+        parts.append({"start": "превью в начале", "end": "превью в конце", "both": "превью в начале и в конце"}[o["cover_pos"]]
+                     + f" ({os.path.basename(o['cover_img'])})")
     if isinstance(o.get("logo"), dict):
         parts.append("свой логотип" if o["logo"].get("mode") == "replace" else "логотип размыт")
     return ", ".join(p for p in parts if p)
@@ -644,6 +655,7 @@ def own_variants_job(req):
                 state["queue"][k - 1]["status"] = "run"
             _on_log(f"Собираю вариант {k} из {len(variants)}", (k - 1) / len(variants))
             opts = {key: v.get(key) for key in OWN_KEYS if v.get(key) is not None}
+            pick_cover(opts, k - 1)
             apply_platform(opts, req.get("platform"), info)
             if v.get("use_assets"):
                 for key in ("watermark", "wm_pos", "music", "music_vol"):
@@ -912,7 +924,7 @@ def own_batch_job(paths, req):
                     for v in variants:
                         v["random_texts"] = True
                 base_opts = {k: req.get(k) for k in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette",
-                                                     "grain", "speed", "rotate", "cover_img", "cover_pos", "cover_secs")
+                                                     "grain", "speed", "rotate", "cover_img", "cover_imgs", "cover_pos", "cover_secs")
                              if req.get(k) is not None}
                 base_opts["inserts"] = inserts_for(req.get("inserts"), path)
                 mode = req.get("cover_mode", "blur")
@@ -940,6 +952,7 @@ def own_batch_job(paths, req):
                             o["rotate"] = "none"
                         use_assets = v.get("use_assets", use_assets)
                     o.pop("no_flip", None)
+                    pick_cover(o, vi)
                     apply_platform(o, req.get("platform"), info)
                     if use_assets:
                         for k in ("watermark", "wm_pos", "music", "music_vol"):
@@ -1377,11 +1390,12 @@ def pick_dialog(kind):
     filters = {
         "file": ("Видео и картинки|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.flv;*.ts;*.m4v;*.png;*.jpg;*.jpeg;*.webp;*.gif|Все файлы|*.*", "Выбери видео или картинку"),
         "image": ("Картинки|*.png;*.jpg;*.jpeg;*.webp|Все файлы|*.*", "Выбери логотип (лучше PNG с прозрачным фоном)"),
+        "images": ("Картинки|*.png;*.jpg;*.jpeg;*.webp|Все файлы|*.*", "Выбери картинки превью (можно несколько — по одной на вариацию)"),
         "video": ("Видео|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.flv;*.ts;*.m4v|Все файлы|*.*", "Выбери видео"),
         "audio": ("Музыка|*.mp3;*.wav;*.m4a;*.aac;*.ogg;*.flac;*.opus|Все файлы|*.*", "Выбери музыку"),
     }
-    multi = kind == "videos"
-    if multi:
+    multi = kind in ("videos", "images")
+    if kind == "videos":
         kind = "video"
     if kind in filters:
         flt, title = filters[kind]
