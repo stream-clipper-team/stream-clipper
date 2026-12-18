@@ -187,8 +187,14 @@ def analyze(path, work_dir, whisper="small", language=None, transcribe=True):
 def render_own(info, opts, out_path, sub_lines=None):
     from .render import render_clip, apply_line_edits, make_thumbnail
     from .editor import EDIT_CHARS
-    with open(info["words_file"], encoding="utf-8") as f:
-        words = json.load(f)
+    # файл с распознанной речью мог пропасть (например, видео заново отправили на анализ, пока шла
+    # сборка) — тогда собираем без новых субтитров, а не падаем на каждом варианте
+    try:
+        with open(info.get("words_file") or "", encoding="utf-8") as f:
+            words = json.load(f)
+    except (OSError, ValueError):
+        words = []
+        log("Файл с распознанной речью не найден — собираю без новых субтитров")
     if sub_lines is not None and words:
         words = apply_line_edits(words, sub_lines, EDIT_CHARS)
     media = {"src": info["path"], "headers": None, "audio_src": None, "audio_headers": None,
