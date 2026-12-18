@@ -64,6 +64,9 @@ os.environ["PATH"] = os.pathsep.join([
 ])
 os.environ["HF_HOME"] = os.path.join(DATA, "models")
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+# новый способ скачивания Hugging Face (Xet) на части сетей обрывается с «CAS Client Error» —
+# качаем модель обычным HTTPS
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ["PYTHONIOENCODING"] = "utf-8"
 
 sys.path.insert(0, APP_DIR)
