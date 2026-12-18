@@ -623,7 +623,42 @@ def make_bg(theme, rng):
     return (img.astype(np.float32) * shade).astype(np.uint8)
 
 
-_CTX = {"tmp": None, "cache": {}}
+_CTX = {"tmp": None, "cache": {}, "logos": {}}
+
+
+def load_logo(url):
+    """Герб клуба (PNG с прозрачностью) из ESPN, с кэшем на диске. None — если не вышло."""
+    import hashlib
+    import tempfile
+    import urllib.request
+    if not url or not str(url).startswith("https://"):
+        return None
+    d = os.path.join(tempfile.gettempdir(), "contentfarm_logos")
+    os.makedirs(d, exist_ok=True)
+    fn = os.path.join(d, hashlib.md5(url.encode()).hexdigest()[:16] + ".png")
+    if not os.path.isfile(fn) or os.path.getsize(fn) < 200:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = r.read()
+            if len(data) < 200:
+                return None
+            with open(fn, "wb") as fh:
+                fh.write(data)
+        except Exception:
+            return None
+    img = cv2.imread(fn, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    elif img.shape[2] == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+    a = img[..., 3]
+    ys, xs = np.where(a > 10)
+    if len(xs) < 20:
+        return None
+    return img[ys.min():ys.max() + 1, xs.min():xs.max() + 1]   # обрезаем пустые поля
 
 
 def text_sprite(text, size, color=(255, 255, 255), border=0, border_color=(0, 0, 0), font=FONT_BLACK):
@@ -676,7 +711,8 @@ def blit(img, spr, cx, cy, alpha=1.0):
 
 def ball_sprite(r, col, col2, label=None, soccer=False):
     """Объёмный шар: заливка, диагональная полоса второго цвета, тень-градиент, блик, обод, надпись."""
-    key = ("b", r, col, col2, label, soccer)
+    logo = None if soccer or not label else (_CTX.get("logos") or {}).get(label)
+    key = ("b", r, col, col2, label, soccer, logo is not None)
     c = _CTX["cache"]
     if key in c:
         return c[key]
@@ -695,6 +731,18 @@ def ball_sprite(r, col, col2, label=None, soccer=False):
             px, py = int(cx + R * 0.8 * math.cos(a)), int(cy + R * 0.8 * math.sin(a))
             cv2.circle(img, (px, py), int(R * 0.22), (28, 28, 28), -1, cv2.LINE_AA)
             cv2.line(img, (cx, cy), (px, py), (60, 60, 60), max(1, S * 2), cv2.LINE_AA)
+    elif logo is not None:
+        # герб клуба: белый диск, вокруг — обод цвета команды
+        img[:] = col
+        cv2.circle(img, (cx, cy), int(R * 0.84), (250, 250, 250), -1, cv2.LINE_AA)
+        lh, lw = logo.shape[:2]
+        k = R * 1.18 / max(lh, lw)
+        nl = cv2.resize(logo, (max(1, int(lw * k)), max(1, int(lh * k))), interpolation=cv2.INTER_AREA)
+        nh, nw = nl.shape[:2]
+        x0, y0 = cx - nw // 2, cy - nh // 2
+        al = nl[..., 3:4].astype(np.float32) / 255
+        roi = img[y0:y0 + nh, x0:x0 + nw]
+        img[y0:y0 + nh, x0:x0 + nw] = roi * (1 - al) + nl[..., :3].astype(np.float32) * al
     else:
         img[:] = col
         band = np.zeros((size, size), np.uint8)
@@ -706,6 +754,8 @@ def ball_sprite(r, col, col2, label=None, soccer=False):
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     dx, dy = (xx - (cx - R * 0.35)) / R, (yy - (cy - R * 0.4)) / R
     shade = np.clip(1.18 - 0.42 * np.sqrt(dx * dx + dy * dy), 0.45, 1.18)
+    if logo is not None:
+        shade = np.clip(1.06 - 0.2 * np.sqrt(dx * dx + dy * dy), 0.7, 1.06)
     img = np.clip(img * shade[..., None], 0, 255)
     # блик
     hl = np.zeros((size, size), np.uint8)
@@ -718,7 +768,7 @@ def ball_sprite(r, col, col2, label=None, soccer=False):
     img = img * (1 - rm)
     out = np.dstack([img.astype(np.uint8), mask])
     out = cv2.resize(out, (size // S, size // S), interpolation=cv2.INTER_AREA)
-    if label and not soccer:
+    if label and not soccer and logo is None:
         light = _lum(col) > 150 and _lum(col2) > 150
         ts = text_sprite(label, int(r * (0.62 if len(label) <= 3 else 0.48)), (20, 20, 20) if light else (255, 255, 255),
                          border=max(2, r // 14), border_color=(255, 255, 255) if light else (15, 15, 15))
@@ -1045,6 +1095,13 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
         write_wav(os.path.join(tmp, "a.wav"), audio)
 
         _CTX["tmp"], _CTX["cache"] = tmp, {}
+        _CTX["logos"] = {}
+        for side in ("home", "away"):
+            lg = load_logo(match.get(side + "_logo"))
+            if lg is not None:
+                ab = match.get(side + "_abbr") or match[side][:3].upper()
+                _CTX["logos"][ab] = lg
+                _CTX["logos"][ab[:3]] = lg
         bg = vignette(make_bg(theme, rng))
         scoreboard_panel(bg, colors)
         W, H = (1080, 1920)
@@ -1319,7 +1376,7 @@ def _draw_plinko(img, pl, t, theme, colors, labels):
             landed[d["bin"]] = k + 1
             x = pl.bin_x0 + d["bin"] * pl.bin_w + pl.bin_w / 2 + (k % 2) * 14 - 7
             y = 1525 - k * 30
-            draw_ball(img, x, y, 22, col, col2, None)
+            draw_ball(img, x, y, 22, col, col2, labels[d["team"]][:3] if (_CTX.get("logos") or {}).get(labels[d["team"]][:3]) is not None else None)
             continue
         # интерполяция по траектории
         j = 0

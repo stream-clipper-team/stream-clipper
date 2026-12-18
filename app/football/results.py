@@ -67,6 +67,7 @@ def record(data_dir, m, video_file, geo="BR"):
               "home": m["home"], "away": m["away"], "home_abbr": m.get("home_abbr"), "away_abbr": m.get("away_abbr"),
               "home_color": m.get("home_color"), "home_color2": m.get("home_color2"),
               "away_color": m.get("away_color"), "away_color2": m.get("away_color2"),
+              "home_logo": m.get("home_logo"), "away_logo": m.get("away_logo"),
               "match_date": m.get("date"), "when": m.get("when"),
               "made_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
               "pred": [int(m["score_home"]), int(m["score_away"])], "probs": m.get("probs"),
