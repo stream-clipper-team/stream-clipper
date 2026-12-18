@@ -137,12 +137,23 @@ def load_settings():
     return s
 
 
+def set_thumb_dir(s):
+    """Обложки роликов складываем в служебную папку «_work/thumbs», а не рядом с видео."""
+    try:
+        from clipper import render as _render
+        _render.THUMB_DIR = os.path.join(s["output_dir"], "_work", "thumbs")
+    except Exception:
+        traceback.print_exc()
+
+
 def save_settings(s):
+    set_thumb_dir(s)
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
         json.dump(s, f, ensure_ascii=False, indent=2)
 
 
 settings = load_settings()
+set_thumb_dir(settings)
 TOKEN = secrets.token_urlsafe(16)
 
 state_lock = threading.Lock()
@@ -1543,7 +1554,10 @@ def library():
                     info = {"kind": "concat", "title": "Склейка", "group": folder}
                 else:
                     info = {"kind": "other", "title": os.path.splitext(fn)[0], "group": folder if rel != "." else ""}
-            thumb = os.path.splitext(fp)[0] + ".jpg"
+            from clipper.render import thumb_path
+            thumb = thumb_path(fp)
+            if not (thumb and os.path.isfile(thumb)):
+                thumb = os.path.splitext(fp)[0] + ".jpg"   # старые ролики: картинка рядом с видео
             info.update(file=fp, name=fn, size=st.st_size, mtime=st.st_mtime,
                         thumb=thumb if os.path.isfile(thumb) else None)
             if not info.get("duration"):
@@ -1582,6 +1596,13 @@ def delete_videos(paths):
         if not (p and os.path.isfile(p) and inside(p, settings["output_dir"])):
             continue
         base = os.path.splitext(p)[0]
+        try:
+            from clipper.render import thumb_path
+            tp = thumb_path(p)
+            if tp and os.path.isfile(tp):
+                os.remove(tp)
+        except OSError:
+            pass
         for ext in ("", ".jpg", ".srt", ".words.json"):
             fp = p if ext == "" else base + ext
             try:
