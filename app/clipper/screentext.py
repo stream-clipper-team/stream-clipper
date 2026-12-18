@@ -404,14 +404,39 @@ def _box_bg(path, t, box):
     return "%02X%02X%02X" % tuple(med)
 
 
+def merge_lines(blocks, gap=0.025):
+    """Надпись в 2–3 строки даёт несколько соседних блоков — это одна надпись, а не несколько."""
+    bs = sorted(blocks, key=lambda b: b["y0"])
+    out = []
+    for b in bs:
+        p = out[-1] if out else None
+        if p and b["y0"] - p["y1"] <= gap and abs(b["change"] - p["change"]) < 0.3:
+            p.update(x0=min(p["x0"], b["x0"]), x1=max(p["x1"], b["x1"]), y1=max(p["y1"], b["y1"]),
+                     text_h=max(p["text_h"], b["text_h"]), score=max(p["score"], b["score"]),
+                     lines=p.get("lines", 1) + 1)
+        else:
+            out.append(dict(b))
+    return out
+
+
 def split_blocks(blocks):
     """Какой блок — субтитры (текст часто меняется), а какие — надписи (заголовок и т.п.).
     → (полоса субтитров (y0, y1) или None, остальные блоки)"""
-    subs = [b for b in blocks if b["change"] >= 0.15 and b["score"] >= 0.04]
+    subs = [b for b in blocks if b["change"] >= 0.1 and b["score"] >= 0.04]
     if not subs:
-        return None, list(blocks)
+        return None, merge_lines(list(blocks))
     sb = max(subs, key=lambda b: (b["change"], b["score"]))
-    return (sb["y0"], sb["y1"]), [b for b in blocks if b is not sb]
+    # субтитры в 2 строки дают 2 соседних блока — объединяем их в одну полосу
+    y0, y1, used = sb["y0"], sb["y1"], [sb]
+    grown = True
+    while grown:
+        grown = False
+        for b in subs:
+            if b not in used and b["y0"] <= y1 + 0.03 and b["y1"] >= y0 - 0.03:
+                y0, y1 = min(y0, b["y0"]), max(y1, b["y1"])
+                used.append(b)
+                grown = True
+    return (y0, y1), merge_lines([b for b in blocks if b not in used])
 
 
 def _grow_to_bar(path, t, box):
