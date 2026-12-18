@@ -48,6 +48,8 @@ def _parse_event(e, lid):
         out[side + "_abbr"] = (t.get("abbreviation") or out[side][:3]).upper()
         out[side + "_color"] = _hex(t.get("color"), "#2a6fdb" if side == "home" else "#d93a3a")
         out[side + "_color2"] = _hex(t.get("alternateColor"), "#ffffff")
+        logo = t.get("logo") or ((t.get("logos") or [{}])[0] or {}).get("href") or ""
+        out[side + "_logo"] = logo if str(logo).startswith("https://") else ""
         sc = teams[side].get("score")
         if isinstance(sc, dict):
             sc = sc.get("displayValue") or sc.get("value")

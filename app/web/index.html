@@ -1418,8 +1418,8 @@
     <h3 style="margin:0 0 4px">🎲 Залипалка</h3><div class="hint" style="margin:0 0 6px">Выбери матч в списке выше или впиши свой</div>
     <div class="lgrid">
       <div class="field full"><label>Матч</label><select id="zMatch" onchange="zFill()"></select></div>
-      <div class="field"><label>Хозяева</label><div class="inline"><input id="zH" type="text"><input id="zHc" type="color" value="#c8102e" style="max-width:56px" title="Цвет команды"></div></div>
-      <div class="field"><label>Гости</label><div class="inline"><input id="zA" type="text"><input id="zAc" type="color" value="#006437" style="max-width:56px" title="Цвет команды"></div></div>
+      <div class="field"><label>Хозяева</label><div class="inline"><input id="zH" type="text"><img id="zHl" alt="" style="display:none;width:40px;height:40px;object-fit:contain" title="Герб клуба — будет на шарике"><input id="zHc" type="color" value="#c8102e" style="max-width:56px" title="Цвет команды"></div></div>
+      <div class="field"><label>Гости</label><div class="inline"><input id="zA" type="text"><img id="zAl" alt="" style="display:none;width:40px;height:40px;object-fit:contain" title="Герб клуба — будет на шарике"><input id="zAc" type="color" value="#006437" style="max-width:56px" title="Цвет команды"></div></div>
       <div class="field"><label>Формат</label><select id="zFmt"></select></div>
       <div class="field"><label>Сколько роликов</label><input id="zN" type="number" min="1" max="10" value="2"></div>
     </div>
@@ -2264,9 +2264,17 @@ function zFromMatch(i) {
 }
 function zFill() {
   const i = +$("zMatch").value, m = FMATCHES[i];
-  if (m) { $("zH").value = m.home; $("zA").value = m.away; $("zHc").value = m.home_color || "#c8102e"; $("zAc").value = m.away_color || "#006437";
+  if (m) { $("zH").value = m.home; $("zA").value = m.away; $("zHc").value = m.home_color || "#c8102e"; $("zAc").value = zAwayColor(m);
+    [["zHl", m.home_logo], ["zAl", m.away_logo]].forEach(([id, u]) => { $(id).src = u || ""; $(id).style.display = u ? "" : "none"; });
     $("zSh").value = m.score_home; $("zSa").value = m.score_away; }
   zDraw();
+}
+function zAwayColor(m) {   // если цвета команд почти одинаковые — у гостей берём запасной цвет (как в самом ролике)
+  const rgb = h => { h = (h || "").replace("#", ""); return h.length === 6 ? [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)) : null; };
+  const d = (a, b) => a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : 999;
+  const h = rgb(m.home_color), a = rgb(m.away_color), a2 = rgb(m.away_color2);
+  if (d(h, a) < 90) return d(h, a2) >= 90 ? m.away_color2 : "#1e5adc";
+  return m.away_color || "#006437";
 }
 function zDraw() { const man = $("zAuto").value === "manual"; $("zSh").disabled = $("zSa").disabled = !man; }
 async function footZalip() {
@@ -2275,7 +2283,8 @@ async function footZalip() {
   if (!h || !a) { footToast("Впиши обе команды"); return; }
   const match = Object.assign({}, m0, { home: h, away: a, home_color: $("zHc").value, away_color: $("zAc").value,
     home_abbr: m0.home === h ? m0.home_abbr : h.slice(0, 3).toUpperCase(), away_abbr: m0.away === a ? m0.away_abbr : a.slice(0, 3).toUpperCase(),
-    home_full: m0.home === h ? m0.home_full : h, away_full: m0.away === a ? m0.away_full : a, league: m0.league || ($("fLeague").value || "bra1") });
+    home_full: m0.home === h ? m0.home_full : h, away_full: m0.away === a ? m0.away_full : a,
+    home_logo: m0.home === h ? m0.home_logo || "" : "", away_logo: m0.away === a ? m0.away_logo || "" : "", league: m0.league || ($("fLeague").value || "bra1") });
   const manual = $("zAuto").value === "manual" || !FMATCHES[i];
   const r = await api("/api/football/zalip", { geo: FGEO, match, score: manual ? [+$("zSh").value, +$("zSa").value] : [m0.score_home, m0.score_away],
     fmt: $("zFmt").value, variants: +$("zN").value, quality: $("zQ").value });
