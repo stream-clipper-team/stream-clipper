@@ -938,6 +938,39 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
         else:
             aout_label = "aout"
 
+        # картинка-обложка на 1–3 секунды в начале и/или в конце ролика: на YouTube её можно выбрать
+        # как превью прямо из кадров видео. Без concat (он копит кадры в памяти): ролик сдвигается
+        # паузой (tpad/adelay), а картинка на это время накладывается поверх
+        cimg = o.get("cover_img") or ""
+        cpos = o.get("cover_pos") or "off"
+        if cpos in ("start", "end", "both") and cimg and os.path.isfile(cimg):
+            cs = max(0.5, min(5.0, float(o.get("cover_secs") or 2)))
+            pre = cs if cpos in ("start", "both") else 0.0
+            post = cs if cpos in ("end", "both") else 0.0
+            full = total + pre + post
+            ci = len(inputs)
+            inputs.append(["-loop", "1", "-framerate", "30", "-t", f"{full + 1:.2f}", "-i", os.path.abspath(cimg)])
+            # картинка целиком по центру, по краям — она же, размытая (как рамка с фоном)
+            f.append(f"[{ci}:v]format=rgb24,split=2[cvb][cvf];"
+                     f"[cvb]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},gblur=sigma=30[cvb2];"
+                     f"[cvf]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease[cvf2];"
+                     f"[cvb2][cvf2]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[cvimg]")
+            on = []
+            if pre:
+                on.append(f"lt(t,{pre:.3f})")
+            if post:
+                on.append(f"gte(t,{pre + total:.3f})")
+            f.append(f"[{last}]setsar=1,format=yuv420p,tpad=start_duration={pre:.3f}:stop_duration={post:.3f}:"
+                     f"start_mode=add:stop_mode=add:color=black[cvpad];"
+                     f"[cvpad][cvimg]overlay=0:0:eof_action=pass:enable='{'+'.join(on)}'[cvout]")
+            aa = f"[{aout_label}]"
+            if pre:
+                aa += f"adelay={int(pre * 1000)}:all=1,"
+            aa += f"apad=whole_dur={full:.3f}[caout]"
+            f.append(aa)
+            last, aout_label = "cvout", "caout"
+            total = full
+
         cmd = ["ffmpeg", "-v", "error", "-y"]
         for i in inputs:
             cmd += i
