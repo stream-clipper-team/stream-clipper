@@ -1711,8 +1711,8 @@
           <div class="field"><label>Превью в ролике (обложка YouTube)</label><select id="oCovPos" onchange="drawCov()">
             <option value="off">Не добавлять</option><option value="start">В начале</option><option value="end">В конце</option>
             <option value="both">В начале и в конце</option></select></div>
-          <div class="field" id="oCovBox" style="display:none"><label>Картинка превью · сколько секунд</label>
-            <div class="inline"><input id="oCovImg" type="text" placeholder="Путь к картинке" onchange="saveCov()"><button class="btn small" onclick="pickCovImg()">Выбрать…</button>
+          <div class="field" id="oCovBox" style="display:none"><label>Картинки превью (можно несколько — по одной на вариацию) · секунд</label>
+            <div class="inline"><input id="oCovImg" type="text" placeholder="Выбери одну или несколько картинок" onchange="saveCov()"><button class="btn small" onclick="pickCovImg()">Выбрать…</button>
             <select id="oCovSecs" onchange="saveCov()" style="width:auto"><option value="1">1 с</option><option value="2" selected>2 с</option><option value="3">3 с</option></select></div></div>
           <div class="field"><label>Новые субтитры</label><select id="oSubs">
             <option value="tiktok">TikTok: подсветка слов</option><option value="classic">Классика</option>
@@ -2758,10 +2758,16 @@ function loadCov() {
   $("oCovBox").style.display = $("oCovPos").value === "off" ? "none" : "";
 }
 setTimeout(loadCov, 0);
-async function pickCovImg() { const r = await api("/api/pick", { kind: "image" }); if (r.path) { $("oCovImg").value = r.path; saveCov(); } }
+// несколько картинок хранятся в одном поле через « | » (в именах файлов Windows этого знака не бывает)
+async function pickCovImg() {
+  const r = await api("/api/pick", { kind: "images" });
+  const list = Array.isArray(r.path) ? r.path : (r.path ? [r.path] : []);
+  if (list.length) { $("oCovImg").value = list.join(" | "); saveCov(); }
+}
+function covList() { return $("oCovImg").value.split("|").map(x => x.trim()).filter(Boolean); }
 function covPayload() {
-  const pos = $("oCovPos").value;
-  return pos === "off" ? {} : { cover_pos: pos, cover_img: $("oCovImg").value.trim(), cover_secs: +$("oCovSecs").value };
+  const pos = $("oCovPos").value, imgs = covList();
+  return pos === "off" ? {} : { cover_pos: pos, cover_img: imgs[0] || "", cover_imgs: imgs, cover_secs: +$("oCovSecs").value };
 }
 function covImgMissing() {
   if ($("oCovPos").value !== "off" && !$("oCovImg").value.trim()) { alert("Выбери картинку превью или поставь «Не добавлять»"); return true; }
