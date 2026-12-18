@@ -516,7 +516,8 @@ def random_variants(base, n, rnd=None, platform=None):
         v["grain"] = rnd.random() < 0.35
         v["tweak"] = {"zoom": round(rnd.uniform(1.03, 1.10), 3),
                       "cx": round(rnd.uniform(0.15, 0.85), 2), "cy": round(rnd.uniform(0.15, 0.85), 2),
-                      "rot": round(rnd.choice([0, 0, 1]) * rnd.uniform(0.6, 1.6) * rnd.choice([-1, 1]), 2),
+                      # наклон кадра — самый тяжёлый эффект (до трети времени сборки); на слабом ПК не используем
+                      "rot": 0 if LITE_PC else round(rnd.choice([0, 0, 1]) * rnd.uniform(0.6, 1.6) * rnd.choice([-1, 1]), 2),
                       "bri": round(rnd.uniform(-0.03, 0.03), 3), "con": round(rnd.uniform(0.97, 1.06), 3),
                       "sat": round(rnd.uniform(0.94, 1.1), 3), "hue": round(rnd.uniform(-4, 4), 1)}
         # подача хука и концовки + разное начало и финал ролика
