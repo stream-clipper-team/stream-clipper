@@ -999,8 +999,27 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
 
 
 # ---------------------------------------------------------------- обложка
-def make_thumbnail(video_path, out_jpg, hint=None):
-    """Выбирает самый выразительный кадр (резкость × насыщенность) около пика и сохраняет JPG."""
+THUMB_DIR = None   # служебная папка обложек (…/_work/thumbs); задаёт main при старте
+
+
+def thumb_path(video_path):
+    """Где лежит обложка ролика: в служебной папке, а не рядом с видео (рядом картинка только путает)."""
+    import hashlib
+    if not THUMB_DIR:
+        return None
+    h = hashlib.md5(os.path.normcase(os.path.abspath(video_path)).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(THUMB_DIR, h + ".jpg")
+
+
+def make_thumbnail(video_path, out_jpg=None, hint=None):
+    """Выбирает самый выразительный кадр (резкость × насыщенность) около пика и сохраняет JPG
+    в служебную папку обложек (out_jpg оставлен для совместимости и не используется, если папка задана)."""
+    tp = thumb_path(video_path)
+    if tp:
+        os.makedirs(os.path.dirname(tp), exist_ok=True)
+        out_jpg = tp
+    if not out_jpg:
+        return None
     try:
         d = probe_duration(video_path)
     except Exception:
