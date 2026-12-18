@@ -564,12 +564,28 @@ def _overlay_texts(f, v, ovl, raw_w, raw_h, start, mapper, tmp):
             txt = _ass_escape(it["text"].strip())
             if it.get("caps"):
                 txt = txt.upper()
+            nl = max(1, int(b.get("lines") or 1))
             fs = max(14.0, th * 1.3)
             src = (it.get("src") or "").strip()
             if len(src) >= 3:   # размер как у оригинала: по ширине его строки
-                fs = max(fs, min(th * 3.0, (bw - 0.04 * raw_w) / (len(src) * CHW)))
+                fs = max(fs, min(th * 3.0, (bw - 0.04 * raw_w) / (len(src) / nl * CHW)))
             est = len(txt) * fs * CHW
-            if est > maxw:
+            if nl >= 2 and " " in txt:   # оригинал был в несколько строк — перевод переносим так же
+                ws = txt.split()
+                per = len(txt) / nl
+                parts, cur = [], ""
+                for wd in ws:
+                    if cur and len(cur) + 1 + len(wd) > per * 1.15 and len(parts) < nl - 1:
+                        parts.append(cur)
+                        cur = wd
+                    else:
+                        cur = (cur + " " + wd).strip()
+                parts.append(cur)
+                txt = "\\N".join(parts)
+                est = max(len(x) for x in parts) * fs * CHW
+            if est > maxw and "\\N" in txt:
+                fs *= maxw / est
+            elif est > maxw:
                 if est * 0.72 <= maxw or " " not in txt:
                     fs *= maxw / est
                 else:

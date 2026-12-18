@@ -145,6 +145,19 @@ def analyze(path, work_dir, whisper="small", language=None, transcribe=True):
               "-vf", "scale='min(720,iw)':-2", "-q:v", "4", preview], timeout=60)
     log("Ищу старые субтитры в кадре…")
     band = detect_sub_band(path, dur, w, h)
+    try:
+        # субтитры — это текст, который меняется; неподвижная надпись (заголовок сверху) — не субтитры
+        from . import screentext
+        blocks = screentext.find_text_blocks(path, dur, max_blocks=8)
+        if blocks:
+            sb, _ = screentext.split_blocks(blocks)
+            if sb:
+                band = (round(float(sb[0]), 4), round(float(sb[1]), 4))
+            elif band and any(b["change"] < 0.1 and b["score"] >= 0.04 and b["y0"] <= band[1] and b["y1"] >= band[0]
+                              for b in blocks):
+                band = None   # нашли только заголовок — его не трогаем
+    except Exception as e:
+        log(f"Уточнить полосу субтитров не удалось ({str(e)[:80]})")
     log("Нашла полосу субтитров" if band else "Вшитых субтитров не нашла — полосу можно указать вручную")
     log("Ищу логотип в кадре…")
     try:
