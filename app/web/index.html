@@ -523,7 +523,9 @@
   .opv .band span { position: absolute; right: 6px; top: -22px; font-size: 11px; background: #ffd166; color: #1a1a1a; padding: 1px 6px; border-radius: 6px; }
   .opv .lgbox { position: absolute; border: 2px dashed #4dd2ff; background: rgba(77,210,255,.2); cursor: move; touch-action: none; box-sizing: border-box; }
   .opv .lgbox span { position: absolute; left: -2px; top: -20px; font-size: 11px; background: #4dd2ff; color: #06202b; padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
-  .opv .lgbox i { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px; background: #4dd2ff; cursor: nwse-resize; }
+  .opv .lgbox i { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; border-radius: 4px; background: #4dd2ff; cursor: nwse-resize; }
+  .opv .lgbox.tiny i { display: none; }
+  .opv.logo-draw { cursor: crosshair; touch-action: none; }
   .ostep { display: none; } .ostep.on { display: block; }
 
   /* ---------- вкладки и библиотека ---------- */
@@ -1675,7 +1677,8 @@
 <div id="ownBg" class="modal-bg" onclick="if(event.target===this)closeOwn()">
   <div class="modal emodal">
     <div>
-      <div class="opv" id="opv"><img id="oImg" alt=""><div class="band" id="oBand" style="display:none"><span>старые субтитры</span></div><div class="lgbox" id="oLogo" style="display:none"><span>логотип — двигай, уголок — размер</span><i></i></div></div>
+      <div class="opv" id="opv"><img id="oImg" alt="" draggable="false"><div class="band" id="oBand" style="display:none"><span>старые субтитры</span></div><div class="lgbox" id="oLogo" style="display:none"><span>логотип</span><i></i></div></div>
+      <div class="hint" id="oLogoHint" style="display:none;margin-top:6px">🖱 Обведи логотип мышкой прямо на картинке — голубая рамка встанет туда. Рамку можно и перетащить.</div>
       <div class="hint" style="margin-top:8px" id="oInfo">Выбери видео — программа найдёт в нём вшитые субтитры и распознает речь.</div>
     </div>
     <div>
@@ -2722,6 +2725,10 @@ function drawLogo() {
   $("oLogoImgBox").style.display = m === "replace" ? "" : "none";
   if (m === "replace" && !$("oLogoImg").value) { try { $("oLogoImg").value = localStorage.getItem("cf_logo_img") || ""; } catch (e) {} }
   b.style.display = (OI && m !== "off") ? "block" : "none";
+  $("oLogoHint").style.display = b.style.display;
+  $("opv").classList.toggle("logo-draw", b.style.display === "block");
+  const pr = $("opv").getBoundingClientRect();
+  b.classList.toggle("tiny", pr.width > 0 && ((LOGO.x1 - LOGO.x0) * pr.width < 36 || (LOGO.y1 - LOGO.y0) * pr.height < 36));
   b.style.left = LOGO.x0 * 100 + "%"; b.style.top = LOGO.y0 * 100 + "%";
   b.style.width = (LOGO.x1 - LOGO.x0) * 100 + "%"; b.style.height = (LOGO.y1 - LOGO.y0) * 100 + "%";
   b.querySelector("span").style.top = LOGO.y0 < 0.08 ? "calc(100% + 4px)" : "-20px";
@@ -2740,9 +2747,26 @@ function logoImgMissing() {
   return false;
 }
 (function () {
-  const box = $("oLogo");
-  box.addEventListener("pointerdown", e => {
+  const box = $("oLogo"), pv = $("opv");
+  // обвести логотип мышкой на картинке: нажал, протянул, отпустил — рамка встаёт туда
+  pv.addEventListener("pointerdown", e => {
+    if (!pv.classList.contains("logo-draw") || box.contains(e.target)) return;
     e.preventDefault();
+    const pr = pv.getBoundingClientRect(), cl = v => Math.min(1, Math.max(0, v));
+    const ax = cl((e.clientX - pr.left) / pr.width), ay = cl((e.clientY - pr.top) / pr.height);
+    pv.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      const bx = cl((ev.clientX - pr.left) / pr.width), by = cl((ev.clientY - pr.top) / pr.height);
+      LOGO = { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
+      if (LOGO.x1 - LOGO.x0 < 0.02) LOGO.x1 = Math.min(1, LOGO.x0 + 0.02);
+      if (LOGO.y1 - LOGO.y0 < 0.02) LOGO.y1 = Math.min(1, LOGO.y0 + 0.02);
+      drawLogo();
+    };
+    const up = () => { pv.removeEventListener("pointermove", mv); pv.removeEventListener("pointerup", up); pv.removeEventListener("pointercancel", up); };
+    pv.addEventListener("pointermove", mv); pv.addEventListener("pointerup", up); pv.addEventListener("pointercancel", up);
+  });
+  box.addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation();
     const pr = $("opv").getBoundingClientRect(), resize = e.target.tagName === "I", st = { ...LOGO }, sx = e.clientX, sy = e.clientY;
     box.setPointerCapture(e.pointerId);
     const mv = ev => {
