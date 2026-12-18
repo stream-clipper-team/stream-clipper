@@ -20,6 +20,17 @@ def _stub_av():
         log(f"PyAV не загрузился ({str(e)[:80]}) — распознаю без него")
 
 
+def _model_cached(name):
+    """Скачана ли уже модель faster-whisper в кэш Hugging Face (data\\models)."""
+    import os
+    hub = os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    snaps = os.path.join(hub, f"models--Systran--faster-whisper-{name}", "snapshots")
+    try:
+        return any(os.path.isfile(os.path.join(snaps, d, "model.bin")) for d in os.listdir(snaps))
+    except OSError:
+        return False
+
+
 def _get_model(name, device):
     global _model
     if _model is None:
@@ -32,8 +43,12 @@ def _get_model(name, device):
             except Exception:
                 device = "cpu"
         compute = "float16" if device == "cuda" else "int8"
-        log(f"Загружаю модель распознавания речи «{name}» ({'видеокарта' if device == 'cuda' else 'процессор'}). "
-            "В первый раз она скачивается — это займёт пару минут…")
+        where = "видеокарта" if device == "cuda" else "процессор"
+        if _model_cached(name):
+            log(f"Загружаю модель распознавания речи «{name}» ({where}) — она уже скачана")
+        else:
+            log(f"Скачиваю модель распознавания речи «{name}» ({where}) — это один раз, около 500 МБ, "
+                "дальше она будет браться с диска…")
         try:
             _model = WhisperModel(name, device=device, compute_type=compute)
         except Exception as e:
