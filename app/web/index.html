@@ -513,6 +513,11 @@
   .tbox .tb button { height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line2); background: rgba(255,255,255,.03); cursor: pointer; font-size: 12px; }
   .tbox .tb button:hover { border-color: var(--cyan); }
   .egrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .thgrid { display: flex; flex-wrap: wrap; gap: 14px; }
+  .thcard { background: rgba(0,0,0,.25); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .thcard img { display: block; border-radius: 8px; cursor: zoom-in; }
+  .thcard .tt { height: 300px; } .thcard .yt { width: 360px; }
+  .thcard .row { display: flex; gap: 6px; flex-wrap: wrap; }
   .egrid .field input, .egrid .field select { height: 38px; }
   textarea.subs { width: 100%; min-height: 120px; border-radius: 12px; background: rgba(var(--deep-rgb), .7); border: 1px solid var(--line2); color: var(--text);
     padding: 10px 12px; font: 13px/1.6 "Segoe UI", system-ui, sans-serif; outline: none; resize: vertical; }
@@ -1090,6 +1095,8 @@
       <button class="nitem" data-pg="own" data-tip="Уникализация видео" onclick="showPage('own')"><span class="ni">🎨</span><span class="nl">Уникализация видео</span><i class="nb"></i></button>
       <button class="nitem" data-pg="loc" data-tip="Локализация" onclick="showPage('loc')"><span class="ni">🌍</span><span class="nl">Локализация</span><i class="nb"></i></button>
       <button class="nitem" data-pg="meta" data-tip="Убрать метаданные" onclick="showPage('meta')"><span class="ni">🧹</span><span class="nl">Убрать метаданные</span><i class="nb"></i></button>
+      <button class="nitem" data-pg="thumb" data-tip="Создание превью" onclick="showPage('thumb')"><span class="ni">🖼</span><span class="nl">Создание превью</span><i class="nb"></i></button>
+      <button class="nitem" data-pg="music" data-tip="Музыка с YouTube" onclick="showPage('music')"><span class="ni">🎵</span><span class="nl">Музыка с YouTube</span><i class="nb"></i></button>
       </div></div>
     </div>
     <div class="ngrp" data-grp="foot">
@@ -1502,6 +1509,48 @@
       <div class="hint" style="margin:0 auto 16px;max-width:560px">Программа сохранит их копии без метаданных в папку «Без метаданных». Сами видео не перекодируются: качество не меняется, работает быстро. Оригиналы остаются как были.</div>
       <button class="btn primary" onclick="stripMeta(this)">📁 Выбрать видео и очистить</button></div>
     <div class="hint" style="margin-top:14px">Совет: при создании клипов, вариаций, реакций и локализации есть своя галочка «🧹 Убрать метаданные» — тогда отдельно чистить не нужно.</div>
+  </div>
+</div>
+
+<div id="pageThumb" class="page">
+  <div class="phead"><div class="pi">🖼</div><div><h1>Создание превью</h1><p>ИИ рисует обложку для TikTok или YouTube по твоему описанию — потом её можно поставить в начало или конец ролика</p></div></div>
+  <div class="card">
+    <div class="field"><label>Что должно быть на превью (можно по-русски; текст для картинки пиши в кавычках)</label>
+      <textarea id="thPrompt" class="tc" rows="4" placeholder="Например: удивлённый болельщик сборной Бразилии смотрит в телефон со ставкой, огромный жёлтый текст «APOSTAS PROIBIDAS?», флаг Бразилии на фоне"></textarea></div>
+    <div class="egrid">
+      <div class="field"><label>Для какой площадки</label>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;padding-top:6px">
+          <label class="opt" style="display:inline-flex;margin:0;font-size:13px"><input type="checkbox" class="cb" id="thTT" checked><span class="sw"></span> TikTok / Reels / Shorts (9:16)</label>
+          <label class="opt" style="display:inline-flex;margin:0;font-size:13px"><input type="checkbox" class="cb" id="thYT"><span class="sw"></span> YouTube (16:9)</label></div></div>
+      <div class="field"><label>Сколько вариантов (на каждую площадку)</label><select id="thN">
+        <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
+    </div>
+    <div class="field" style="margin-top:12px"><label>Ключ OpenAI API (<a href="https://platform.openai.com/api-keys" target="_blank">получить</a>) · одна картинка ≈ 5 центов</label>
+      <input id="thKey" type="password" placeholder="sk-… — вставь один раз, программа запомнит"></div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="thGo" onclick="thumbGen()">🎨 Нарисовать превью</button></div>
+  </div>
+  <div id="thRes" style="display:none">
+    <div class="sect"><h2>Готовые превью</h2><div class="spacer"></div>
+      <button class="btn small" onclick="thumbUse(null, 'start')" title="Каждая вариация в «Уникализации видео» получит свою картинку">🎬 Все — в начало роликов</button>
+      <button class="btn small" onclick="openFolder(TH_DIR)">📂 Открыть папку</button></div>
+    <div id="thGrid" class="thgrid"></div>
+    <div class="hint" id="thHint" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<div id="pageMusic" class="page">
+  <div class="phead"><div class="pi">🎵</div><div><h1>Музыка с YouTube</h1><p>Достаёт звук из ролика по ссылке и сохраняет в MP3</p></div></div>
+  <div class="card">
+    <div class="field"><label>Ссылка на ролик YouTube (подойдут и другие сайты: TikTok, VK, SoundCloud…)</label>
+      <input id="muUrl" type="text" placeholder="https://www.youtube.com/watch?v=…" onkeydown="if(event.key==='Enter')musicGo()"></div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="muGo" onclick="musicGo()">🎵 Скачать MP3</button></div>
+    <div class="hint" style="margin-top:10px">Файл сохранится в папку «Музыка». Скачивай только то, что можно использовать: свою музыку или треки со свободной лицензией.</div>
+  </div>
+  <div id="muRes" class="card" style="display:none;margin-top:14px">
+    <div style="font-weight:600;margin-bottom:8px" id="muTitle"></div>
+    <audio id="muAudio" controls style="width:100%"></audio>
+    <div class="mfoot" style="margin-top:12px"><button class="btn small" onclick="musicAsBg()">🎶 Поставить фоновой музыкой</button>
+      <button class="btn small" onclick="reveal(MU_FILE)">📂 Показать файл</button></div>
   </div>
 </div>
 
@@ -1944,6 +1993,63 @@ async function pasteSrc() {
     if (t) { $("src").value = t; onSrcInput(); $("src").focus(); }
   } catch (e) { $("src").focus(); $("srcState").className = "chip bad"; $("srcState").textContent = "Нажми Ctrl+V в поле, чтобы вставить ссылку"; }
 }
+// ---------- превью (обложки) через OpenAI ----------
+let TH_FILES = [], TH_DIR = null;
+function waitJob(kind, onDone) {
+  const t = setInterval(async () => {
+    const st = await api("/api/state");
+    if (st.running) return;
+    clearInterval(t);
+    if (st.error) { alert(st.error); return; }
+    if (st.result && st.result.kind === kind) onDone(st.result.data, st);
+  }, 1500);
+}
+async function thumbGen() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  const platforms = [$("thTT").checked && "tiktok", $("thYT").checked && "youtube"].filter(Boolean);
+  if (!platforms.length) { alert("Выбери хотя бы одну площадку"); return; }
+  const r = await api("/api/previews", { prompt: $("thPrompt").value.trim(), platforms, count: +$("thN").value, openai_key: $("thKey").value.trim() });
+  if (r.error) { alert(r.error); return; }
+  $("thKey").value = ""; $("thGo").disabled = true; refresh();
+  waitJob("previews", d => { $("thGo").disabled = false; TH_DIR = d.dir; TH_FILES = TH_FILES.concat(d.files); drawThumbs(); });
+  setTimeout(() => { if (!S.running) $("thGo").disabled = false; }, 4000);
+}
+function drawThumbs() {
+  $("thRes").style.display = TH_FILES.length ? "" : "none";
+  $("thGrid").innerHTML = TH_FILES.slice().reverse().map(x => `<div class="thcard">
+    <img class="${x.platform === "youtube" ? "yt" : "tt"}" src="${media(x.file)}" data-f="${esc(x.file)}" onclick="reveal(this.dataset.f)" title="${esc(fileName(x.file))} — показать в папке">
+    <div class="row"><button class="btn small" data-f="${esc(x.file)}" onclick="thumbUse(this.dataset.f, 'start')">⏮ В начало ролика</button>
+      <button class="btn small" data-f="${esc(x.file)}" onclick="thumbUse(this.dataset.f, 'end')">В конец ⏭</button></div></div>`).join("");
+}
+// отдаём картинки в «Уникализацию видео» → поле «Превью в ролике»
+function thumbUse(file, pos) {
+  const imgs = file ? [file] : TH_FILES.map(x => x.file);
+  if (!imgs.length) return;
+  let c = {}; try { c = JSON.parse(localStorage.getItem("cf_cov") || "{}"); } catch (e) {}
+  c.pos = pos; c.img = imgs.join(" | "); c.secs = c.secs || "2";
+  try { localStorage.setItem("cf_cov", JSON.stringify(c)); } catch (e) {}
+  if (typeof loadCov === "function") loadCov();
+  $("thHint").textContent = `✓ ${imgs.length > 1 ? "Картинки (" + imgs.length + " шт.) поставлены" : "Картинка поставлена"} в «Уникализация видео» → «Превью в ролике» (${pos === "start" ? "в начале" : "в конце"}). Открой «Уникализацию» и собирай ролики.`;
+}
+// ---------- музыка с YouTube в MP3 ----------
+let MU_FILE = null;
+async function musicGo() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  const r = await api("/api/music", { url: $("muUrl").value.trim() });
+  if (r.error) { alert(r.error); return; }
+  $("muGo").disabled = true; refresh();
+  waitJob("music", d => {
+    $("muGo").disabled = false; MU_FILE = d.file;
+    $("muRes").style.display = ""; $("muTitle").textContent = "✓ " + fileName(d.file);
+    $("muAudio").src = media(d.file);
+  });
+  setTimeout(() => { if (!S.running) $("muGo").disabled = false; }, 4000);
+}
+async function musicAsBg() {
+  if (!MU_FILE) return;
+  await api("/api/settings", { music: MU_FILE }); refresh();
+  alert("Готово: этот трек будет фоновой музыкой там, где включено «Мой водяной знак и музыка»");
+}
 async function stripMeta(btn) {
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
   btn.disabled = true; const t = btn.textContent; btn.textContent = "Выбери видео…";
@@ -2061,7 +2167,7 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", meta: "pageMeta", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
@@ -2077,6 +2183,7 @@ function showPage(pg) {
   if (pg === "react") openReact();
   if (pg === "own" && !OWN_INIT) { OWN_INIT = true; openOwn(); }
   if (pg === "loc") initLoc();
+  if (pg === "thumb" && S && S.settings) $("thKey").placeholder = S.settings.openai_key ? "Ключ OpenAI сохранён — можно не вводить заново" : "sk-… — вставь один раз, программа запомнит";
   if (pg.startsWith("f") && pg.length > 4) initFoot(pg);
   try { localStorage.setItem("cf_page", pg); } catch (e) {}
   if (was !== pg) window.scrollTo({ top: 0 });
