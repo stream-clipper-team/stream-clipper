@@ -114,6 +114,7 @@ DEFAULTS = {
     "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
     "deepl_key": "",         # ключ DeepL API (Free) — перевод для локализации
+    "openai_key": "",        # ключ OpenAI API — рисовать превью (обложки) для TikTok / YouTube
     "eleven_voice": "",      # голос для дешёвой локализации (id готового голоса ElevenLabs)
     "loc_mode": "tts",       # локализация: tts — текст + готовый голос (дёшево) | dub — дубляж с клоном голоса (дорого)
     "sidebar": "open",       # меню слева: open | mini
@@ -1197,6 +1198,13 @@ def task_job(kind, fn, *args):
                 state["clips"] = [{"rank": 0, "file": res["file"], "title": os.path.basename(res["file"]),
                                    "timestamp": "", "start": 0, "end": res["duration"], "duration": res["duration"],
                                    "thumb": res.get("thumb"), "kind": "own", "format": res.get("format")}]
+            elif kind == "previews":
+                state["message"] = (f"Готово! Превью: {len(res['files'])} шт. → папка «Превью»"
+                                    if res["files"] else "Не получилось нарисовать превью")
+                state["out_dir"] = res["dir"]
+            elif kind == "music":
+                state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «Музыка»"
+                state["out_dir"] = os.path.dirname(res["file"])
             elif kind == "strip":
                 state["message"] = (f"Готово! Очищено файлов: {len(res['files'])} → папка «Без метаданных»"
                                     if res["files"] else "Ни один файл не удалось очистить")
@@ -1932,7 +1940,8 @@ class Handler(BaseHTTPRequestHandler):
                 st = dict(state)
                 st["log"] = list(state["log"])
                 st["clips"] = list(state["clips"])
-            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key", "deepl_key")}
+            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key", "deepl_key", "openai_key")}
+            st["settings"]["openai_key"] = bool((settings.get("openai_key") or "").strip())
             st["settings"]["eleven_key"] = bool((settings.get("eleven_key") or "").strip())  # только «есть ли ключ»
             st["settings"]["deepl_key"] = bool((settings.get("deepl_key") or "").strip())
             st["settings"]["has_ai_key"] = bool((settings.get("api_key") or "").strip())
@@ -2151,6 +2160,44 @@ class Handler(BaseHTTPRequestHandler):
                 args = ("recut", editor.recut, d, int(data["rank"]), ch)
             else:
                 args = ("concat", editor.concat, d, data.get("ranks") or [], data.get("transition", "fade"))
+            threading.Thread(target=task_job, args=args, daemon=True).start()
+            return self._json({"ok": True})
+
+        if u.path in ("/api/previews", "/api/music"):
+            if u.path == "/api/previews":
+                key = (data.get("openai_key") or "").strip()
+                if key:
+                    settings["openai_key"] = key
+                    save_settings(settings)
+                key = key or (settings.get("openai_key") or "").strip()
+                if not key:
+                    return self._json({"error": "Вставь ключ OpenAI API — один раз, программа запомнит"})
+                if not (data.get("prompt") or "").strip():
+                    return self._json({"error": "Опиши, что должно быть на превью"})
+                pls = [p for p in (data.get("platforms") or ["tiktok"]) if p in ("tiktok", "youtube")] or ["tiktok"]
+                n = max(1, min(6, int(data.get("count") or 1)))
+                out_dir = os.path.join(settings["output_dir"], "Превью")
+                print("Превью:", json.dumps({"prompt": data.get("prompt"), "platforms": pls, "count": n}, ensure_ascii=False))
+
+                def job(prompt=data.get("prompt"), pls=pls, n=n, key=key, out_dir=out_dir):
+                    from clipper.extras import generate_previews
+                    return {"files": generate_previews(prompt, pls, n, key, out_dir), "dir": out_dir}
+                args = ("previews", job)
+            else:
+                url = (data.get("url") or "").strip()
+                if not re.match(r"^https?://", url):
+                    return self._json({"error": "Вставь ссылку на ролик YouTube"})
+                print("Музыка:", url)
+
+                def job(url=url):
+                    from clipper.extras import download_music
+                    return download_music(url, os.path.join(settings["output_dir"], "Музыка"))
+                args = ("music", job)
+            with state_lock:
+                if state["running"]:
+                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
+                state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
+                             error=None, out_dir=None, started=time.time(), finished=None, queue=[], task=args[0])
             threading.Thread(target=task_job, args=args, daemon=True).start()
             return self._json({"ok": True})
 
