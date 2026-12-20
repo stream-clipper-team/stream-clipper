@@ -349,6 +349,11 @@
   .vsum .vInfo { font-size: 13.5px; color: var(--muted); } .vsum .vEdit { margin-left: auto; font-size: 13px; color: var(--tint); text-decoration: underline; }
   details.vcard[open] .vEdit { display: none; }
   #zCard.flash { animation: zflash 1.2s ease; }
+  .blist { display: grid; gap: 6px; margin: 6px 0 12px; max-height: 320px; overflow: auto; }
+  .brow { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.04); cursor: pointer; }
+  .brow .why { opacity: .6; font-size: 12px; }
+  .brow input[type=number] { width: 54px; }
+  .brow .bsc { display: flex; gap: 4px; align-items: center; }
   @keyframes zflash { 0% { box-shadow: 0 0 0 0 rgba(var(--acc-rgb), .0); } 30% { box-shadow: 0 0 0 4px rgba(var(--acc-rgb), .7); } 100% { box-shadow: 0 0 0 0 rgba(var(--acc-rgb), 0); } }
   .fgeo { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
   .fgeo select { min-width: 210px; width: auto; }
@@ -1436,9 +1441,23 @@
       <div class="field"><label>Качество видео</label><select id="zQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
     <div class="mfoot"><button class="btn primary" id="zGo" onclick="footZalip()">🎲 Сделать ролик</button></div>
   </div>
+  <div class="card" id="bCard">
+    <h3 style="margin:0 0 4px">🎱 A Bolinha Decide</h3><div class="hint" style="margin:0 0 6px">Залипательный ролик на весь тур: по шарику на каждую команду катятся по неоновой трассе (штырьки, горки, мельницы, пинбол). Прошёл через GOL — гол его команде. Отметь 2–6 матчей</div>
+    <div id="bList" class="blist hint">Сначала загрузятся матчи выше</div>
+    <div class="lgrid">
+      <div class="field"><label>Заголовок</label><input id="bTitle" type="text" placeholder="A BOLINHA DECIDE"></div>
+      <div class="field"><label>Подзаголовок (лига, тур)</label><input id="bSub" type="text" placeholder="PAULISTÃO · 1ª RODADA"></div>
+      <div class="field"><label>Кто решает счёт</label><select id="bMode" onchange="bDraw()"><option value="agent">Шарики ведём к прогнозу агента</option><option value="physics">Честная физика — как упадут</option><option value="manual">Свой счёт</option></select></div>
+      <div class="field"><label>Сколько роликов (разные трассы и цвета)</label><input id="bN" type="number" min="1" max="6" value="1"></div>
+      <div class="field"><label>Качество видео</label><select id="bQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
+      <div class="field"><label>Музыка</label><select id="bMus"><option value="1">Фоновый бит + звуки</option><option value="0">Только звуки</option></select></div>
+    </div>
+    <div class="mfoot"><button class="btn primary" id="bGo" onclick="footBolinha()">🎱 Сделать ролик</button></div>
+  </div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
   <div id="zRes"></div>
+  <div id="bRes"></div>
   <details class="card fmore"><summary>🔎 Ручной прогноз любого матча</summary>
     <div class="lgrid" style="margin-top:10px">
       <div class="field"><label>Лига</label><select id="fLeague" onchange="footLoad()"></select></div>
@@ -2257,7 +2276,7 @@ async function footPoll() {
   const st = await api("/api/state").catch(() => null);
   if (!st) return;
   const box = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .fprog");
-  const isFoot = ["zalip", "news", "autopilot", "proof"].includes(st.task);
+  const isFoot = ["zalip", "bolinha", "news", "autopilot", "proof"].includes(st.task);
   if (box) {
     if (st.running && isFoot) {
       box.style.display = ""; box.querySelector(".fprog-msg").textContent = st.message || "…";
@@ -2268,12 +2287,13 @@ async function footPoll() {
       box.querySelector(".fprog-bar i").style.width = st.error ? "0" : "100%";
     }
   }
-  ["aGo", "zGo", "nGo", "cGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
+  ["aGo", "zGo", "bGo", "nGo", "cGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
   if (!st.running && st.result && st.result.kind && st.finished !== FLAST_RESULT && isFoot) {
     FLAST_RESULT = st.finished;
     const d = st.result.data, k = st.result.kind;
     if (k === "autopilot") $("aRes").innerHTML = autoReport(d);
     if (k === "zalip") $("zRes").innerHTML = vidCards(d.videos, "z", d.folder);
+    if (k === "bolinha") $("bRes").innerHTML = vidCards(d.videos, "b", d.folder);
     if (k === "news") $("nRes").innerHTML = vidCards(d.videos, "n", d.folder);
     if (k === "proof") { $("cRes").innerHTML = vidCards(d.videos, "c", d.folder); footCheck(false); }
   }
@@ -2354,7 +2374,7 @@ async function footFixtures(force) {
       <div>интерес ${m.interest}<div class="why">${esc((m.why || []).join(", "))}</div></div>
       <div><button class="btn small primary" onclick="zFromMatch(${i})">🎲 Сделать ролик</button></div></div>`).join("")
     : `<div class="hint">Матчей не найдено. Попробуй «неделя» или «Топ-лиги мира».</div>`;
-  zFillList();
+  zFillList(); bFillList();
   return FMATCHES;
 }
 function zFillList() {
@@ -2363,6 +2383,35 @@ function zFillList() {
     FMATCHES.map((m, i) => `<option value="${i}">${esc(m.when)} · ${esc(m.home)} x ${esc(m.away)} (${esc(m.league_name)}) → ${esc(m.score)}</option>`).join("");
   if (FMATCHES.length && $("zMatch").value === "-1") $("zMatch").value = "0";
   zFill();
+}
+// --- A Bolinha Decide
+function bFillList() {
+  if (!$("bList")) return;
+  if (!FMATCHES.length) { $("bList").innerHTML = `<div class="hint">Матчей нет — обнови список выше</div>`; return; }
+  const lg0 = FMATCHES[0].league_name;
+  $("bList").innerHTML = FMATCHES.map((m, i) => `<label class="brow"><input type="checkbox" class="bChk" value="${i}" ${i < 4 && m.league_name === lg0 ? "checked" : ""} onchange="bDraw()">
+    <div><b>${esc(m.home)} x ${esc(m.away)}</b><div class="why">${esc(m.when)} · ${esc(m.league_name)} · прогноз ${esc(m.score).replace("-", ":")}</div></div>
+    <div class="bsc"><input type="number" class="bSh" min="0" max="4" value="${Math.min(4, m.score_home)}"><span>:</span><input type="number" class="bSa" min="0" max="4" value="${Math.min(4, m.score_away)}"></div></label>`).join("");
+  if (!$("bSub").value) $("bSub").placeholder = (lg0 || "").toUpperCase();
+  bDraw();
+}
+function bDraw() {
+  const man = $("bMode").value === "manual";
+  document.querySelectorAll("#bList .bsc").forEach(e => { e.style.display = man ? "" : "none"; });
+  const n = document.querySelectorAll(".bChk:checked").length;
+  $("bGo").textContent = n >= 2 && n <= 6 ? `🎱 Сделать ролик (${n} матча)` : "🎱 Отметь 2–6 матчей";
+}
+async function footBolinha() {
+  const rows = [...document.querySelectorAll("#bList .brow")].filter(r => r.querySelector(".bChk").checked);
+  if (rows.length < 2 || rows.length > 6) { footToast("Отметь от 2 до 6 матчей"); return; }
+  const man = $("bMode").value === "manual";
+  const matches = rows.map(r => { const m = Object.assign({}, FMATCHES[+r.querySelector(".bChk").value]);
+    m.away_color = zAwayColor(m);
+    if (man) { m.score_home = +r.querySelector(".bSh").value; m.score_away = +r.querySelector(".bSa").value; }
+    return m; });
+  const r = await api("/api/football/bolinha", { geo: FGEO, matches, mode: $("bMode").value, title: $("bTitle").value,
+    subtitle: $("bSub").value || $("bSub").placeholder, variants: +$("bN").value, quality: $("bQ").value, music: $("bMus").value === "1" });
+  if (r.error) return vNeed(r); $("bRes").innerHTML = ""; footToast("Катаю шарики…");
 }
 function zFromMatch(i) {
   $("zMatch").value = String(i); zFill();
