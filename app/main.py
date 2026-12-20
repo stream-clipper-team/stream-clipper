@@ -464,7 +464,7 @@ SUB_SCHEMES = [
     ("белые на фиолетовой плашке", "FFFFFF", "FFE500", "6A2BD8", True),
 ]
 SUB_POS_RU = {0.45: "по центру", 0.58: "чуть ниже центра", 0.66: "ниже центра", 0.74: "внизу", 0.82: "в самом низу"}
-INTRO_RU = {"fade": "старт из чёрного", "flash": "старт со вспышкой", "zoom": "старт с отъездом"}
+INTRO_RU = {"pulse": "толчок в начале", "flash": "вспышка в начале", "zoom": "старт с отъездом"}
 
 
 def _deck(items, rnd):
@@ -495,7 +495,7 @@ def random_variants(base, n, rnd=None, platform=None):
     schemes = _deck(range(len(SUB_SCHEMES)), rnd)
     places = _deck([0.80, 0.85, 0.89] if yt else list(SUB_POS_RU), rnd)
     sizes = _deck([0.85, 0.95, 1.05, 1.15], rnd)
-    intros = _deck(["none", "fade", "flash", "zoom"], rnd)
+    intros = _deck(["none", "pulse", "flash", "zoom"], rnd)
     hook_pos = _deck(["top", "upper"] if yt else ["top", "upper", "top", "center"], rnd)
     starts = _deck([0, 0.25, 0.5, 0.8, 1.1, 1.4] if yt else [0, 0.15, 0.3, 0.45, 0.6, 0.8], rnd)
     pitches = _deck([-3.5, -2.5, -1.5, 1.5, 2.5, 3.5], rnd)
