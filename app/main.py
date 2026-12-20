@@ -464,7 +464,7 @@ SUB_SCHEMES = [
     ("белые на фиолетовой плашке", "FFFFFF", "FFE500", "6A2BD8", True),
 ]
 SUB_POS_RU = {0.45: "по центру", 0.58: "чуть ниже центра", 0.66: "ниже центра", 0.74: "внизу", 0.82: "в самом низу"}
-INTRO_RU = {"pulse": "толчок в начале", "flash": "вспышка в начале", "zoom": "старт с отъездом"}
+INTRO_RU = {"fade": "старт из чёрного", "flash": "старт со вспышкой", "zoom": "старт с отъездом"}
 
 
 def _deck(items, rnd):
@@ -495,7 +495,7 @@ def random_variants(base, n, rnd=None, platform=None):
     schemes = _deck(range(len(SUB_SCHEMES)), rnd)
     places = _deck([0.80, 0.85, 0.89] if yt else list(SUB_POS_RU), rnd)
     sizes = _deck([0.85, 0.95, 1.05, 1.15], rnd)
-    intros = _deck(["none", "pulse", "flash", "zoom"], rnd)
+    intros = _deck(["none", "fade", "flash", "zoom"], rnd)
     hook_pos = _deck(["top", "upper"] if yt else ["top", "upper", "top", "center"], rnd)
     starts = _deck([0, 0.25, 0.5, 0.8, 1.1, 1.4] if yt else [0, 0.15, 0.3, 0.45, 0.6, 0.8], rnd)
     pitches = _deck([-3.5, -2.5, -1.5, 1.5, 2.5, 3.5], rnd)
@@ -1823,6 +1823,48 @@ def zalip_job(prog, req):
     return {"videos": res, "folder": out_dir}
 
 
+def bolinha_job(prog, req):
+    """«A Bolinha Decide»: несколько матчей тура — шарики катятся по неоновой трассе, проход через GOL = гол."""
+    from football import bolinha, autopilot
+    from football.leagues import GEOS
+    geo = req.get("geo") or "BR"
+    matches = [dict(m) for m in (req.get("matches") or [])][:6]
+    if len(matches) < 2:
+        raise ValueError("Выбери хотя бы 2 матча")
+    mode = req.get("mode") or "agent"           # agent — прогноз агента, physics — как решат шарики, manual — свой счёт
+    scores = None
+    if mode == "manual":
+        scores = [(int(m.get("score_home") or 0), int(m.get("score_away") or 0)) for m in matches]
+    elif mode == "agent":
+        scores = []
+        for m in matches:
+            if m.get("score_home") is None:
+                from football import get_predictor
+                from football.leagues import LEAGUES
+                lg = m.get("league") or "bra1"
+                r = get_predictor(lg, DATA).predict(m.get("home_full") or m["home"], m.get("away_full") or m["away"],
+                                                    _odds(m.get("odds")), newcomer=LEAGUES.get(lg, {}).get("small"))
+                m["score_home"], m["score_away"], m["probs"] = r["score_home"], r["score_away"], r["probs"]
+            scores.append((min(4, int(m["score_home"])), min(4, int(m["score_away"]))))
+    n = max(1, min(6, int(req.get("variants") or 1)))
+    out_dir = _foot_dir("Болинья")
+    title = (req.get("title") or "").strip() or None
+    sub_ = (req.get("subtitle") or "").strip()
+    res = []
+    for i in range(n):
+        path = os.path.join(out_dir, f"A Bolinha Decide - {autopilot.safe(sub_ or matches[0]['home'], 30)} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        r = bolinha.make_video(matches, path, scores=scores, title=title, subtitle=sub_, lang=GEOS[geo]["lang"],
+                               quality=req.get("quality", "std"), music=req.get("music", True),
+                               progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n),
+                               log=lambda msg: None)
+        sc = r["scores"]
+        r["match"] = (title or "A Bolinha Decide") + (" · " + sub_ if sub_ else "")
+        r["score"] = ", ".join(f"{m['home']} {h}x{a} {m['away']}" for m, (h, a) in zip(matches, sc))
+        r["caption"] = bolinha.caption(matches, sc, sub_, GEOS[geo]["lang"])
+        res.append(r)
+    return {"videos": res, "folder": out_dir}
+
+
 def news_job(prog, req):
     from football import news
     geo = req.get("geo") or "BR"
@@ -1863,8 +1905,8 @@ def autopilot_job(prog, req):
     return autopilot.run(geo, settings["output_dir"], DATA, settings, req.get("opts") or {}, log=print, progress=prog)
 
 
-def _start_foot(kind, fn, req):
-    if settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
+def _start_foot(kind, fn, req, need_voice=True):
+    if need_voice and settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
         return {"error": "Нет ключа ElevenLabs — ролики будут без голоса. Вставь ключ в блоке «🎙 Голос» "
                          "или сними галочку «С голосом».", "need_key": True}
     with state_lock:
@@ -2089,6 +2131,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(_start_foot("proof", proof_job, data))
                 if u.path == "/api/football/zalip":
                     return self._json(_start_foot("zalip", zalip_job, data))
+                if u.path == "/api/football/bolinha":
+                    return self._json(_start_foot("bolinha", bolinha_job, data, need_voice=False))
                 if u.path == "/api/football/news_make":
                     return self._json(_start_foot("news", news_job, data))
                 if u.path == "/api/football/autopilot":
