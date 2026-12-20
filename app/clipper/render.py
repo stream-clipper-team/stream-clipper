@@ -862,11 +862,14 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             last = "zm"
 
         intro = o.get("intro") or "none"
-        if intro == "fade":        # из чёрного
-            f.append(f"[{last}]fade=t=in:st=0:d=0.45[it]")
+        # Первый кадр всегда — обычная картинка: по нему площадки и проводник делают превью,
+        # поэтому никаких стартов из белого или чёрного.
+        if intro in ("pulse", "fade"):   # толчок: через полсекунды кадр коротко приближается и возвращается
+            z = "(1+0.07*max(0\\,1-abs(t-0.55)/0.22))"
+            f.append(f"[{last}]scale=w='trunc(iw*{z}/2)*2':h='trunc(ih*{z}/2)*2':eval=frame,crop={out_w}:{out_h}[it]")
             last = "it"
-        elif intro == "flash":     # вспышка
-            f.append(f"[{last}]fade=t=in:st=0:d=0.3:color=white[it]")
+        elif intro == "flash":     # короткая вспышка на 0,35 с — не на первом кадре
+            f.append(f"[{last}]eq=brightness='0.6*max(0\\,1-abs(t-0.35)/0.12)':eval=frame[it]")
             last = "it"
         elif intro == "zoom":      # начинается приближенным и плавно отъезжает
             z = "(1+0.12*pow(max(0\\,1-t/0.7)\\,2))"
