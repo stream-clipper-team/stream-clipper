@@ -25,7 +25,7 @@ def voice_cfg(settings: dict, data_dir: str | None = None, required=True):
     key = (settings.get("eleven_key") or "").strip()
     if not key:
         if required:
-            raise NoVoiceKey("Нет ключа ElevenLabs — без него не будет голоса. Вставь ключ в блоке «Голос» "
+            raise NoVoiceKey("Нет ключа ElevenLabs — без него не будет голоса. Добавь ключ в ⚙ Настройках программы "
                              "(elevenlabs.io → Developers → API Keys) или сними галочку «С голосом».")
         return None
     return {"key": key, "voice": settings.get("news_voice") or settings.get("eleven_voice") or DEFAULT_VOICE,

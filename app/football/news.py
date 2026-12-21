@@ -90,6 +90,9 @@ FIGHT_WORDS = ["ksw", "ufc", "mma", "fame", "prime mma", "clout", "oktagon", "hi
 FIGHT_HOT = ["nokaut", "ko ", "oficjalnie", "zestawienie", "walka wieczoru", "pas", "mistrz", "rewanż", "skandal", "afera",
              "kontuzj", "odwoł", "ogłosi", "hit", "debiut", "powrót", "wraca", "ufc", "ksw", "fame", "zwycięst", "pokonał",
              "chalidow", "pudzian", "błachowicz", "szpilka", "usyk", "fury"]
+FIGHT_HOT_PT = ["nocaute", "nocauteia", "finaliza", "cinturão", "campeão", "revanche", "polêmica", "oficial", "anuncia",
+                "lesão", "volta", "retorno", "luta principal", "poatan", "pereira", "do bronx", "pantoja", "borrachinha", "ufc"]
+FIGHT_COLD_PT = ["onde assistir", "horário", "ao vivo", "transmissão", "palpites", "odds", "galeria", "ingressos"]
 FIGHT_COLD = ["transmisja", "gdzie oglądać", "o której", "stream", "kursy", "zakłady", "typy bukmacherów", "quiz", "galeria"]
 
 
@@ -136,8 +139,9 @@ def collect(geo="BR", hours=30, limit=40):
         text = _key(main["title"] + " " + main["summary"])
         s = 2.0 * (len({x["source"] for x in c["items"]}) - 1)
         if fights:
-            s += 3.0 + sum(1.2 for w in FIGHT_HOT if _key(w) in text)
-            s -= sum(6 for w in FIGHT_COLD if _key(w) in text)
+            hot, cold = (FIGHT_HOT_PT, FIGHT_COLD_PT) if g["lang"] == "pt" else (FIGHT_HOT, FIGHT_COLD)
+            s += 3.0 + sum(1.2 for w in hot if _key(w) in text)
+            s -= sum(6 for w in cold if _key(w) in text)
         else:
             s += sum(1.2 for w in HOT if w in text)
             s -= sum(6 for w in COLD if re.search(r"\b" + re.escape(w) + r"\b", text))
@@ -281,7 +285,7 @@ co może się teraz wydarzyć → pytanie, które dzieli komentujących. Każde 
 i bez powtarzania tytułu. Tytuł posta ma budzić ciekawość, ale nie kłamać.
 """
 
-TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE"]
+TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE", "NOCAUTE", "CINTURÃO"]
 TAGS_PL = ["PILNE", "OFICJALNIE", "HIT", "SKANDAL", "NOKAUT", "WALKA", "GALA", "SENSACJA"]
 
 SCRIPT_PROMPT_FIGHT = """Jesteś scenarzystą wiralowego kanału o sportach walki (MMA, KSW, UFC, boks, freak fighty) na TikTok/Reels/Shorts, język: {lang_name}.
@@ -313,6 +317,14 @@ Zajawka: {summary}
 Tekst:
 {text}
 """
+
+
+SCRIPT_PROMPT_FIGHT_PT = SCRIPT_PROMPT.replace("notícias de futebol", "notícias de lutas (MMA, UFC, boxe)") \
+    .replace("misturando amplas (futebol) e específicas (nomes de clubes/jogadores)",
+             "misturando amplas (mma, ufc, lutas) e específicas (nomes dos lutadores)") \
+    .replace("'ENDRICK NO MILAN?'", "'POATAN VOLTA?'") \
+    .replace("'O Milan quer o Endrick, e o Real Madrid está travando tudo.'", "'O Poatan quer a revanche, e o UFC está travando tudo.'") \
+    .replace("BOMBA, URGENTE, OFICIAL, POLÊMICA, EXCLUSIVO, MERCADO, CRISE ou RECORDE", "BOMBA, URGENTE, OFICIAL, POLÊMICA, EXCLUSIVO, NOCAUTE, CINTURÃO ou RECORDE")
 
 
 def _guess_tag(t, lang="pt"):
@@ -361,7 +373,8 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
     summary = art.get("description") or item.get("summary") or ""
     text = art.get("text") or ""
     if api_key:
-        prompt = (SCRIPT_PROMPT_FIGHT if g.get("sport") == "fights" else SCRIPT_PROMPT).format(
+        fp = SCRIPT_PROMPT_FIGHT_PT if g["lang"] == "pt" else SCRIPT_PROMPT_FIGHT
+        prompt = (fp if g.get("sport") == "fights" else SCRIPT_PROMPT).format(
             lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])
         deep = DEEP_PL if g["lang"] == "pl" else DEEP_PT
         js = None
@@ -407,7 +420,8 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
             "script": hook_line + " Segundo o " + item["source"] + ": " + " ".join(script) + " E aí, o que você acha?",
             "number": {"value": num, "label": ""}, "quote": quote, "quote_by": "", "facts": facts[:3],
             "question": "O que você acha?", "title": title[:90], "description": summary[:200],
-            "hashtags": ["futebol", "noticias", "futebolbrasileiro", "mercadodabola", "fyp"], "by": "template"}
+            "hashtags": ["mma", "ufc", "lutas", "noticias", "fyp"] if g.get("sport") == "fights" else
+            ["futebol", "noticias", "futebolbrasileiro", "mercadodabola", "fyp"], "by": "template"}
 
 
 # ----------------------------- видео -----------------------------
