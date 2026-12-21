@@ -1108,7 +1108,6 @@
 <aside class="side" id="side">
   <div class="side-head"><button class="side-tog" onclick="toggleSide()" title="Свернуть / развернуть меню">❮</button></div>
   <nav class="nav">
-    <button class="nitem nset" data-pg="settings" data-tip="Настройки программы" onclick="showPage('settings')"><span class="ni">⚙️</span><span class="nl">Настройки</span><i class="nb" id="setBadge"></i></button>
     <div class="ngrp" data-grp="create">
       <button class="ngh" data-tip="Создание" onclick="toggleGrp('create')"><span class="ni">✨</span><span class="nl">Создание</span><i class="chev">›</i></button>
       <div class="ngb"><div class="ngb-in">
@@ -1154,6 +1153,7 @@
   </nav>
   <div class="side-foot">
     <button class="nitem" data-tip="Оформление" onclick="toggleThemes(event)"><span class="ni"><i class="theme-dot" id="themeFab"></i></span><span class="nl">Оформление</span></button>
+    <button class="nitem" data-pg="settings" data-tip="Настройки программы" onclick="showPage('settings')"><span class="ni">⚙️</span><span class="nl">Настройки</span><i class="nb" id="setBadge"></i></button>
   </div>
 </aside>
 <div class="theme-pop" id="themePop" onclick="event.stopPropagation()"><h4>Оформление программы</h4><div class="theme-grid" id="themeGrid"></div></div>
