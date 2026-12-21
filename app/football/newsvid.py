@@ -696,9 +696,9 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
             shake_at.append(a + 0.15)
     for a_, b_, txt in karaoke:
         ev(a_, b_, "Cap", txt, 1)
-    question = (sc.get("question") or {"pl": "Co o tym myślisz?"}.get(lang, "O que você acha?")).upper()
+    question = (sc.get("question") or {"pl": "Co o tym myślisz?", "en": "What do you think?"}.get(lang, "O que você acha?")).upper()
     ev(end_t, total, "Ask", f"{{\\pos(540,800){pop}}}{es(question)}", 4)
-    cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ"}.get(lang, "")
+    cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ", "en": "COMMENT & FOLLOW FOR MORE"}.get(lang, "")
     ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)
     zalip.copy_fonts(tmp)
     with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:

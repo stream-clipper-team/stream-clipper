@@ -83,6 +83,14 @@ def _tokens(t):
     return {w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 3}
 
 
+HOT_EN = ["signs", "signing", "agree", "deal", "bid", "transfer", "official", "confirmed", "sacked", "sack", "injury",
+          "injured", "surgery", "ruled out", "bombshell", "record", "fee", "£", "million", "talks", "exit", "leave", "return",
+          "manager", "boss", "title", "trophy", "final", "derby", "row", "fury", "ban", "red card", "var", "england",
+          "tuchel", "salah", "haaland", "saka", "palmer", "rashford", "bellingham", "kane", "amorim", "arteta", "slot",
+          "maresca", "guardiola"]
+COLD_EN = ["live:", "live blog", "as it happened", "how to watch", "tv channel", "kick-off time", "predicted line",
+           "odds", "betting", "tips", "quiz", "podcast", "gallery", "in pictures", "women's", "wsl", "cricket", "rugby",
+           "tennis", "golf", "f1", "formula 1", "boxing", "ufc", "nfl", "nba", "darts", "snooker", "horse racing"]
 FIGHT_WORDS = ["ksw", "ufc", "mma", "fame", "prime mma", "clout", "oktagon", "high league", "boks", "bokser", "pięściar",
                "nokaut", "walka", "walki", "walkę", "gala", "galę", "pas mistrz", "mistrz", "freak", "pojedynek", "oktagon",
                "chalidow", "khalidov", "pudzian", "błachowicz", "szpilka", "tybura", "bartosiński", "parnasse", "usyk",
@@ -142,6 +150,10 @@ def collect(geo="BR", hours=30, limit=40):
             hot, cold = (FIGHT_HOT_PT, FIGHT_COLD_PT) if g["lang"] == "pt" else (FIGHT_HOT, FIGHT_COLD)
             s += 3.0 + sum(1.2 for w in hot if _key(w) in text)
             s -= sum(6 for w in cold if _key(w) in text)
+        elif g["lang"] == "en":
+            low = (main["title"] + " " + main["summary"]).lower()
+            s += sum(1.2 for w in HOT_EN if w in low)
+            s -= sum(6 for w in COLD_EN if w in low)
         else:
             s += sum(1.2 for w in HOT if w in text)
             s -= sum(6 for w in COLD if re.search(r"\b" + re.escape(w) + r"\b", text))
@@ -306,6 +318,40 @@ Total script 75-100 words (about 28-35 seconds), short spoken sentences, every s
 """
 
 TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE", "NOCAUTE", "CINTURÃO"]
+TAGS_EN = ["BREAKING", "OFFICIAL", "EXCLUSIVE", "TRANSFER", "BOMBSHELL", "CRISIS", "RECORD", "INJURY", "SACKED"]
+
+SCRIPT_PROMPT_EN = """You are the scriptwriter of a viral football news channel on TikTok/Reels/Shorts for UK fans ({lang_name}).
+The best videos in this niche open with a PUNCHY line or a mystery in the first 2 seconds, use short spoken sentences like a
+pundit on a podcast (British football vocabulary: gaffer, fee, deal done, here we go, top four, relegation scrap…),
+one concrete fact per sentence (numbers, fees, dates, names), a twist in the middle and a question that splits the comments.
+NEWS (source: {source}):
+TITLE: {title}
+SUMMARY: {summary}
+TEXT: {text}
+
+Rules:
+- Use only facts from the text above (and from web search if requested at the end). Do not invent fees, quotes or dates.
+- Fees in pounds or euros as in the source ("£60m"). No swearing, no betting tips.
+- hook: 2-5 words IN CAPITALS for the screen (e.g. 'SALAH OUT?', '£100M BID!', 'SACKED AT LAST').
+- tag: one of BREAKING, OFFICIAL, EXCLUSIVE, TRANSFER, BOMBSHELL, CRISIS, RECORD, INJURY, SACKED.
+- hook_line: the first spoken sentence, max 12 words, creates tension.
+- script: 70-110 words, starts with hook_line, ends with the question.
+- facts: 2-3 short facts for the screen (max 32 characters each). number: {{"value": "£60M", "label": "transfer fee"}} if there is one, else {{}}.
+- quote: a real short quote from the text if there is one, quote_by: who said it. question: the final question (max 8 words).
+- title: post title up to 80 characters, curiosity without lying. description: 2 sentences + question. hashtags: 6-8, mix of
+  broad (football, premierleague, transfernews) and specific (club and player names), without #.
+Reply ONLY with JSON: {{"tag", "hook", "hook_line", "script", "facts", "number", "quote", "quote_by", "question", "title", "description", "hashtags"}}
+"""
+
+DEEP_EN = """
+BEFORE WRITING, do up to 2 web searches to give the story DEPTH: the backstory (what happened before), numbers that add weight
+(fees, goals, league position, contract length, unbeaten run), what it changes (table, transfer window, England squad) and the
+reaction from fans/pundits. You may use facts from the search if they come from reliable sources — never invent anything.
+VOICE-OVER STRUCTURE: tense hook (conflict, number, mystery) → why it matters → the detail most people missed / the twist →
+what could happen next → a question that splits the comments. Every sentence adds a new fact, no filler, do not repeat the title.
+The post title must create curiosity without lying.
+"""
+
 TAGS_PL = ["PILNE", "OFICJALNIE", "HIT", "SKANDAL", "NOKAUT", "WALKA", "GALA", "SENSACJA"]
 
 SCRIPT_PROMPT_FIGHT = """Jesteś scenarzystą wiralowego kanału o sportach walki (MMA, KSW, UFC, boks, freak fighty) na TikTok/Reels/Shorts, język: {lang_name}.
@@ -349,6 +395,13 @@ SCRIPT_PROMPT_FIGHT_PT = SCRIPT_PROMPT.replace("notícias de futebol", "notícia
 
 def _guess_tag(t, lang="pt"):
     t = t.lower()
+    if lang == "en":
+        for k, v in (("official", "OFFICIAL"), ("confirm", "OFFICIAL"), ("sack", "SACKED"), ("injur", "INJURY"),
+                     ("bid", "TRANSFER"), ("transfer", "TRANSFER"), ("sign", "TRANSFER"), ("deal", "TRANSFER"),
+                     ("exclusive", "EXCLUSIVE"), ("record", "RECORD"), ("crisis", "CRISIS"), ("row", "BOMBSHELL")):
+            if k in t:
+                return v
+        return "BREAKING"
     if lang == "pl":
         for k, v in (("oficjal", "OFICJALNIE"), ("ogłos", "OFICJALNIE"), ("nokaut", "NOKAUT"), ("znokaut", "NOKAUT"),
                      ("skandal", "SKANDAL"), ("afera", "SKANDAL"), ("gala", "GALA"), ("walk", "WALKA"), ("sensac", "SENSACJA")):
@@ -373,10 +426,10 @@ def _short_hook(title):
 
 
 def _find_number(text):
-    m = re.search(r"((?:R\$|€|US\$|\$)\s?\d[\d.,]*\s?(?:mi|milhões|milhão|bi|bilhão|mil)?)", text, re.I)
+    m = re.search(r"((?:R\$|€|US\$|\$|£)\s?\d[\d.,]*\s?(?:mi|milhões|milhão|bi|bilhão|mil|m|bn|million|billion)?\b)", text, re.I)
     if m:
         return m.group(1).upper().replace("MILHÕES", "MI").replace("MILHÃO", "MI").strip()
-    m = re.search(r"\b(\d{1,3})\s+(anos|gols|jogos|títulos|vitórias|partidas)\b", text, re.I)
+    m = re.search(r"\b(\d{1,3})\s+(anos|gols|jogos|títulos|vitórias|partidas|years|goals|games|titles|wins|matches|trophies)\b", text, re.I)
     if m:
         return f"{m.group(1)} {m.group(2).upper()}"
     return ""
@@ -394,9 +447,9 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
     text = art.get("text") or ""
     if api_key:
         fp = SCRIPT_PROMPT_FIGHT_PT if g["lang"] == "pt" else SCRIPT_PROMPT_FIGHT
-        prompt = (fp if g.get("sport") == "fights" else SCRIPT_PROMPT).format(
+        prompt = (fp if g.get("sport") == "fights" else SCRIPT_PROMPT_EN if g["lang"] == "en" else SCRIPT_PROMPT).format(
             lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])
-        deep = DEEP_PL if g["lang"] == "pl" else DEEP_PT
+        deep = DEEP_PL if g["lang"] == "pl" else DEEP_EN if g["lang"] == "en" else DEEP_PT
         js = None
         prompt += SCENES_SPEC.format(lang_name=g.get("lang_name", g["lang"]))
         for searches in (2, 0):      # сначала с поиском контекста в интернете, если не вышло — по одной статье
@@ -409,7 +462,7 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
                 print("Сценарий ИИ не получился:", e)
         if js:
             js["facts"] = [f for f in js.get("facts", []) if f][:3]
-            tags_ok = TAGS_PL if g["lang"] == "pl" else TAGS
+            tags_ok = TAGS_PL if g["lang"] == "pl" else TAGS_EN if g["lang"] == "en" else TAGS
             js["tag"] = (js.get("tag") or "").upper() if (js.get("tag") or "").upper() in tags_ok else _guess_tag(title, g["lang"])
             js["hook"] = (js.get("hook") or _short_hook(title)).upper()[:40]
             js.setdefault("number", {})
@@ -424,13 +477,19 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
             break
     facts = []
     for s_ in sents[1:8]:
-        if 25 <= len(s_) <= 160 and not s_.lower().startswith(("publicado", "atualizado", "foto", "por ")) \
-                and not re.search(r"informação|novidades|cadastr|e-mail|clique|siga", s_, re.I):
+        if 25 <= len(s_) <= 160 and not s_.lower().startswith(("publicado", "atualizado", "foto", "por ", "published", "updated", "image", "by ")) \
+                and not re.search(r"informação|novidades|cadastr|e-mail|clique|siga|sign up|newsletter|click|follow us", s_, re.I):
             facts.append(s_ if len(s_) <= 44 else s_[:42].rsplit(" ", 1)[0].rstrip(",;:") + "…")
     num = _find_number(title + " " + summary)  # без ИИ — только число из заголовка/анонса, чтобы не потерять смысл
     quote = _find_quote(text)
     hook_line = title if len(title.split()) <= 14 else " ".join(title.split()[:14]) + "…"
     hook_line = hook_line if hook_line.rstrip().endswith((".", "!", "?", "…")) else hook_line.rstrip() + "."
+    if g["lang"] == "en":
+        return {"tag": _guess_tag(title + " " + summary, "en"), "hook": _short_hook(title), "hook_line": hook_line,
+                "script": hook_line + " According to " + item["source"] + ": " + " ".join(script) + " What do you make of it?",
+                "facts": facts[:3], "number": {"value": num, "label": ""}, "quote": quote, "quote_by": "",
+                "question": "What do you make of it?", "title": title[:90], "description": summary[:200] + " What do you think? 👇",
+                "hashtags": ["football", "premierleague", "footballnews", "transfernews", "fyp"], "by": "template"}
     if g["lang"] == "pl":
         return {"tag": _guess_tag(title + " " + summary, "pl"), "hook": _short_hook(title), "hook_line": hook_line,
                 "script": hook_line + " Jak podaje " + item["source"] + ": " + " ".join(script) + " Co o tym myślisz?",

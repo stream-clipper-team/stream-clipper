@@ -136,6 +136,13 @@ def zalip_caption(m, res, lang="pt"):
             f"Chances: {h} {round(m['probs']['home'] * 100)}% · empate {round(m['probs']['draw'] * 100)}% · "
             f"{a} {round(m['probs']['away'] * 100)}%. Qual é o seu palpite? Comenta aí 👇")
     tags = ["futebol", lg.lower(), tag.lower(), "simulacao", "palpite", "fyp"]
+    if lang == "en":
+        tag = re.sub(r"[^A-Za-z0-9]", "", h.title()) + "vs" + re.sub(r"[^A-Za-z0-9]", "", a.title())
+        title = f"{h} vs {a}: we simulated the match 🔮"
+        desc = (f"Our simulation says {h} {m['score_home']}-{m['score_away']} {a}. "
+                f"Chances: {h} {round(m['probs']['home'] * 100)}% · draw {round(m['probs']['draw'] * 100)}% · "
+                f"{a} {round(m['probs']['away'] * 100)}%. What's your prediction? Tell us below 👇")
+        tags = ["football", lg.lower(), tag.lower(), "prediction", "simulation", "fyp"]
     return {"title": title, "description": desc, "hashtags": tags}
 
 

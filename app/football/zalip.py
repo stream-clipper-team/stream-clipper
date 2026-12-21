@@ -57,6 +57,8 @@ THEMES = [
     {"name": "grafite", "bg1": (45, 45, 48), "bg2": (12, 12, 14), "pattern": "hex", "line": (110, 200, 230), "glow": (160, 230, 255)},
 ]  # цвета в BGR (OpenCV)
 
+_GOAL_WORD = ["GOL"]
+
 TEXT = {
     "pt": {
         "hooks": ["{h} x {a}: quem vence?", "Simulamos {h} x {a}", "{h} x {a} — o resultado vai te surpreender",
@@ -75,6 +77,24 @@ TEXT = {
         "v_final": ["Fim de jogo! {h} {sh}, {a} {sa}. E aí, concorda? Comenta seu palpite!",
                     "Acabou! Placar da simulação: {h} {sh} a {sa} {a}. Qual é o seu palpite?",
                     "Apita o árbitro! {h} {sh}, {a} {sa}. Será que vai ser assim no jogo de verdade?"],
+    },
+    "en": {
+        "hooks": ["{h} vs {a}: who wins?", "We simulated {h} vs {a}", "{h} vs {a} — the result will surprise you",
+                  "What's your prediction? {h} vs {a}", "Physics decides: {h} vs {a}", "Who takes this one? {h} vs {a}"],
+        "goal": "GOAL", "of": "for", "final": "FULL TIME", "sim": "Simulated score", "sep": "-",
+        "cta": ["Drop your prediction!", "Agree? Tell us below!", "What will the real score be?", "Follow to see the real result"],
+        "probs": "Chances: {h} {ph}% · Draw {pd}% · {a} {pa}%",
+        "based": "Simulation based on stats", "plinko_round": "Round {n}",
+        "last": "FINAL SECONDS!", "extra": "STOPPAGE TIME",
+        "v_intro": ["{h} take on {a} very soon. Let's simulate it and see the result!",
+                    "{h} versus {a} is coming up. Can physics call the score?",
+                    "Big game incoming: {h} against {a}. Let's see who wins the simulation!",
+                    "Who wins {h} against {a}? Let physics decide!",
+                    "{h} versus {a} is nearly here! Let's see what the simulation says."],
+        "v_goal": ["Goal for {t}!", "{t} score!", "It's in! {t}!", "What a goal from {t}!", "{t} find the net!"],
+        "v_final": ["Full time! {h} {sh}, {a} {sa}. Do you agree? Drop your prediction below!",
+                    "That's it! Simulated score: {h} {sh}, {a} {sa}. What's your call?",
+                    "The ref blows the whistle! {h} {sh}, {a} {sa}. Will it go like this for real?"],
     },
 }
 
@@ -973,7 +993,7 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
         ev(t + 0.15, t + 1.4, "Mid", f"{{\\pos(540,1150)\\fad(60,250)}}{T['of'] if lang == 'pt' else ''} {_esc(name)}", 2)
     # финал
     ev(t_whistle, t_end, "Big", f"{{\\pos(540,880)\\fad(200,0)\\t(0,250,\\fscx115\\fscy115)\\t(250,450,\\fscx100\\fscy100)}}{T['final']}", 3)
-    ev(t_whistle + 0.4, t_end, "Mid", f"{{\\pos(540,1010)\\fad(200,0)}}{T['sim']}: {_esc(h)} {sh} x {sa} {_esc(a)}", 3)
+    ev(t_whistle + 0.4, t_end, "Mid", f"{{\\pos(540,1010)\\fad(200,0)}}{T['sim']}: {_esc(h)} {sh}{T.get('sep', ' x ')}{sa} {_esc(a)}", 3)
     p = info.get("probs")
     if p:
         txt = T["probs"].format(h=h, a=a, ph=round(p["home"] * 100), pd=round(p["draw"] * 100), pa=round(p["away"] * 100))
@@ -1006,6 +1026,7 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
     Возвращает словарь с описанием получившегося варианта."""
     if cv2 is None:
         raise RuntimeError("Нет OpenCV")
+    _GOAL_WORD[0] = "GOAL" if lang == "en" else "GOL"
     rng = random.Random(seed if seed is not None else random.randrange(1 << 30))
     if fmt in ("random", "", None):
         fmt = rng.choice(list(FORMATS))
@@ -1350,7 +1371,7 @@ def _draw_plinko(img, pl, t, theme, colors, labels):
         cv2.line(img, (int(x), y0), (int(x), 1600), line, 5, cv2.LINE_AA)
         if pl.bins[i]:
             cv2.rectangle(img, (int(x + 6), 1545), (int(x + pl.bin_w - 6), 1600), (40, 160, 40), -1)
-            cv2.putText(img, "GOL", (int(x + pl.bin_w / 2 - 30), 1585), cv2.FONT_HERSHEY_DUPLEX, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
+            cv2.putText(img, _GOAL_WORD[0], (int(x + pl.bin_w / 2 - 30 - (8 if len(_GOAL_WORD[0]) > 3 else 0)), 1585), cv2.FONT_HERSHEY_DUPLEX, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
         else:
             cv2.putText(img, "X", (int(x + pl.bin_w / 2 - 12), 1585), cv2.FONT_HERSHEY_DUPLEX, 0.9, (120, 120, 200), 2, cv2.LINE_AA)
     cv2.line(img, (int(pl.bin_x0 + pl.bins_n * pl.bin_w), y0), (int(pl.bin_x0 + pl.bins_n * pl.bin_w), 1600), line, 5, cv2.LINE_AA)

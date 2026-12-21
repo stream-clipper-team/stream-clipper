@@ -175,6 +175,29 @@ PT = {
 }
 
 
+EN = {
+    "remember": "Remember our prediction?",
+    "made": "Prediction made on {d}",
+    "pred": "OUR PREDICTION",
+    "real": "FINAL SCORE",
+    "exact": "SPOT ON — EXACT SCORE!",
+    "outcome": "WE CALLED THE WINNER!",
+    "outcome_draw": "WE CALLED THE DRAW!",
+    "record": "Our record: {h} correct out of {t}",
+    "cta": "Follow for the next prediction!",
+    "v_intro": ["Remember our simulation of {h} against {a} from {d}?",
+                "On {d} we simulated {h} against {a}. Let's check it!",
+                "Here's the prediction we made on {d} for {h} against {a}."],
+    "v_pred": "We predicted {h} {ph}, {a} {pa}.",
+    "v_real": "And the real result? {h} {rh}, {a} {ra}!",
+    "v_exact": ["Exact score! Spot on!", "Bang on! The exact score!"],
+    "v_outcome": ["We called the winner!", "Same winner as our prediction!"],
+    "v_outcome_draw": ["We called the draw!"],
+    "v_record": "That's {h} correct out of {t}. Follow so you don't miss the next one!",
+}
+PROOF_T = {"pt": PT, "en": EN}
+
+
 def _last_frames(video, seconds=3.5, fps=30):
     """Последние секунды исходной залипалки (финальная заставка с прогнозом) — кадры BGR."""
     if not video or not os.path.isfile(video):
@@ -199,7 +222,7 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
     rng = random.Random(seed)
     geo = it.get("geo") or "BR"
     lang = GEOS[geo]["lang"]
-    T = PT
+    T = PROOF_T.get(lang, PT)
     h, a = it["home"], it["away"]
     ph, pa = it["pred"]
     rh, ra = it["real"]
@@ -333,6 +356,11 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
            "description": (f"No dia {d_txt} nossa simulação deu {h} {ph} x {pa} {a}. Resultado real: {h} {rh} x {ra} {a}. "
                            f"Já são {st['hits']} acertos em {st['total']} previsões. Segue pra próxima!"),
            "hashtags": ["futebol", "previsao", "acertamos", "palpite", "simulacao", "fyp"]}
+    if lang == "en":
+        cap = {"title": f"Prediction confirmed ✅ {h} vs {a}",
+               "description": (f"On {d_txt} our simulation said {h} {ph}-{pa} {a}. Real result: {h} {rh}-{ra} {a}. "
+                               f"That's {st['hits']} correct out of {st['total']} predictions. Follow for the next one!"),
+               "hashtags": ["football", "premierleague", "prediction", "calledit", "fyp"]}
     return {"file": out_path, "match": f"{h} x {a}", "score": f"{rh}-{ra}", "status": it["status"],
             "duration": round(total, 1), "voice": bool(narr), "caption": cap}
 
@@ -429,6 +457,14 @@ MASS_T = {
            "v_cta": "Segue pra não perder o próximo palpite!",
            "title": "Palpite da rodada: acertamos {h} de {n} ✅", "desc": "No dia {d} a bolinha cravou a rodada. Resultado: {h} de {n} certos. {lines} Segue pro próximo palpite!",
            "tags": ["futebol", "palpite", "acertamos", "abolinhadecide", "fyp"]},
+    "en": {"top": "Remember our gameweek prediction?", "made": "Prediction made on {d}", "pred": "PREDICTED", "real": "REAL",
+           "hit": "WE GOT {h} OUT OF {n}!", "close": "SO CLOSE: {h} OUT OF {n}!",
+           "cta": "Follow for next gameweek's prediction!",
+           "v_intro": "On {d}, the balls predicted the whole gameweek. Let's check it!",
+           "v_hit": "Result: we got {h} out of {n} matches right!", "v_close": "Result: {h} out of {n} right. So close!",
+           "v_cta": "Follow so you don't miss the next prediction!",
+           "title": "Gameweek prediction: {h} out of {n} right ✅", "desc": "On {d} the balls predicted the gameweek. Result: {h} out of {n} correct. {lines} Follow for the next one!",
+           "tags": ["football", "premierleague", "prediction", "marblerace", "fyp"]},
     "pl": {"top": "Pamiętasz nasz typ na kolejkę?", "made": "Typ z {d}", "pred": "TYP", "real": "WYNIK",
            "hit": "TRAFILIŚMY {h} Z {n}!", "close": "PRAWIE WSZYSTKO: {h} Z {n}!",
            "cta": "Obserwuj, żeby nie przegapić kolejnego typu!",
