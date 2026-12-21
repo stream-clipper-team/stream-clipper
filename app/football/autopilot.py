@@ -13,6 +13,7 @@ import json
 import os
 import random
 import re
+import time
 
 from . import fixtures as FX
 from . import news as NW
@@ -37,6 +38,41 @@ def local_when(iso, geo):
 def safe(x, n=40):
     x = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", str(x)).strip(" .")
     return re.sub(r"\s+", " ", x)[:n].strip(" .") or "video"
+
+
+def short_name(text, n=3):
+    """2–3 слова для имени файла: «SZPILKA CHCE PASA KSW» → «Szpilka Chce Pasa»."""
+    stop = {"de", "do", "da", "dos", "das", "no", "na", "nos", "nas", "em", "com", "por", "para", "pra", "que", "um", "uma",
+            "the", "of", "to", "in", "on", "and", "w", "z", "i", "o", "a", "e", "na", "po", "do", "za", "od", "się", "jest",
+            "и", "в", "на", "с", "по", "за", "от", "не"}
+    words = [w for w in re.findall(r"[^\W_]+(?:[-'][^\W_]+)?", str(text or ""), re.U) if w.lower() not in stop]
+    out = " ".join(words[:n])
+    if out.isupper():
+        out = out.title()
+    return out or "video"
+
+
+def numbered(folder, short):
+    """Путь «папка/07 Короткое имя.mp4»: номер — следующий по порядку в этой папке, чтобы файлы
+    в проводнике шли в том же порядке, в каком их сделала программа."""
+    os.makedirs(folder, exist_ok=True)
+    nums = [int(m.group(1)) for f in os.listdir(folder) if (m := re.match(r"(\d{2,4}) ", f))]
+    n = (max(nums) + 1) if nums else 1
+    return os.path.join(folder, f"{n:02d} {safe(short, 40)}.mp4")
+
+
+def finish_named(r, folder, short):
+    """Ролик, отрендеренный во временный файл, → «NN короткое имя.mp4»."""
+    src = r["file"]
+    dst = numbered(folder, short)
+    os.replace(src, dst)
+    r["file"] = dst
+    return r
+
+
+def tmp_out(folder):
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, f"_рендер {time.time_ns()}.mp4")
 
 
 def analyze_fixtures(geo, data_dir, days=3, scope="auto", log=print):
@@ -132,7 +168,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
         todo = [i for i in items if i["status"] in ("exact", "outcome") and not i.get("proof")]
         report["proofs"] = []
         for it in todo[:3]:
-            path = os.path.join(out_dir, f"Подтверждение - {safe(it['home'], 20)} x {safe(it['away'], 20)}.mp4")
+            path = numbered(out_dir, f"Подтверждение {short_name(it['home'], 2)} {short_name(it['away'], 2)}")
             log(f"Прогноз сбылся: {it['home']} x {it['away']} — делаю ролик-подтверждение")
             r = RS.make_proof_video(it, items, path, dict(settings, quality=quality), data_dir,
                                     progress=lambda msg, p=None: progress(msg, 0.01 + 0.04 * (p or 0)))
@@ -143,7 +179,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
         RS.check_mass(data_dir, log)
         groups = RS.load_mass(data_dir)
         for g in [x for x in groups if x["status"] in ("hit", "close") and not x.get("proof")][:2]:
-            path = os.path.join(out_dir, f"Подтверждение массового прогноза - {g['made_at'][:10]} - {g['hits']} из {g['played']}.mp4")
+            path = numbered(out_dir, f"Подтверждение массового {g['hits']} из {g['played']}")
             log(f"Массовый прогноз от {g['made_at'][:10]} сбылся: {g['hits']} из {g['played']} — делаю подтверждение")
             r = RS.make_mass_proof_video(g, path, dict(settings, quality=quality), data_dir)
             g["proof"] = path
@@ -175,8 +211,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
         for i, (m, f) in enumerate(jobs):
             base = 0.05 + 0.5 * i / max(1, len(jobs))
             span = 0.5 / max(1, len(jobs))
-            name = f"Прогноз {i + 1:02d} - {safe(m['home'], 20)} x {safe(m['away'], 20)} - {f}.mp4"
-            path = os.path.join(out_dir, name)
+            path = numbered(out_dir, f"{short_name(m['home'], 2)} x {short_name(m['away'], 2)}")
             log(f"Залипалка: {m['home']} x {m['away']} → {m['score']} ({ZL.FORMATS[f].split(' — ')[0]})")
             r = ZL.make_video(m, (m["score_home"], m["score_away"]), path, fmt=f, lang=g["lang"], quality=quality,
                               theme=(len(hist.get("formats", [])) * 5 + i) % len(ZL.THEMES), voice=vcfg,
@@ -199,7 +234,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
         for i, it in enumerate(ranked[:n]):
             base = 0.58 + 0.4 * i / max(1, n)
             span = 0.4 / max(1, n)
-            path = os.path.join(out_dir, f"Новость {i + 1:02d} - {safe(it['title'], 50)}.mp4")
+            path = tmp_out(out_dir)
             log(f"Новость: {it['title']} ({it['source']})")
             try:
                 r = NW.make_news_video(it, path, geo, dict(settings, quality=quality, _data_dir=data_dir),
@@ -210,6 +245,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
                 log(f"Новость пропущена: {e}")
                 report["notes"].append(f"Новость пропущена: {it['title'][:60]} — {e}")
                 continue
+            finish_named(r, out_dir, short_name(r.get("hook") or it["title"]))
             report["news"].append(r)
             hist.setdefault("news", []).append(it["link"])
             from . import made as MD

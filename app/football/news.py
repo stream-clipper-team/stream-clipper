@@ -294,11 +294,12 @@ The scene texts joined with spaces must be EXACTLY the "script". Each scene:
   "visual": "photo" (news photos) | "stock" (stock video b-roll) | "headline" (screenshot of the source article) |
             "number" (huge animated number) | "quote" (real quote on screen) | "list" (2-3 short facts) | "versus" (two names face to face),
   "caption": "2-4 words IN CAPITALS in {lang_name} — the key idea of this beat, shown big on screen (empty for number/quote/list/versus)",
-  "query": "only for stock: 2-4 English words for stock footage that LITERALLY shows this beat (e.g. 'boxing gloves close up',
-            'stadium crowd night', 'press conference microphones', 'hospital corridor'); never people's names",
+  "query": "for EVERY scene: 2-4 English words to find stock video/photo that LITERALLY shows this beat
+            (e.g. 'boxing gloves close up', 'stadium crowd night', 'contract signing pen', 'press conference microphones',
+            'hospital corridor', 'airplane takeoff', 'money counting'); generic objects and places only, never people's names, never team names",
   "value": "for number: the number with unit, e.g. '€ 60 MI', '3 KO', '10-0'", "label": "for number: what it is, max 30 chars",
   "items": ["for list: 2-3 facts max 32 chars each", "for versus: exactly 2 names"], "by": "for quote: who said it"}}
-Rules: scene 1 = hook_line, visual "photo". Use "headline" once, where the source is cited. Use "number"/"quote" only with
+Rules: scene 1 = hook_line, visual "photo". Every scene needs a DIFFERENT query (the video shows a new stock clip/photo per scene). Use "headline" once, where the source is cited. Use "number"/"quote" only with
 real data from the text or your search. Never the same visual 3 times in a row; use "stock" 1-3 times when it fits.
 Around the middle one scene must re-hook ("Mas tem um detalhe..." / "Ale jest jeden szczegół..."). The last scene = the question.
 Total script 75-100 words (about 28-35 seconds), short spoken sentences, every sentence adds a new fact.
@@ -401,7 +402,7 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
         for searches in (2, 0):      # сначала с поиском контекста в интернете, если не вышло — по одной статье
             try:
                 from fights.agent import ask
-                js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=3500)
+                js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=6000)
                 if js:
                     break
             except Exception as e:  # без ИИ — запасной вариант ниже
@@ -590,20 +591,21 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
 
         prog("Агент пишет сценарий…", 0.2)
         sc = write_script(item, art, geo, (settings.get("api_key") or "").strip() or None)
-        sc["scenes"] = NV.clean_scenes(sc, has_shot, sport)
+        sc["scenes"] = NV.clean_scenes(sc, True, sport)
         lang = GEOS[geo]["lang"]
 
-        clips = []
-        queries = [s_.get("query") for s_ in sc["scenes"] if s_["visual"] == "stock" and s_.get("query")]
-        if queries:
-            prog("Ищу стоковое видео…", 0.25)
+        stock = {}
+        if (settings.get("pexels_key") or settings.get("pixabay_key")):
+            prog("Подбираю видео и фото к каждой сцене (сток)…", 0.25)
             cache = os.path.join(settings.get("_data_dir") or tmp, "football", "broll_cache")
-            clips = NV.stock_clips(queries, settings, cache, n=min(4, len(queries)), log=lambda m: prog(m))
-        if not clips:                       # без стоков — эти сцены собираем из фото
+            try:
+                stock = NV.stock_for_scenes(sc["scenes"], settings, cache, log=lambda m: prog(m), seed=rng.randint(0, 10 ** 6))
+            except Exception as e:
+                prog(f"Сток не подобрался: {e}")
+        if not any(v_.get("clip") for v_ in stock.values()):
             for s_ in sc["scenes"]:
                 if s_["visual"] == "stock":
                     s_["visual"] = "photo"
-
         from . import voice as VC
         cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
         vclip, words = None, []
@@ -619,7 +621,7 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
             words = _est_words(sc["script"], vdur)
         lead = 0.15
         karaoke = _karaoke(words, lead)
-        total, n_shots = NV.render(item, sc, out_path, lang, tmp, photos, shot_img, clips, words, vclip, vdur, settings,
+        total, n_shots = NV.render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip, vdur, settings,
                                    karaoke, (_sfx_whoosh, _sfx_boom), rng, prog)
         num = (sc.get("number") or {}).get("value") or ""
         return {"file": out_path, "title": sc.get("title"), "description": sc.get("description"), "hashtags": sc.get("hashtags"),
@@ -627,6 +629,7 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
                 "number": num, "quote": sc.get("quote"), "question": sc.get("question"), "source": item["source"],
                 "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": sc.get("by"),
                 "duration": round(total, 1), "scenes": len(sc["scenes"]), "shots": n_shots, "photos": len(photos),
-                "stock": len(clips)}
+                "stock_video": sum(1 for v_ in stock.values() if v_.get("clip")),
+                "stock_photo": sum(1 for v_ in stock.values() if v_.get("img") is not None)}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
