@@ -271,17 +271,20 @@ def write_script(topic, keys, fmt, lang, channel, ai_key, model):
         d18=". Отдельной строкой: conteúdo informativo, proibido para menores de 18 anos")
     client = anthropic.Anthropic(api_key=ai_key)
     last = None
-    for _ in range(2):
-        resp = client.messages.create(model=model, max_tokens=4000, messages=[{"role": "user", "content": prompt}])
+    for _ in range(3):
+        resp = client.messages.create(model=model, max_tokens=16000, messages=[{"role": "user", "content": prompt}])
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+        stop = getattr(resp, "stop_reason", "") or ""
         m = re.search(r"\{.*\}", text, re.S)
         try:
-            data = json.loads(m.group(0)) if m else None
+            data = json.loads(m.group(0), strict=False) if m else None
             if data and (data.get("script") or "").strip():
                 return data
+            last = f"ответ без текста ролика (stop_reason={stop}, модель {model}): {text.strip()[:160] or 'пусто'}"
         except ValueError as e:
-            last = e
-    raise RuntimeError(f"ИИ не вернул сценарий{': ' + str(last) if last else ''}")
+            last = f"не разобрал JSON ({e}; stop_reason={stop})"
+        log(f"Сценарий не получился, пробую ещё раз — {last}")
+    raise RuntimeError(f"ИИ не вернул сценарий: {last}")
 
 
 # ---------------------------------------------------------------- озвучка ElevenLabs
@@ -317,6 +320,9 @@ def tts(text, voice, key, model, lang_code="pt"):
                 raise
             log(f"Модель {m} недоступна — пробую другую")
     if data is None:
+        if err and re.search(r"free|paid|payment|402|subscription", str(err), re.I):
+            raise RuntimeError("Этот голос недоступен через API на бесплатном тарифе ElevenLabs — нужен платный (Starter "
+                               "и выше) или голос из «My Voices». " + str(err)[:200])
         raise err or RuntimeError("Не получилось озвучить")
     audio = base64.b64decode(data.get("audio_base64") or "")
     al = data.get("alignment") or data.get("normalized_alignment") or {}
