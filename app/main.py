@@ -1463,6 +1463,12 @@ class WarmPS:
 
     def run(self, script):
         import base64
+        # если прошлое окно выбора ещё открыто (например, спряталось за другими окнами) — не ждём его,
+        # а открываем новое отдельным процессом
+        if not self.lock.acquire(timeout=0.5):
+            print("Окно выбора уже открыто — открываю ещё одно отдельно")
+            return None
+        self.lock.release()
         with self.lock:
             self.start()
             if not self.p:
