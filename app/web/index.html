@@ -1124,6 +1124,7 @@
     <div class="ngrp" data-grp="fights">
       <button class="ngh" data-tip="Бои — Польша" onclick="toggleGrp('fights')"><span class="ni">🥊</span><span class="nl">Бои — Польша</span><i class="chev">›</i></button>
       <div class="ngb"><div class="ngb-in">
+      <button class="nitem" data-pg="fightauto" data-tip="Автопилот боёв" onclick="showPage('fightauto')"><span class="ni">🤖</span><span class="nl">Автопилот боёв</span><i class="nb"></i></button>
       <button class="nitem" data-pg="fight" data-tip="Прогнозы на бои" onclick="showPage('fight')"><span class="ni">🥊</span><span class="nl">Прогнозы на бои</span><i class="nb"></i></button>
       <button class="nitem" data-pg="fightnews" data-tip="Новости боёв" onclick="showPage('fightnews')"><span class="ni">🗞</span><span class="nl">Новости боёв</span><i class="nb"></i></button>
       <button class="nitem" data-pg="fightres" data-tip="Результаты боёв" onclick="showPage('fightres')"><span class="ni">🏆</span><span class="nl">Результаты боёв</span><i class="nb"></i></button>
@@ -1524,8 +1525,32 @@
   <div id="nRes"></div>
 </div>
 
+<div id="pageFightauto" class="page">
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот боёв</h1><p>Всё само, пока программа открыта: находит ближайшие бои (UFC/PFL — ESPN, KSW/Oktagon — Википедия, FAME/Prime/бокс — из новостей), ИИ-агент изучает бойцов и ставит прогноз, делает ролики и новости, после гали сам проверяет результат и выпускает «Trafiliśmy!» по угаданным</p></div></div>
+  <div class="card" id="faStatus"><div class="hint">—</div></div>
+  <div class="card"><h3 style="margin:0 0 8px">Настройки</h3>
+    <label class="opt"><input type="checkbox" class="cb" id="faOn"><span class="sw"></span> <b>Включить автопилот</b> — запускается сам каждые N часов</label>
+    <div class="lgrid" style="margin-top:10px">
+      <div class="field"><label>Как часто запускать</label><select id="faEvery"><option value="3">каждые 3 часа</option><option value="6">каждые 6 часов</option><option value="12">2 раза в день</option><option value="24">раз в день</option></select></div>
+      <div class="field"><label>Боёв с прогнозом за запуск</label><select id="faPicks"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <div class="field"><label>Прогноз за сколько дней до боя</label><select id="faDays"><option value="3">за 1–3 дня</option><option value="7">до недели</option><option value="14">до 2 недель</option></select></div>
+      <div class="field"><label>Новостей за запуск</label><select id="faNews"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+      <div class="field"><label>Ролики на каждый бой</label><select id="faKinds"><option value="pick,battle">прогноз + залипалка</option><option value="pick">только прогноз</option><option value="battle">только залипалка</option></select></div>
+      <div class="field"><label>Качество</label><select id="faQ"><option value="eco">быстро</option><option value="std">стандарт</option></select></div>
+    </div>
+    <label class="opt" style="margin-top:10px;display:flex"><input type="checkbox" class="cb" id="faProofs" checked><span class="sw"></span> Делать «Trafiliśmy!» по угаданным боям</label>
+    <label class="opt"><input type="checkbox" class="cb" id="faPairs" checked><span class="sw"></span> Брать бои FAME / Prime / бокса из новостей (нужен ключ Claude — агент сам находит дату боя)</label>
+    <div class="mfoot" style="align-items:center"><span class="hint" id="faSaved" style="margin:0 auto 0 0"></span>
+      <button class="btn small" onclick="faSave()">💾 Сохранить</button>
+      <button class="btn primary" id="faGo" onclick="faRun()">▶ Запустить сейчас</button></div>
+  </div>
+  <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
+    <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
+  <div id="faRes"></div>
+</div>
+
 <div id="pageFight" class="page">
-  <div class="phead"><div class="pi">🥊</div><div><h1>Прогнозы на бои</h1><p>Канал под Польшу: UFC и PFL подтягиваются сами (карды, рекорды, коэффициенты), KSW, FAME и бокс — из польских новостей или вручную. Агент ставит прогноз: победитель, способ и раунд. Ролики — на польском</p></div></div>
+  <div class="phead"><div class="pi">🥊</div><div><h1>Прогнозы на бои</h1><p>Канал под Польшу: UFC и PFL (ESPN), KSW и Oktagon (Википедия) подтягиваются сами, FAME и бокс — из польских новостей. Агент ставит прогноз: победитель, способ и раунд; с ключом Claude — изучает бойцов в интернете. Всё это может делать сам «🤖 Автопилот боёв»</p></div></div>
   <div class="card">
     <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <span class="hint" id="fxNote" style="margin:0">—</span>
@@ -1533,7 +1558,7 @@
     <div id="fxList" class="hint" style="margin-top:10px">—</div>
   </div>
   <div class="card"><h3 style="margin:0 0 4px">🗞 Бои из польских новостей (KSW, FAME, Oktagon, бокс)</h3>
-    <div class="hint" style="margin:0 0 6px">ESPN не показывает польские гали — программа нашла пары в заголовках новостей. Нажми «Заполнить», впиши коэффициенты из STS / Fortuna / Superbet — и делай ролик.</div>
+    <div class="hint" style="margin:0 0 6px">Пары, которых нет в кардах выше (FAME, Prime, бокс…), — найдены в заголовках новостей. Нажми «Заполнить» и делай ролик; с ключом Claude агент сам найдёт рекорды и коэффициенты.</div>
     <div id="fxPairs" class="hint">—</div></div>
   <div class="card" id="fxCard">
     <h3 style="margin:0 0 6px">🎯 Ролик-прогноз на бой</h3>
@@ -1599,7 +1624,7 @@
 </div>
 
 <div id="pageFightres" class="page">
-  <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы. UFC и PFL программа проверяет сама; для KSW, FAME и бокса после гали нажми, кто победил. Для угаданных — ролик «Trafiliśmy!»</p></div></div>
+  <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы. Программа проверяет сама: UFC/PFL — по ESPN, KSW/Oktagon — по Википедии, FAME и бокс — ИИ-агентом (нужен ключ Claude). Ручной выбор победителя — на всякий случай. Для угаданных — ролик «Trafiliśmy!»</p></div></div>
   <div class="card"><div class="fstats" id="frStats"></div>
     <div class="mfoot" style="align-items:center"><button class="btn small" onclick="fightCheck(true)">↻ Проверить сейчас</button></div></div>
   <div class="card"><div id="frList" class="hint">—</div></div>
@@ -2347,7 +2372,7 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", fight: "pageFight", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", fight: "pageFight", fightauto: "pageFightauto", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
@@ -2420,6 +2445,7 @@ async function initFoot(pg) {
   if (pg === "fight" && !FINIT.fx) { FINIT.fx = 1; fightLoad(false); }
   if (pg === "fightnews" && !FINIT.fn) { FINIT.fn = 1; fightNews(); }
   if (pg === "fightres") fightCheck(false);
+  if (pg === "fightauto") faLoad();
   footPollStart();
 }
 function footLeagues() {
@@ -2440,7 +2466,7 @@ async function footPoll() {
   const st = await api("/api/state").catch(() => null);
   if (!st) return;
   const box = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .fprog");
-  const isFoot = ["zalip", "bolinha", "news", "autopilot", "proof", "fights", "fproof"].includes(st.task);
+  const isFoot = ["zalip", "bolinha", "news", "autopilot", "proof", "fights", "fproof", "fights_auto"].includes(st.task);
   if (box) {
     if (st.running && isFoot) {
       box.style.display = ""; box.querySelector(".fprog-msg").textContent = st.message || "…";
@@ -2451,7 +2477,7 @@ async function footPoll() {
       box.querySelector(".fprog-bar i").style.width = st.error ? "0" : "100%";
     }
   }
-  ["aGo", "zGo", "bGo", "nGo", "cGo", "fxGo", "fnGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
+  ["aGo", "zGo", "bGo", "nGo", "cGo", "fxGo", "fnGo", "faGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
   if (!st.running && st.result && st.result.kind && st.finished !== FLAST_RESULT && isFoot) {
     FLAST_RESULT = st.finished;
     const d = st.result.data, k = st.result.kind;
@@ -2460,6 +2486,7 @@ async function footPoll() {
     if (k === "bolinha") $("bRes").innerHTML = vidCards(d.videos, "b", d.folder);
     if (k === "news") $(FPAGE === "fightnews" ? "fnRes" : "nRes").innerHTML = vidCards(d.videos, "n", d.folder);
     if (k === "fights") $("fxRes").innerHTML = vidCards(d.videos, "f", d.folder);
+    if (k === "fights_auto") { $("faRes").innerHTML = faReport(d.report) + vidCards(d.videos, "fa", d.folder); faLoad(); }
     if (k === "fproof") { $("frRes").innerHTML = vidCards(d.videos, "fr", d.folder); fightCheck(false); }
     if (k === "proof") { $("cRes").innerHTML = vidCards(d.videos, "c", d.folder); footCheck(false); }
   }
@@ -2529,6 +2556,44 @@ function autoReport(d) {
     <div class="hint">Подписи для всех роликов — в файле «Публикация.txt» в папке дня.</div></div>` +
     (d.record && d.record.total ? `<div class="card hint">Счётчик для доверия: ${d.record.hits} из ${d.record.total} прогнозов сбылись (точный счёт: ${d.record.exact}).</div>` : "") +
     vidCards((d.proofs || []).concat(d.predictions || []).concat(d.news || []), "a", d.folder);
+}
+// --- автопилот боёв
+async function faLoad() {
+  const r = await api("/api/fights/auto").catch(() => null);
+  if (!r || r.error) return;
+  const c = r.cfg;
+  $("faOn").checked = !!c.enabled; $("faEvery").value = String(c.every_hours); $("faPicks").value = String(c.picks);
+  $("faDays").value = String(c.days_ahead); $("faNews").value = String(c.news); $("faKinds").value = (c.kinds || ["pick"]).join(",");
+  $("faQ").value = c.quality || "std"; $("faProofs").checked = c.proofs !== false; $("faPairs").checked = c.pairs !== false;
+  const t = x => x ? new Date(x * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  $("faStatus").innerHTML = `<div class="inline" style="gap:18px;flex-wrap:wrap">
+    <span>${c.enabled ? "🟢 <b>Включён</b>" : "⚪ <b>Выключен</b>"}</span>
+    <span style="margin-left:14px">Последний запуск: <b>${t(r.last_run)}</b></span>
+    <span style="margin-left:14px">Следующий: <b>${c.enabled ? t(Math.max(r.next_run, Date.now() / 1000 + 60)) : "—"}</b></span></div>
+    <div class="hint" style="margin-top:8px">${r.has_ai ? "🧠 Ключ Claude есть — прогнозы и тексты пишет ИИ-агент с поиском в интернете, результаты FAME/бокса он проверяет сам."
+      : "🧠 Ключа Claude нет — прогноз по коэффициентам и рекордам, тексты по шаблону, бои FAME/бокса из новостей пропускаются. Ключ — в настройках (⚙)."}
+    ${r.has_voice ? "" : "<br>🎙 Нет ключа ElevenLabs — ролики будут без голоса."}<br>Программа должна быть открыта: автопилот работает, пока она запущена.</div>`
+    + (r.report ? `<details style="margin-top:8px"><summary class="hint">Отчёт последнего запуска</summary>${faReport(r.report)}</details>` : "");
+}
+function faReport(rp) {
+  if (!rp) return "";
+  const li = (t, a) => a && a.length ? `<div class="hint" style="margin:6px 0 2px"><b>${t}</b></div><ul class="ffacts">${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const body = li("🎯 Прогнозы", rp.picks) + li("✅ Проверено", rp.checked) + li("🏆 Подтверждения", rp.proofs) + li("🗞 Новости", rp.news) + li("⏭ Пропущено", rp.skipped);
+  return `<div class="card"><h3 style="margin:0 0 4px">Отчёт автопилота · ${esc(rp.started || "")}</h3>${body || '<div class="hint">Новых боёв и новостей для роликов не нашлось.</div>'}</div>`;
+}
+function faCfg() {
+  return { enabled: $("faOn").checked, every_hours: +$("faEvery").value, picks: +$("faPicks").value, days_ahead: +$("faDays").value,
+    news: +$("faNews").value, kinds: $("faKinds").value.split(","), quality: $("faQ").value, proofs: $("faProofs").checked, pairs: $("faPairs").checked };
+}
+async function faSave() {
+  const r = await api("/api/fights/auto", { cfg: faCfg() });
+  $("faSaved").textContent = r.error ? r.error : "✓ Сохранено"; setTimeout(() => $("faSaved").textContent = "", 2500); faLoad();
+}
+async function faRun() {
+  await api("/api/fights/auto", { cfg: faCfg() });
+  const r = await api("/api/fights/auto_run", {});
+  if (r.error) { alert(r.error); return; }
+  $("faRes").innerHTML = ""; footPollStart();
 }
 // --- бои (Польша)
 let FX = [], FXP = [], FXCUR = null;
