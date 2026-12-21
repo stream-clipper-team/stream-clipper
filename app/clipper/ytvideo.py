@@ -366,7 +366,8 @@ def _pexels(q, key, portrait):
     for v in d.get("videos") or []:
         fs = [f for f in v.get("video_files") or [] if f.get("link") and f.get("width") and f.get("height")]
         fs = [f for f in fs if (f["height"] > f["width"]) == portrait and min(f["width"], f["height"]) >= 700]
-        fs.sort(key=lambda f: abs(min(f["width"], f["height"]) - 1080))
+        fs = [f for f in fs if min(f["width"], f["height"]) <= 1080] or fs
+        fs.sort(key=lambda f: abs(min(f["width"], f["height"]) - 720))
         if fs and (v.get("duration") or 0) >= 5:
             out.append(("px" + str(v["id"]), fs[0]["link"]))
     return out
@@ -377,8 +378,9 @@ def _pixabay(q, key, portrait):
     out = []
     for h in d.get("hits") or []:
         vs = h.get("videos") or {}
-        f = vs.get("medium") or vs.get("large") or {}
-        if f.get("url") and (h.get("duration") or 0) >= 5:
+        # лёгкая версия (~720p, не 4K): быстрее качается и монтируется на слабом компьютере
+        f = vs.get("medium") or vs.get("small") or vs.get("large") or {}
+        if f.get("url") and (h.get("duration") or 0) >= 5 and (f.get("size") or 0) < 40_000_000:
             out.append(("pb" + str(h["id"]), f["url"]))
     return out
 
@@ -387,10 +389,16 @@ def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folde
     os.makedirs(work, exist_ok=True)
     files = []
     if folder and os.path.isdir(folder):
+        # свои клипы — только если имя файла подходит к теме (слова из поисковых запросов ИИ), например stadium_night.mp4
+        words = {w for q in (queries or []) for w in re.findall(r"[a-zà-ú]{4,}", q.lower())}
         own = [os.path.join(folder, f) for f in sorted(os.listdir(folder))
-               if f.lower().endswith((".mp4", ".mov", ".mkv", ".webm", ".m4v"))]
+               if f.lower().endswith((".mp4", ".mov", ".mkv", ".webm", ".m4v"))
+               and words & set(re.findall(r"[a-zà-ú]{4,}", f.lower()))
+               and os.path.getsize(os.path.join(folder, f)) < 300_000_000]
         random.shuffle(own)
-        files += own[:n]
+        files += own[:max(0, n // 2)]
+        if own:
+            log(f"Свои клипы по теме: {min(len(own), n // 2)}")
     used = set()
     qs = [q for q in (queries or []) if q.strip()] or ["city night", "smartphone hand", "stadium lights"]
     qi = 0
@@ -412,8 +420,17 @@ def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folde
                 log(f"Скачиваю футаж {len(files) + 1} из {n} («{q}»)…")
                 try:
                     req = urllib.request.Request(url, headers={"User-Agent": "ContentFarm/1.0"})
-                    with urllib.request.urlopen(req, timeout=120) as r, open(dst + ".part", "wb") as f:
-                        shutil.copyfileobj(r, f)
+                    with urllib.request.urlopen(req, timeout=60) as r, open(dst + ".part", "wb") as f:
+                        got = 0
+                        while True:
+                            check_cancel()
+                            chunk = r.read(256 * 1024)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            got += len(chunk)
+                            if got > 60_000_000:
+                                raise RuntimeError("клип слишком тяжёлый — пропускаю")
                     os.replace(dst + ".part", dst)
                 except Exception as e:
                     log(f"Не скачалось: {e}")
@@ -566,7 +583,7 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
         run_proc(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-t", str(THUMB), "-i", thumb, "-vf",
                   f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},"
                   f"crop={W}:{H}:x='{tw - W}*t/{THUMB}':y='{th - H}*t/{THUMB}',format=yuv420p",
-                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS), f], timeout=600)
+                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-threads", "2", "-r", str(FPS), f], timeout=600)
         segs.append((f, THUMB))
     grade = "eq=saturation=1.08:contrast=1.05"
     for i, clip in enumerate(clips):
@@ -596,7 +613,7 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
                   f"[b]{fg},{grade}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]")
         run_proc(["ffmpeg", "-v", "error", "-y", "-ss", f"{ss:.2f}", "-t", f"{need + 0.3:.2f}", "-i", clip,
                   "-filter_complex", fc, "-map", "[v]", "-t", str(d), "-an",
-                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS), f], timeout=1200)
+                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-threads", "2", "-r", str(FPS), f], timeout=1200)
         segs.append((f, d))
     log("Монтаж: склеиваю куски…", 0.8)
     # склейка с переходами по 4 куска за раз: на слабом компьютере длинная цепочка xfade съедает всю память
@@ -619,12 +636,12 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
                 acc_t = off + grp[i][1]
             out = os.path.join(work, f"j{level}_{k // 4}.mp4")
             run_proc(["ffmpeg", "-v", "error", "-y"] + inp + ["-filter_complex", ";".join(fc), "-map", f"[{prev}]",
-                      "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS), out], timeout=1800)
+                      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-threads", "2", "-r", str(FPS), out], timeout=1800)
             nxt.append((out, probe_duration(out) or acc_t))
         segs = nxt
         level += 1
     base = os.path.join(work, "base.mp4")
-    run_proc(["ffmpeg", "-v", "error", "-y", "-i", segs[0][0], "-t", str(total), "-c:v", "libx264", "-preset", "veryfast",
+    run_proc(["ffmpeg", "-v", "error", "-y", "-i", segs[0][0], "-t", str(total), "-c:v", "libx264", "-preset", "ultrafast", "-threads", "2",
               "-crf", "17", "-r", str(FPS), base], timeout=1800)
 
     # 2. субтитры, инфографика, бейдж
