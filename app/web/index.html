@@ -1727,6 +1727,16 @@
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytGo" onclick="ytGo()">🎬 Сделать ролик</button>
       <span class="hint" id="ytHint" style="margin-left:10px"></span></div>
   </div>
+  <div class="sect"><h2>Очередь по плану</h2></div>
+  <div class="card">
+    <div class="hint" style="margin-bottom:10px">В таблице «План недели» выдели нужные строки целиком (например, весь день), нажми Ctrl+C и вставь сюда. Программа сделает все ролики по очереди: текст, озвучка, футаж, монтаж. Язык, модель озвучки, музыка и папка с футажом берутся из формы выше. Строки со статусом «смонтировано» и «опубликовано» пропускаются.</div>
+    <div class="field"><label>Строки из «Плана недели»</label>
+      <textarea id="ytPlan" class="tc" rows="5" placeholder="Вставь сюда строки из таблицы (Ctrl+V)" oninput="ytPlanShow()"></textarea></div>
+    <div class="field"><label>Каналы для очереди — по строке на канал: Канал | бейдж | цвет | ID голоса (заполняется один раз)</label>
+      <textarea id="ytCh" class="tc" rows="3" placeholder="Название канала как в таблице | Текст бейджа | #22c55e | ID голоса ElevenLabs" oninput="ytChSave();ytPlanShow()"></textarea></div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytQGo" onclick="ytQGo()">▶ Сделать все по очереди</button>
+      <span class="hint" id="ytQHint" style="margin-left:10px"></span></div>
+  </div>
   <div class="sect"><h2>Превью-картинка через ИИ</h2></div>
   <div class="card">
     <div class="field"><label>Что должно быть на превью (можно по-русски; текст для картинки пиши в кавычках)</label>
@@ -2264,6 +2274,61 @@ async function ytGo() {
   setTimeout(() => { if (!S.running) $("ytGo").disabled = false; }, 4000);
 }
 ytLoad();
+// очередь по «Плану недели»: строки таблицы (через Tab) → ролики по очереди
+function ytChSave() { try { localStorage.setItem("cf_ytch", $("ytCh").value); } catch (e) {} }
+function ytChannels() {
+  const m = {};
+  $("ytCh").value.split("\n").forEach(l => { const p = l.split("|").map(s => s.trim()); if (p[0]) m[p[0].toLowerCase()] = { badge: p[1] || "", color: p[2] || "", voice: p[3] || "" }; });
+  return m;
+}
+function ytPlanRows() {
+  const ch = ytChannels(), out = [];
+  $("ytPlan").value.split(/\r?\n/).forEach(l => {
+    const c = l.split("\t").map(s => s.trim());
+    const fi = c.findIndex(s => /^(лонг|long|шортс|шорт|short|shorts)$/i.test(s));
+    if (fi < 1) return;
+    if (/смонтир|опублик/i.test(c[fi + 6] || "")) return;
+    const name = c[fi - 1], topic = c[fi + 4] || "";
+    if (!topic) return;
+    const p = ch[name.toLowerCase()];
+    let color = $("ytColor").value;
+    if (p && /^#?[0-9a-f]{6}$/i.test(p.color)) color = p.color[0] === "#" ? p.color : "#" + p.color;
+    out.push({ channel: name, known: !!p, fmt: /^(лонг|long)$/i.test(c[fi]) ? "long" : "short", topic,
+      keys: [c[fi + 1] || "", c[fi + 5] || ""].filter(Boolean).join(", "),
+      badge: p ? p.badge : $("ytBadge").value.trim(), color, voice: (p && p.voice) || $("ytVoice").value.trim() });
+  });
+  return out;
+}
+function ytPlanShow() {
+  const rows = ytPlanRows(), L = rows.filter(r => r.fmt === "long").length;
+  const unk = [...new Set(rows.filter(r => !r.known).map(r => r.channel))];
+  $("ytQHint").textContent = !rows.length ? ($("ytPlan").value.trim() ? "Не вижу роликов — копируй строки из таблицы целиком" : "")
+    : `Роликов: ${rows.length} (лонгов ${L}, шортсов ${rows.length - L})` + (unk.length ? ` · нет в «Каналах для очереди»: ${unk.join(", ")} — бейдж, цвет и голос возьму из формы выше` : "");
+}
+async function ytQGo() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  const rows = ytPlanRows();
+  if (!rows.length) { alert("Вставь строки из листа «План недели»: выдели их в таблице и нажми Ctrl+C"); return; }
+  ytSave(); ytChSave();
+  if (!await keyGate(["api_key"], "Очередь роликов")) return;
+  if (!await keyGate(["eleven_key"], "Очередь роликов")) return;
+  if (!$("ytDir").value.trim() && !await keyGate(["pexels_key", "pixabay_key"], "Футаж для роликов", { any: true, without: "Нет футажа: выбери папку со своими видео или добавь ключ Pexels / Pixabay" })) return;
+  const r = await api("/api/ytqueue", { items: rows, lang: $("ytLang").value.trim(), model: $("ytModel").value,
+    music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim() });
+  if (r.error) { if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return; }
+  $("ytQGo").disabled = true; $("ytQHint").textContent = `Делаю ${rows.length} роликов по очереди — ход работы вверху`; refresh();
+  const t = setInterval(async () => {
+    const st = await api("/api/state");
+    if (st.running) return;
+    clearInterval(t); $("ytQGo").disabled = false;
+    if (st.result && st.result.kind === "ytqueue") {
+      const d = st.result.data;
+      $("ytQHint").innerHTML = `✓ Готово: ${d.files.length} из ${d.total}` + (d.failed ? ` · с ошибкой: ${d.failed}` : "")
+        + (d.dir ? ` · <a href="#" data-f="${esc(d.dir)}" onclick="reveal(this.dataset.f);return false">открыть папку</a>` : "");
+    } else $("ytQHint").textContent = st.error ? "⚠ " + st.error : (st.message || "");
+  }, 2000);
+}
+try { $("ytCh").value = localStorage.getItem("cf_ytch") || ""; } catch (e) {}
 // ---------- музыка с YouTube в MP3 ----------
 let MU_FILE = null;
 async function musicGo() {
