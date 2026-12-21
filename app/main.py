@@ -115,6 +115,8 @@ DEFAULTS = {
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
     "deepl_key": "",         # ключ DeepL API (Free) — перевод для локализации
     "openai_key": "",        # ключ OpenAI API — рисовать превью (обложки) для TikTok / YouTube
+    "pexels_key": "",        # ключ Pexels API — футаж для «Видео для YouTube»
+    "pixabay_key": "",       # ключ Pixabay API — футаж, если нет Pexels
     "eleven_voice": "",      # голос для дешёвой локализации (id готового голоса ElevenLabs)
     "loc_mode": "tts",       # локализация: tts — текст + готовый голос (дёшево) | dub — дубляж с клоном голоса (дорого)
     "sidebar": "open",       # меню слева: open | mini
@@ -1205,6 +1207,9 @@ def task_job(kind, fn, *args):
             elif kind == "music":
                 state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «Музыка»"
                 state["out_dir"] = os.path.dirname(res["file"])
+            elif kind == "ytvideo":
+                state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «YouTube», рядом «Публикация.txt»"
+                state["out_dir"] = res["dir"]
             elif kind == "strip":
                 state["message"] = (f"Готово! Очищено файлов: {len(res['files'])} → папка «Без метаданных»"
                                     if res["files"] else "Ни один файл не удалось очистить")
@@ -1982,7 +1987,10 @@ class Handler(BaseHTTPRequestHandler):
                 st = dict(state)
                 st["log"] = list(state["log"])
                 st["clips"] = list(state["clips"])
-            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key", "deepl_key", "openai_key")}
+            st["settings"] = {k: v for k, v in settings.items()
+                              if k not in ("api_key", "eleven_key", "deepl_key", "openai_key", "pexels_key", "pixabay_key")}
+            st["settings"]["pexels_key"] = bool((settings.get("pexels_key") or "").strip())
+            st["settings"]["pixabay_key"] = bool((settings.get("pixabay_key") or "").strip())
             st["settings"]["openai_key"] = bool((settings.get("openai_key") or "").strip())
             st["settings"]["eleven_key"] = bool((settings.get("eleven_key") or "").strip())  # только «есть ли ключ»
             st["settings"]["deepl_key"] = bool((settings.get("deepl_key") or "").strip())
@@ -2205,6 +2213,40 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 args = ("concat", editor.concat, d, data.get("ranks") or [], data.get("transition", "fade"))
             threading.Thread(target=task_job, args=args, daemon=True).start()
+            return self._json({"ok": True})
+
+        if u.path == "/api/ytvideo":
+            for k in ("eleven_key", "pexels_key", "pixabay_key"):
+                v = (data.get(k) or "").strip()
+                if v:
+                    settings[k] = v
+                    save_settings(settings)
+            ek = (settings.get("eleven_key") or "").strip()
+            if not ek:
+                return self._json({"error": "Вставь ключ ElevenLabs — один раз, программа запомнит"})
+            if not (data.get("voice") or "").strip():
+                return self._json({"error": "Укажи голос ElevenLabs (ID голоса)"})
+            if not (data.get("topic") or "").strip() and not (data.get("script") or "").strip():
+                return self._json({"error": "Напиши тему ролика или вставь готовый текст"})
+            ak = (settings.get("api_key") or "").strip()
+            if not (data.get("script") or "").strip() and not ak:
+                return self._json({"error": "Чтобы ИИ писал текст, вставь ключ Anthropic в настройках (или вставь готовый текст)"})
+            pk, xk = (settings.get("pexels_key") or "").strip(), (settings.get("pixabay_key") or "").strip()
+            if not (pk or xk or os.path.isdir((data.get("footage_dir") or "").strip())):
+                return self._json({"error": "Нужен футаж: вставь ключ Pexels или Pixabay или выбери папку со своими видео"})
+            req = {k: data.get(k) for k in ("fmt", "topic", "keys", "script", "lang", "voice", "model", "badge", "color",
+                                            "thumb", "music", "footage_dir", "footage")}
+            print("Видео для YouTube:", json.dumps({k: v for k, v in req.items() if k != "script"}, ensure_ascii=False)[:400])
+
+            def job(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
+                from clipper.ytvideo import make_video
+                return make_video(req, settings["output_dir"], ak, Config().llm_model, ek, pk, xk)
+            with state_lock:
+                if state["running"]:
+                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
+                state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
+                             error=None, out_dir=None, started=time.time(), finished=None, queue=[], task="ytvideo")
+            threading.Thread(target=task_job, args=("ytvideo", job), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path in ("/api/previews", "/api/music"):
