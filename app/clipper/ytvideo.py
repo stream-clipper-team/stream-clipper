@@ -415,7 +415,7 @@ def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folde
             files.append(dst)
             break
     if not files:
-        raise RuntimeError("Нет футажа: вставь ключ Pexels или Pixabay или выбери папку со своими видео")
+        raise RuntimeError("Нет футажа: добавь ключ Pexels или Pixabay в ⚙ Настройках или выбери папку со своими видео")
     while len(files) < n:
         files.append(files[len(files) % max(1, len(files))])
     return files[:n]
@@ -725,7 +725,7 @@ def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixab
         if not topic:
             raise RuntimeError("Напиши тему ролика или вставь готовый текст")
         if not ai_key:
-            raise RuntimeError("Чтобы ИИ писал текст, нужен ключ Anthropic (в настройках). Или вставь готовый текст")
+            raise RuntimeError("Чтобы ИИ писал текст, нужен ключ Claude (⚙ Настройки программы). Или вставь готовый текст")
         log("Пишу сценарий…", 0.05)
         data = write_script(topic, keys, fmt, lang, badge, ai_key, ai_model)
     check_cancel()
