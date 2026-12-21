@@ -1638,7 +1638,7 @@
     <div class="insSlot" data-p="fn"></div>
     <details class="fmore"><summary>⚙ Качество видео</summary><div class="lgrid" style="margin-top:10px">
       <div class="field"><label>Качество</label><select id="fnQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
-    <div class="hint" style="margin-top:8px">Без ключа Claude сценарий берётся из текста новости. С ключом (<a href="#" onclick="showPage('settings');return false">⚙ Настройки</a>) ИИ ищет контекст в интернете и пишет живой сценарий с хуком и вопросом в конце.</div>
+    <div class="hint" style="margin-top:8px">Без ключа Claude сценарий берётся из текста новости. С ключом (<a href="#" onclick="showPage('settings');return false">⚙ Настройки</a>) ИИ ищет контекст в интернете, пишет живой сценарий с хуком и вопросом в конце и сам режиссирует монтаж: какие кадры, цифры, цитаты и вставки где показать. Картинки — все фото из статьи и из похожих новостей других сайтов; с ключом Pexels — ещё стоковое видео по теме.</div>
   </div>
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
@@ -2598,9 +2598,9 @@ const KEYS = {
   openai_key: { name: "OpenAI", short: "OpenAI", url: "https://platform.openai.com/api-keys", ph: "sk-…",
     desc: "Превью-картинки через ИИ (≈ 5 ¢ за картинку)" },
   pexels_key: { name: "Pexels", short: "Pexels", url: "https://www.pexels.com/api/", ph: "",
-    desc: "Бесплатный футаж для «Видео для YouTube»" },
+    desc: "Бесплатное стоковое видео: вставки по теме в новостях (перчатки, октагон, стадион…) и футаж для «Видео для YouTube»" },
   pixabay_key: { name: "Pixabay", short: "Pixabay", url: "https://pixabay.com/api/docs/", ph: "",
-    desc: "Футаж, если нет Pexels" },
+    desc: "Стоковое видео, если нет Pexels" },
 };
 function hasKey(k) { const st = (S && S.settings) || {}; return k === "api_key" ? !!st.has_ai_key : !!st[k]; }
 function drawKeyHints() {
