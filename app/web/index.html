@@ -98,6 +98,14 @@
   .spacer { flex: 1; }
 
   /* ---------- плашка «доступна новая версия» ---------- */
+  .insbox { margin-top: 12px; border: 1px dashed var(--line2); border-radius: 14px; padding: 10px 14px; }
+  .insbox summary { cursor: pointer; font-weight: 700; }
+  .made { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: rgba(80, 200, 120, .16); color: #7be3a0; border: 1px solid rgba(80, 200, 120, .35); vertical-align: middle; white-space: nowrap; }
+  .nrow.done { opacity: .62; }
+  .capf { margin-top: 8px; }
+  .capl { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 700;
+    color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .seg button { text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line2); cursor: pointer;
     background: rgba(var(--deep-rgb), .55); color: var(--text); font: inherit; font-weight: 700; transition: .15s; }
@@ -1113,6 +1121,14 @@
       <button class="nitem" data-pg="fcheck" data-tip="Результаты" onclick="showPage('fcheck')"><span class="ni">✅</span><span class="nl">Результаты</span><i class="nb"></i></button>
       </div></div>
     </div>
+    <div class="ngrp" data-grp="fights">
+      <button class="ngh" data-tip="Бои — Польша" onclick="toggleGrp('fights')"><span class="ni">🥊</span><span class="nl">Бои — Польша</span><i class="chev">›</i></button>
+      <div class="ngb"><div class="ngb-in">
+      <button class="nitem" data-pg="fight" data-tip="Прогнозы на бои" onclick="showPage('fight')"><span class="ni">🥊</span><span class="nl">Прогнозы на бои</span><i class="nb"></i></button>
+      <button class="nitem" data-pg="fightnews" data-tip="Новости боёв" onclick="showPage('fightnews')"><span class="ni">🗞</span><span class="nl">Новости боёв</span><i class="nb"></i></button>
+      <button class="nitem" data-pg="fightres" data-tip="Результаты боёв" onclick="showPage('fightres')"><span class="ni">🏆</span><span class="nl">Результаты боёв</span><i class="nb"></i></button>
+      </div></div>
+    </div>
     <div class="ngrp" data-grp="files">
       <button class="ngh" data-tip="Файлы" onclick="toggleGrp('files')"><span class="ni">📁</span><span class="nl">Файлы</span><i class="chev">›</i></button>
       <div class="ngb"><div class="ngb-in">
@@ -1378,6 +1394,7 @@
       <label class="opt"><input type="checkbox" class="cb" id="lAssets"><span class="sw"></span> Мой водяной знак и музыка</label>
     </div>
     <div class="hint" style="margin-top:12px" id="lHint"></div>
+    <div class="insSlot" data-p="l"></div>
     <div class="mfoot" style="align-items:center"><label class="opt" style="margin-right:auto;white-space:nowrap"><input type="checkbox" class="cb" id="lStrip" onchange="$('strip_meta').checked=this.checked;saveSet()"><span class="sw"></span> 🧹 Убрать метаданные</label>
       <span class="rtotal" id="lTotal"></span><button class="btn primary" id="lGo" onclick="runLoc()">🌍 Локализовать</button></div>
   </div>
@@ -1391,6 +1408,7 @@
       <div><span>⚽</span><b>Выберет лучший матч</b><i>Посчитает прогноз и сделает залипалку</i></div>
       <div><span>📰</span><b>Найдёт горячие новости</b><i>Сделает ролики со скриншотом источника и озвучкой</i></div>
     </div>
+    <div class="insSlot" data-p="a"></div>
     <div class="fgo"><button class="btn primary big" id="aGo" onclick="footAuto()">🚀 Сделать ролики на сегодня</button>
       <div class="hint" id="aSummary" style="margin:10px 0 0"></div></div>
     <details class="fmore"><summary>⚙ Настройки</summary>
@@ -1439,19 +1457,21 @@
       <div class="field"><label>Счёт</label><div class="inline"><select id="zAuto" onchange="zDraw()"><option value="auto">По прогнозу агента</option><option value="manual">Свой</option></select>
         <input id="zSh" type="number" min="0" max="6" value="2" style="max-width:80px"><input id="zSa" type="number" min="0" max="6" value="1" style="max-width:80px"></div></div>
       <div class="field"><label>Качество видео</label><select id="zQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
+    <div class="insSlot" data-p="z"></div>
     <div class="mfoot"><button class="btn primary" id="zGo" onclick="footZalip()">🎲 Сделать ролик</button></div>
   </div>
   <div class="card" id="bCard">
-    <h3 style="margin:0 0 4px">🎱 A Bolinha Decide</h3><div class="hint" style="margin:0 0 6px">Залипательный ролик на весь тур: по шарику на каждую команду катятся по неоновой трассе (штырьки, горки, мельницы, пинбол). Прошёл через GOL — гол его команде. Отметь 2–6 матчей</div>
+    <h3 style="margin:0 0 4px">🎱 Массовый прогноз — весь тур в одном ролике</h3><div class="hint" style="margin:0 0 6px">Прогноз сразу на несколько матчей тура (в самом ролике заголовок на языке страны, например «A Bolinha Decide»). Программа запомнит прогноз, после матчей проверит, сколько угадано, и во вкладке «Результаты» предложит ролик-подтверждение. Залипательный ролик на весь тур: по шарику на каждую команду катятся по неоновой трассе (штырьки, горки, мельницы, пинбол). Прошёл через GOL — гол его команде. Отметь 2–6 матчей</div>
     <div id="bList" class="blist hint">Сначала загрузятся матчи выше</div>
     <div class="lgrid">
-      <div class="field"><label>Заголовок</label><input id="bTitle" type="text" placeholder="A BOLINHA DECIDE"></div>
+      <div class="field"><label>Заголовок в ролике (на языке страны)</label><input id="bTitle" type="text" placeholder="A BOLINHA DECIDE"></div>
       <div class="field"><label>Подзаголовок (лига, тур)</label><input id="bSub" type="text" placeholder="PAULISTÃO · 1ª RODADA"></div>
       <div class="field"><label>Кто решает счёт</label><select id="bMode" onchange="bDraw()"><option value="agent">Шарики ведём к прогнозу агента</option><option value="physics">Честная физика — как упадут</option><option value="manual">Свой счёт</option></select></div>
       <div class="field"><label>Сколько роликов (разные трассы и цвета)</label><input id="bN" type="number" min="1" max="6" value="1"></div>
       <div class="field"><label>Качество видео</label><select id="bQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
       <div class="field"><label>Музыка</label><select id="bMus"><option value="1">Фоновый бит + звуки</option><option value="0">Только звуки</option></select></div>
     </div>
+    <div class="insSlot" data-p="b"></div>
     <div class="mfoot"><button class="btn primary" id="bGo" onclick="footBolinha()">🎱 Сделать ролик</button></div>
   </div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
@@ -1487,6 +1507,8 @@
       <div class="inline" style="gap:10px"><button class="btn small" onclick="footNews()">↻ Обновить</button>
       <button class="btn primary" id="nGo" onclick="footNewsMake()">📰 Сделать ролики</button></div></div>
     <div id="nList" class="hint">—</div>
+    <div class="insSlot" data-p="n"></div>
+
     <details class="fmore"><summary>⚙ Качество видео</summary><div class="lgrid" style="margin-top:10px">
       <div class="field"><label>Качество</label><select id="nQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
   </div>
@@ -1502,12 +1524,99 @@
   <div id="nRes"></div>
 </div>
 
+<div id="pageFight" class="page">
+  <div class="phead"><div class="pi">🥊</div><div><h1>Прогнозы на бои</h1><p>Канал под Польшу: UFC и PFL подтягиваются сами (карды, рекорды, коэффициенты), KSW, FAME и бокс — из польских новостей или вручную. Агент ставит прогноз: победитель, способ и раунд. Ролики — на польском</p></div></div>
+  <div class="card">
+    <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <span class="hint" id="fxNote" style="margin:0">—</span>
+      <div class="inline" style="gap:10px"><button class="btn small" onclick="fightLoad(true)">↻ Обновить</button></div></div>
+    <div id="fxList" class="hint" style="margin-top:10px">—</div>
+  </div>
+  <div class="card"><h3 style="margin:0 0 4px">🗞 Бои из польских новостей (KSW, FAME, Oktagon, бокс)</h3>
+    <div class="hint" style="margin:0 0 6px">ESPN не показывает польские гали — программа нашла пары в заголовках новостей. Нажми «Заполнить», впиши коэффициенты из STS / Fortuna / Superbet — и делай ролик.</div>
+    <div id="fxPairs" class="hint">—</div></div>
+  <div class="card" id="fxCard">
+    <h3 style="margin:0 0 6px">🎯 Ролик-прогноз на бой</h3>
+    <div class="lgrid">
+      <div class="field"><label>Гала / турнир</label><input id="fxEvent" type="text" placeholder="KSW 126"></div>
+      <div class="field"><label>Дата и время (для подписи)</label><input id="fxWhen" type="text" placeholder="17.01 20:00"></div>
+      <div class="field"><label>Весовая категория</label><input id="fxWeight" type="text" placeholder="waga półśrednia"></div>
+      <div class="field"><label>Раундов в бою</label><select id="fxRounds"><option value="3">3</option><option value="5">5 (титульный / главный бой)</option><option value="2">2</option></select></div>
+      <div class="field"><label>🔴 Боец A</label><input id="fxA" type="text" placeholder="Imię Nazwisko"></div>
+      <div class="field"><label>🔵 Боец B</label><input id="fxB" type="text" placeholder="Imię Nazwisko"></div>
+      <div class="field"><label>Рекорд A (W-L-D)</label><input id="fxRa" type="text" placeholder="15-3-0"></div>
+      <div class="field"><label>Рекорд B (W-L-D)</label><input id="fxRb" type="text" placeholder="12-4-0"></div>
+      <div class="field"><label>Страна A (по-польски)</label><input id="fxCa" type="text" placeholder="Polska"></div>
+      <div class="field"><label>Страна B (по-польски)</label><input id="fxCb" type="text" placeholder="Polska"></div>
+      <div class="field"><label>Коэффициент на A</label><input id="fxOa" type="number" step="0.01" min="1" placeholder="1.65"></div>
+      <div class="field"><label>Коэффициент на B</label><input id="fxOb" type="number" step="0.01" min="1" placeholder="2.25"></div>
+      <div class="field"><label>Кто победит</label><select id="fxPick"><option value="auto">Решает агент (по коэффициентам / рекорду)</option><option value="a">🔴 Боец A</option><option value="b">🔵 Боец B</option></select></div>
+      <div class="field"><label>Как</label><select id="fxMethod"><option value="auto">Решает агент</option><option value="ko">Нокаут (KO/TKO)</option><option value="sub">Поддание</option><option value="dec">Решение судей</option></select></div>
+      <div class="field"><label>Раунд финиша (для KO / поддания)</label><select id="fxRound"><option value="">Решает агент</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
+      <div class="field"><label>Что сделать</label><select id="fxKinds"><option value="pick,battle">Прогноз + залипалку-бой</option><option value="pick">Только прогноз (карточки бойцов)</option><option value="battle">Только залипалку-бой</option></select></div>
+      <div class="field"><label>Сколько вариантов каждого</label><input id="fxN" type="number" min="1" max="5" value="1"></div>
+      <div class="field"><label>Качество видео</label><select id="fxQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
+    </div>
+    <div class="hint" id="fxPrev" style="margin-top:10px"></div>
+    <div class="insSlot" data-p="f"></div>
+    <div class="mfoot"><button class="btn primary" id="fxGo" onclick="fightMake()">🥊 Сделать ролики</button></div>
+  </div>
+  <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
+    <div class="lgrid" style="margin-top:12px">
+      <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
+      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
+      <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
+    </div><audio class="vAudio" style="display:none" controls></audio></details>
+  <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
+    <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
+  <div id="fxRes"></div>
+</div>
+
+<div id="pageFightnews" class="page">
+  <div class="phead"><div class="pi">🗞</div><div><h1>Новости боёв</h1><p>Горячие новости MMA, KSW, UFC, FAME и бокса из польских сайтов (MMA.pl, Lowking, Interia, FightSport, TVP Sport, Przegląd Sportowy). Ролики с озвучкой на польском</p></div></div>
+  <div class="card">
+    <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <span class="hint" id="fnNote" style="margin:0"></span>
+      <div class="inline" style="gap:10px"><button class="btn small" onclick="fightNews()">↻ Обновить</button>
+      <button class="btn primary" id="fnGo" onclick="fightNewsMake()">🗞 Сделать ролики</button></div></div>
+    <div id="fnList" class="hint">—</div>
+    <div class="insSlot" data-p="fn"></div>
+    <details class="fmore"><summary>⚙ Качество видео</summary><div class="lgrid" style="margin-top:10px">
+      <div class="field"><label>Качество</label><select id="fnQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
+    <div class="hint" style="margin-top:8px">Без ключа Claude (Anthropic) сценарий берётся из текста новости. С ключом — пишется живой сценарий с хуком и вопросом в конце.</div>
+  </div>
+  <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
+    <div class="lgrid" style="margin-top:12px">
+      <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
+      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
+      <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
+    </div><audio class="vAudio" style="display:none" controls></audio></details>
+  <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
+    <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
+  <div id="fnRes"></div>
+</div>
+
+<div id="pageFightres" class="page">
+  <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы. UFC и PFL программа проверяет сама; для KSW, FAME и бокса после гали нажми, кто победил. Для угаданных — ролик «Trafiliśmy!»</p></div></div>
+  <div class="card"><div class="fstats" id="frStats"></div>
+    <div class="mfoot" style="align-items:center"><button class="btn small" onclick="fightCheck(true)">↻ Проверить сейчас</button></div></div>
+  <div class="card"><div id="frList" class="hint">—</div></div>
+  <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
+    <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
+  <div id="frRes"></div>
+</div>
+
 <div id="pageFcheck" class="page">
   <div class="phead"><div class="pi">✅</div><div><h1>Результаты</h1><p>Сбылись ли наши прогнозы. Программа сама сверяет прогноз с реальным счётом после матча, а для сбывшихся делает ролик «ACERTAMOS»</p></div><div class="fgeo"><span>Страна:</span><select class="fGeoSel" onchange="footSetGeo(this.value)"></select></div></div>
   <div class="card"><div class="fstats" id="cStats"></div>
     <div class="mfoot" style="align-items:center"><span class="hint" style="margin:0 auto 0 0">«Ролики на сегодня» проверяют результаты сами.</span>
       <button class="btn small" onclick="footCheck(true)">↻ Проверить сейчас</button></div></div>
   <div class="card"><div id="cList" class="hint">—</div></div>
+  <div class="card"><h3 style="margin:0 0 6px">🎱 Массовые прогнозы</h3>
+    <div class="hint" style="margin:0 0 8px">Прогнозы на весь тур. Когда все матчи сыграны: угадано 75% исходов и больше — «✅ сбылся», 50–74% — «🟡 близко». Для обоих можно сделать ролик-подтверждение.</div>
+    <div id="cMass" class="hint">—</div></div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
   <div id="cRes"></div>
@@ -2238,7 +2347,7 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", fight: "pageFight", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
@@ -2308,6 +2417,9 @@ async function initFoot(pg) {
   footVoices();
   if (pg === "fcheck") { footCheck(false); if (!FINIT.s) { FINIT.s = 1; footStats(); } }
   if (pg === "fauto") aSum();
+  if (pg === "fight" && !FINIT.fx) { FINIT.fx = 1; fightLoad(false); }
+  if (pg === "fightnews" && !FINIT.fn) { FINIT.fn = 1; fightNews(); }
+  if (pg === "fightres") fightCheck(false);
   footPollStart();
 }
 function footLeagues() {
@@ -2328,7 +2440,7 @@ async function footPoll() {
   const st = await api("/api/state").catch(() => null);
   if (!st) return;
   const box = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .fprog");
-  const isFoot = ["zalip", "bolinha", "news", "autopilot", "proof"].includes(st.task);
+  const isFoot = ["zalip", "bolinha", "news", "autopilot", "proof", "fights", "fproof"].includes(st.task);
   if (box) {
     if (st.running && isFoot) {
       box.style.display = ""; box.querySelector(".fprog-msg").textContent = st.message || "…";
@@ -2339,20 +2451,66 @@ async function footPoll() {
       box.querySelector(".fprog-bar i").style.width = st.error ? "0" : "100%";
     }
   }
-  ["aGo", "zGo", "bGo", "nGo", "cGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
+  ["aGo", "zGo", "bGo", "nGo", "cGo", "fxGo", "fnGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
   if (!st.running && st.result && st.result.kind && st.finished !== FLAST_RESULT && isFoot) {
     FLAST_RESULT = st.finished;
     const d = st.result.data, k = st.result.kind;
     if (k === "autopilot") $("aRes").innerHTML = autoReport(d);
     if (k === "zalip") $("zRes").innerHTML = vidCards(d.videos, "z", d.folder);
     if (k === "bolinha") $("bRes").innerHTML = vidCards(d.videos, "b", d.folder);
-    if (k === "news") $("nRes").innerHTML = vidCards(d.videos, "n", d.folder);
+    if (k === "news") $(FPAGE === "fightnews" ? "fnRes" : "nRes").innerHTML = vidCards(d.videos, "n", d.folder);
+    if (k === "fights") $("fxRes").innerHTML = vidCards(d.videos, "f", d.folder);
+    if (k === "fproof") { $("frRes").innerHTML = vidCards(d.videos, "fr", d.folder); fightCheck(false); }
     if (k === "proof") { $("cRes").innerHTML = vidCards(d.videos, "c", d.folder); footCheck(false); }
   }
 }
-function capText(v) {
-  if (v.caption) return [v.caption.title, v.caption.description, (v.caption.hashtags || []).map(h => "#" + h).join(" ")].join("\n");
-  return [v.title || "", v.description || "", (v.hashtags || []).map(h => "#" + h).join(" "), v.source ? "Fonte: " + v.source : ""].join("\n");
+function capParts(v) {   // заголовок отдельно, описание (с хэштегами) отдельно
+  const c = v.caption || v;
+  const tags = (c.hashtags || []).map(h => "#" + String(h).replace(/^#/, "")).join(" ");
+  const desc = [c.description || "", tags, !v.caption && v.source ? "Fonte: " + v.source : ""].filter(Boolean).join("\n\n");
+  return { title: c.title || "", desc };
+}
+function capText(v) { const c = capParts(v); return [c.title, c.desc].filter(Boolean).join("\n\n"); }
+function capBlock(v) {
+  const c = capParts(v);
+  const row = (lab, txt, toast) => txt ? `<div class="capf"><div class="capl"><span>${lab}</span>
+    <button class="btn small" onclick='navigator.clipboard.writeText(${JSON.stringify(txt)}).then(()=>footToast(${JSON.stringify(toast)}))'>📋 Скопировать</button></div>
+    <div class="cap">${esc(txt).replace(/\n/g, "<br>")}</div></div>` : "";
+  return row("Заголовок", c.title, "Заголовок скопирован") + row("Описание", c.desc, "Описание скопировано");
+}
+// --- общий блок «Вставка» для генерации роликов
+function insHTML(p) {
+  return `<details class="insbox" id="ins_${p}"><summary>📎 Вставка в ролик <span class="hint" style="margin:0" id="ins_${p}_s">— не добавлена</span></summary>
+    <div class="hint" style="margin:6px 0 8px">В выбранный момент ролик остановится, поверх проиграется вставка (видео или картинка), потом ролик продолжится. Зелёный или синий фон у вставки можно убрать.</div>
+    <div class="lgrid">
+      <div class="field full"><label>Файл вставки (видео или картинка)</label><div class="inline" style="gap:8px">
+        <input type="text" id="ins_${p}_path" placeholder="Путь к файлу" oninput="insSum('${p}')" style="flex:1">
+        <button class="btn small" onclick="insPick('${p}')">📂 Выбрать…</button>
+        <button class="btn small" onclick="$('ins_${p}_path').value='';insSum('${p}')">✕</button></div></div>
+      <div class="field"><label>Когда показать</label><select id="ins_${p}_at" onchange="insSum('${p}')">
+        <option value="middle">В середине ролика</option><option value="start">В самом начале</option><option value="end">В конце</option><option value="sec">На секунде…</option></select></div>
+      <div class="field"><label>Секунда (если «На секунде…»)</label><input type="number" id="ins_${p}_sec" min="0" step="0.5" value="5" oninput="insSum('${p}')"></div>
+      <div class="field"><label>Размер вставки</label><select id="ins_${p}_size"><option value="1">Во всю ширину</option><option value="0.8" selected>80%</option><option value="0.6">60%</option><option value="0.4">40%</option></select></div>
+      <div class="field"><label>Где на экране</label><select id="ins_${p}_pos"><option value="center">По центру</option><option value="top">Сверху</option><option value="bottom">Снизу</option></select></div>
+      <div class="field"><label>Сколько показывать картинку, с</label><input type="number" id="ins_${p}_dur" min="1" max="30" value="3"></div>
+      <label class="opt"><input type="checkbox" class="cb" id="ins_${p}_chroma" onchange="insSum('${p}')"><span class="sw"></span> 🟩 Убрать зелёный/синий фон (хромакей)</label>
+    </div></details>`;
+}
+async function insPick(p) { const r = await api("/api/pick", { kind: "file" }); if (r.path) { $("ins_" + p + "_path").value = r.path; insSum(p); } }
+function insSum(p) {
+  const f = $("ins_" + p + "_path").value.trim(), at = $("ins_" + p + "_at").value;
+  $("ins_" + p + "_s").textContent = f ? `— ${fileName(f)}, ${at === "sec" ? "на " + $("ins_" + p + "_sec").value + " с" : { middle: "в середине", start: "в начале", end: "в конце" }[at]}${$("ins_" + p + "_chroma").checked ? ", без зелёного фона" : ""}` : "— не добавлена";
+}
+function getIns(p) {
+  if (!$("ins_" + p + "_path")) return null;
+  const f = $("ins_" + p + "_path").value.trim();
+  if (!f) return null;
+  const at = $("ins_" + p + "_at").value;
+  return { path: f, at: at === "sec" ? +$("ins_" + p + "_sec").value || 0 : at, chroma: $("ins_" + p + "_chroma").checked,
+    size: +$("ins_" + p + "_size").value, pos: $("ins_" + p + "_pos").value, dur: +$("ins_" + p + "_dur").value || 3 };
+}
+function madeBadge(x) {
+  return x && x.made ? `<span class="made" title="Ролик уже сделан — чтобы не наделать копий">✅ сделано ${esc(x.made.date)}${x.made.what && x.made.what.length ? " · " + esc(x.made.what.join(", ")) : ""}</span>` : "";
 }
 function vidCards(list, kind, folder) {
   if (!list || !list.length) return `<div class="card hint">Роликов нет</div>`;
@@ -2360,9 +2518,8 @@ function vidCards(list, kind, folder) {
     <button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(folder || "")}})'>📁 Открыть папку</button></div><div class="fvids">` +
     list.map(v => `<div class="fvid"><video src="${media(v.file)}" controls preload="metadata"></video>
       <b>${esc(v.match || v.title || fileName(v.file))}</b>
-      <div class="hint" style="margin:0">${v.format_name ? esc(v.format_name.split(" — ")[0]) + " · " + esc(v.theme) + " · " : ""}${v.score ? "счёт " + esc(v.score) + " · " : ""}${v.duration ? v.duration + " с" : ""}${v.voice === false ? " · без голоса" : ""}</div>
-      <div class="cap">${esc(capText(v)).replace(/\n/g, "<br>")}</div>
-      <div class="mfoot" style="margin-top:8px"><button class="btn small" onclick='navigator.clipboard.writeText(${JSON.stringify(capText(v))}).then(()=>footToast("Подпись скопирована"))'>📋 Подпись</button></div></div>`).join("") + "</div></div>";
+      <div class="hint" style="margin:0">${v.format_name ? esc(v.format_name.split(" — ")[0]) + " · " + esc(v.theme) + " · " : ""}${v.score ? ({ pick: "прогноз ", battle: "прогноз ", proof: "победил " }[v.kind] || "счёт ") + esc(v.score) + " · " : ""}${v.duration ? v.duration + " с" : ""}${v.voice === false ? " · без голоса" : ""}</div>
+      ${capBlock(v)}</div>`).join("") + "</div></div>";
 }
 function autoReport(d) {
   const notes = (d.notes || []).map(n => `<div class="hint">ℹ ${esc(n)}</div>`).join("");
@@ -2372,6 +2529,118 @@ function autoReport(d) {
     <div class="hint">Подписи для всех роликов — в файле «Публикация.txt» в папке дня.</div></div>` +
     (d.record && d.record.total ? `<div class="card hint">Счётчик для доверия: ${d.record.hits} из ${d.record.total} прогнозов сбылись (точный счёт: ${d.record.exact}).</div>` : "") +
     vidCards((d.proofs || []).concat(d.predictions || []).concat(d.news || []), "a", d.folder);
+}
+// --- бои (Польша)
+let FX = [], FXP = [], FXCUR = null;
+const FMETH = { ko: "нокаут", sub: "поддание", dec: "решение судей" };
+async function fightLoad(force) {
+  $("fxList").textContent = "Загружаю карды UFC/PFL и польские новости…";
+  const r = await api(`/api/fights/cards?days=60${force ? "&force=1" : ""}`);
+  if (r.error) { $("fxList").textContent = r.error; return; }
+  FX = r.fights || []; FXP = r.pairs || [];
+  const pl = FX.filter(f => f.polish).length;
+  $("fxNote").textContent = `Боёв: ${FX.length}${pl ? " · с поляками: " + pl : ""}${(r.notes || []).length ? " · " + r.notes.join("; ") : ""}`;
+  $("fxList").innerHTML = FX.length ? FX.slice(0, 40).map((f, i) => {
+    const o = f.odds ? `кф ${f.odds.a} / ${f.odds.b}` : "без коэффициентов";
+    return `<div class="mrow"><div>${esc(f.when)}<div class="why">${esc(f.org)} · ${esc(f.slot)}</div></div>
+      <div><b>${f.polish ? "🇵🇱 " : ""}${esc(f.a.name)} vs ${esc(f.b.name)}</b> ${madeBadge(f)}<div class="why">${esc(f.a.record || "?")} vs ${esc(f.b.record || "?")} · ${esc(f.weight_pl || f.weight)} · ${o}</div></div>
+      <div style="font-weight:800">${Math.round(f.pred.prob * 100)}%</div>
+      <div><div class="why">прогноз агента</div>${esc(f.pick_text)}</div>
+      <div><button class="btn small primary" onclick="fightFill(${i})">🥊 Сделать ролик</button></div></div>`; }).join("")
+    : `<div class="hint">В ближайшие дни боёв UFC/PFL нет — бери бой из польских новостей ниже или впиши вручную.</div>`;
+  $("fxPairs").innerHTML = FXP.length ? FXP.map((x, j) => `<div class="mrow" style="grid-template-columns:1fr 2.6fr auto"><div><b>${esc(x.event || "—")}</b></div>
+      <div><b>${esc(x.a)} vs ${esc(x.b)}</b> ${madeBadge(x)}<div class="why">${esc(x.title || "")}${x.source ? " · " + esc(x.source) : ""}</div></div>
+      <div><button class="btn small" onclick="fightFromPair(${j})">✍ Заполнить</button></div></div>`).join("")
+    : `<div class="hint">В свежих польских новостях пар не нашлось.</div>`;
+}
+function fightSet(f) {
+  FXCUR = f;
+  $("fxEvent").value = f.event || ""; $("fxWhen").value = f.when || ""; $("fxWeight").value = f.weight_pl || f.weight || "";
+  $("fxRounds").value = String(f.rounds || 3);
+  $("fxA").value = f.a.name || ""; $("fxB").value = f.b.name || "";
+  $("fxRa").value = f.a.record || ""; $("fxRb").value = f.b.record || "";
+  $("fxCa").value = f.a.country_pl || f.a.country || ""; $("fxCb").value = f.b.country_pl || f.b.country || "";
+  $("fxOa").value = f.odds ? f.odds.a : ""; $("fxOb").value = f.odds ? f.odds.b : "";
+  $("fxPick").value = "auto"; $("fxMethod").value = "auto"; $("fxRound").value = "";
+  $("fxPrev").innerHTML = f.pred ? `Прогноз агента: <b>${esc(f.pick_text)}</b> · шанс ${Math.round(f.pred.prob * 100)}% (${esc(f.pred.basis)}, уверенность ${esc(f.pred.confidence)})${f.made ? " · " + madeBadge(f) : ""}` : "";
+  $("fxCard").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("fxCard").classList.remove("flash"); void $("fxCard").offsetWidth; $("fxCard").classList.add("flash");
+}
+function fightFill(i) { fightSet(FX[i]); }
+function fightFromPair(j) {
+  const x = FXP[j];
+  fightSet({ event: x.event, a: { name: x.a }, b: { name: x.b }, rounds: /walk[aię] wieczoru|pas/i.test(x.title || "") ? 5 : 3 });
+  FXCUR = null;
+  $("fxPrev").textContent = "Впиши коэффициенты из STS / Fortuna / Superbet — по ним агент выберет фаворита. Без них — решаешь сам в поле «Кто победит».";
+}
+async function fightMake() {
+  const a = $("fxA").value.trim(), b = $("fxB").value.trim();
+  if (!a || !b) { footToast("Впиши обоих бойцов"); return; }
+  const base = FXCUR && FXCUR.a.name === a && FXCUR.b.name === b ? FXCUR : {};
+  const oa = +$("fxOa").value, ob = +$("fxOb").value;
+  const fight = Object.assign({}, base, { event: $("fxEvent").value.trim(), when: $("fxWhen").value.trim(),
+    weight_pl: $("fxWeight").value.trim(), rounds: +$("fxRounds").value,
+    a: Object.assign({}, base.a || {}, { name: a, record: $("fxRa").value.trim(), country_pl: $("fxCa").value.trim() }),
+    b: Object.assign({}, base.b || {}, { name: b, record: $("fxRb").value.trim(), country_pl: $("fxCb").value.trim() }),
+    odds: oa > 1 && ob > 1 ? { a: oa, b: ob } : null });
+  delete fight.pred; delete fight.made;
+  const r = await api("/api/fights/make", { fight, pick: $("fxPick").value, method: $("fxMethod").value, round: +$("fxRound").value || null,
+    kinds: $("fxKinds").value.split(","), variants: +$("fxN").value, quality: $("fxQ").value, insert: getIns("f") });
+  if (r.error) return vNeed(r); $("fxRes").innerHTML = ""; footToast("Делаю ролики про бой…");
+}
+let FNW = [];
+async function fightNews() {
+  $("fnList").textContent = "Собираю новости о боях…";
+  const r = await api(`/api/football/news?geo=PL`);
+  if (r.error) { $("fnList").textContent = r.error; return; }
+  FNW = r.items || [];
+  $("fnNote").textContent = `Найдено ${FNW.length}, горячих: ${r.suggest}`;
+  let left = r.suggest;
+  $("fnList").innerHTML = FNW.slice(0, 25).map((n, i) => `<label class="nrow${n.made ? " done" : ""}"><input type="checkbox" class="fnChk" value="${i}" ${!n.made && left-- > 0 ? "checked" : ""}>
+    <div><b>${esc(n.title)}</b> ${madeBadge(n)}<div class="src">${esc(n.sources.join(", "))} · ${n.age_h} ч назад</div></div>
+    <div style="text-align:right">🔥 ${n.score}</div></label>`).join("") || `<div class="hint">Свежих новостей нет.</div>`;
+}
+async function fightNewsMake() {
+  const items = [...document.querySelectorAll(".fnChk:checked")].map(c => FNW[+c.value]);
+  if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
+  const r = await api("/api/football/news_make", { geo: "PL", items, quality: $("fnQ").value, insert: getIns("fn") });
+  if (r.error) return vNeed(r); $("fnRes").innerHTML = ""; footToast("Делаю новостные ролики…");
+}
+const FRST = { pending: "⏳ ждём бой", hit: "✅ угадали победителя", exact: "✅ победитель и способ", miss: "❌ мимо", void: "— отменён" };
+async function fightCheck(run) {
+  $("frList").textContent = run ? "Проверяю результаты…" : "Загрузка…";
+  const r = run ? await api("/api/fights/check", {}) : await api("/api/fights/ledger");
+  fightDrawLedger(r, run);
+}
+function fightDrawLedger(r, run) {
+  if (r.error) { $("frList").textContent = r.error; return; }
+  const s = r.stats;
+  $("frStats").innerHTML = `<div><b>${s.rate != null ? pct(s.rate) : "—"}</b><span>прогнозов сбылось</span></div>
+    <div><b>${s.hits}/${s.total}</b><span>сбылось / проверено</span></div><div><b>${s.exact}</b><span>угадан и способ</span></div>
+    <div><b>${s.pending}</b><span>ждут боя</span></div>`;
+  if (run) footToast(r.changed ? `Обновлено: ${r.changed}` : "Новых результатов пока нет");
+  $("frList").innerHTML = r.items.length ? r.items.map(it => { const f = it.fight, p = it.pred, w = f[p.winner].name;
+    const manual = it.status === "pending" && f.source !== "espn";
+    const act = ["hit", "exact"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
+        : `<button class="btn small" onclick='fightProof(${JSON.stringify(it.key)})'>🎬 Ролик «Trafiliśmy»</button>`)
+      : manual ? `<select class="frRes" data-k="${esc(it.key)}"><option value="">Кто победил?</option><option value="a|ko">${esc(f.a.name)} — нокаут</option><option value="a|sub">${esc(f.a.name)} — поддание</option><option value="a|dec">${esc(f.a.name)} — решение</option><option value="b|ko">${esc(f.b.name)} — нокаут</option><option value="b|sub">${esc(f.b.name)} — поддание</option><option value="b|dec">${esc(f.b.name)} — решение</option><option value="void|">Бой отменён</option></select>
+        <button class="btn small" onclick="fightResult(this)">OK</button>` : "";
+    return `<div class="crow"><div>${esc(f.when || (f.date || "").slice(0, 10) || "—")}<div class="hint" style="margin:0">прогноз от ${esc(it.made_at.slice(8, 10) + "." + it.made_at.slice(5, 7))}</div></div>
+      <div><b>${esc(f.a.name)} vs ${esc(f.b.name)}</b><div class="hint" style="margin:0">${esc(f.event || f.org || "")}</div></div>
+      <div>прогноз <b>${esc(w)}</b><div class="hint" style="margin:0">${FMETH[p.method]}${p.method !== "dec" ? ", " + p.round + " р." : ""}</div></div>
+      <div>${it.real ? "победил <b>" + esc(f[it.real.winner].name) + "</b>" : "—"}</div>
+      <div><span class="badge b-${it.status === "hit" ? "outcome" : it.status}">${FRST[it.status] || it.status}</span></div><div>${act}</div></div>`; }).join("")
+    : `<div class="hint">Прогнозов на бои пока нет — они появятся после первого ролика на странице «Прогнозы на бои».</div>`;
+}
+async function fightResult(btn) {
+  const sel = btn.previousElementSibling; if (!sel.value) { footToast("Выбери, кто победил"); return; }
+  const [winner, method] = sel.value.split("|");
+  const r = await api("/api/fights/result", { key: sel.dataset.k, winner, method });
+  fightDrawLedger(r, false); footToast("Результат записан");
+}
+async function fightProof(key) {
+  const r = await api("/api/fights/proof", { key });
+  if (r.error) return vNeed(r); $("frRes").innerHTML = ""; footToast("Делаю ролик «Trafiliśmy»…");
 }
 // --- проверка прогнозов
 const CST = { exact: "✅ точный счёт", outcome: "✅ исход", miss: "❌ мимо", pending: "⏳ ждём матч", void: "— отменён", manual: "ручной, без проверки" };
@@ -2391,6 +2660,23 @@ async function footCheck(run) {
       <div>${["exact", "outcome"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
         : `<button class="btn small" id="cGo" onclick='footProof(${JSON.stringify(it.key)})'>🎬 Ролик «ACERTAMOS»</button>`) : ""}</div></div>`).join("")
     : `<div class="hint">Прогнозов пока нет. Они появятся здесь, как только автопилот или «Залипалки» выпустят первый прогноз.</div>`;
+  $("cMass").innerHTML = massList(r.mass);
+}
+const MST = { pending: "⏳ ждём матчи", hit: "✅ сбылся", close: "🟡 близко к результату", miss: "❌ мимо", void: "— отменён" };
+function massList(list) {
+  if (!list || !list.length) return `<div class="hint">Массовых прогнозов пока нет — они появятся после первого ролика «Массовый прогноз».</div>`;
+  return list.map(g => {
+    const rows = g.matches.map(r => `<div class="hint" style="margin:0">${r.result === "exact" || r.result === "outcome" ? "✓" : r.result === "miss" ? "✗" : "·"} ${esc(r.home)} x ${esc(r.away)} — прогноз <b>${r.pred[0]}:${r.pred[1]}</b>${r.real ? " · факт <b>" + r.real[0] + ":" + r.real[1] + "</b>" : ""}</div>`).join("");
+    const btn = ["hit", "close"].includes(g.status) ? (g.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(g.proof)},reveal:true})'>📁 Ролик готов</button>`
+      : `<button class="btn small" onclick='footMassProof(${JSON.stringify(g.id)})'>🎬 Ролик-подтверждение</button>`) : "";
+    return `<div class="crow" style="grid-template-columns:1.2fr 2.6fr 1fr 1fr"><div>от ${esc(g.made_at.slice(8, 10) + "." + g.made_at.slice(5, 7) + "." + g.made_at.slice(0, 4))}<div class="hint" style="margin:0">${esc(g.subtitle || g.title || "")}</div></div>
+      <div>${rows}</div><div><span class="badge b-${g.status === "hit" ? "exact" : g.status === "close" ? "outcome" : g.status}">${MST[g.status] || g.status}</span>${g.hits != null ? `<div class="hint" style="margin:4px 0 0">угадано ${g.hits} из ${g.played}</div>` : ""}</div><div>${btn}</div></div>`;
+  }).join("");
+}
+async function footMassProof(id) {
+  const r = await api("/api/football/mass_proof", { id });
+  if (r.error) return vNeed(r);
+  $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение массового прогноза…");
 }
 async function footProof(key) {
   const r = await api("/api/football/proof", { key });
@@ -2410,7 +2696,7 @@ async function footAuto() {
   const opts = { days: +$("aDays").value, scope: $("aScope").value, predictions: +$("aPred").value, variants: +$("aVar").value,
     news_min: +$("aNmin").value, news_max: +$("aNmax").value, quality: $("aQ").value,
     zalip: +$("aPred").value > 0, news: +$("aNmax").value > 0, proofs: $("aProof").value === "1" };
-  const r = await api("/api/football/autopilot", { geo: FGEO, opts });
+  const r = await api("/api/football/autopilot", { geo: FGEO, opts, insert: getIns("a") });
   if (r.error) return vNeed(r); $("aRes").innerHTML = ""; footToast("Автопилот запущен");
 }
 // --- матчи
@@ -2421,7 +2707,7 @@ async function footFixtures(force) {
   FMATCHES = r.matches || [];
   $("mNote").textContent = r.note || "";
   $("mList").innerHTML = FMATCHES.length ? FMATCHES.map((m, i) => `<div class="mrow"><div>${esc(m.when)}<div class="why">${esc(m.league_name)}</div></div>
-      <div><b>${esc(m.home)} x ${esc(m.away)}</b><div class="why">${pct(m.probs.home)} / ${pct(m.probs.draw)} / ${pct(m.probs.away)} · уверенность ${esc(m.confidence)}</div></div>
+      <div><b>${esc(m.home)} x ${esc(m.away)}</b> ${madeBadge(m)}<div class="why">${pct(m.probs.home)} / ${pct(m.probs.draw)} / ${pct(m.probs.away)} · уверенность ${esc(m.confidence)}</div></div>
       <div style="font-size:20px;font-weight:800">${esc(m.score).replace("-", ":")}</div>
       <div>интерес ${m.interest}<div class="why">${esc((m.why || []).join(", "))}</div></div>
       <div><button class="btn small primary" onclick="zFromMatch(${i})">🎲 Сделать ролик</button></div></div>`).join("")
@@ -2432,17 +2718,17 @@ async function footFixtures(force) {
 function zFillList() {
   if (!$("zMatch")) return;
   $("zMatch").innerHTML = `<option value="-1">— Свой матч (ввести вручную) —</option>` +
-    FMATCHES.map((m, i) => `<option value="${i}">${esc(m.when)} · ${esc(m.home)} x ${esc(m.away)} (${esc(m.league_name)}) → ${esc(m.score)}</option>`).join("");
+    FMATCHES.map((m, i) => `<option value="${i}">${m.made ? "✅ " : ""}${esc(m.when)} · ${esc(m.home)} x ${esc(m.away)} (${esc(m.league_name)}) → ${esc(m.score)}${m.made ? " — сделано " + esc(m.made.date) : ""}</option>`).join("");
   if (FMATCHES.length && $("zMatch").value === "-1") $("zMatch").value = "0";
   zFill();
 }
-// --- A Bolinha Decide
+// --- Массовый прогноз
 function bFillList() {
   if (!$("bList")) return;
   if (!FMATCHES.length) { $("bList").innerHTML = `<div class="hint">Матчей нет — обнови список выше</div>`; return; }
   const lg0 = FMATCHES[0].league_name;
   $("bList").innerHTML = FMATCHES.map((m, i) => `<label class="brow"><input type="checkbox" class="bChk" value="${i}" ${i < 4 && m.league_name === lg0 ? "checked" : ""} onchange="bDraw()">
-    <div><b>${esc(m.home)} x ${esc(m.away)}</b><div class="why">${esc(m.when)} · ${esc(m.league_name)} · прогноз ${esc(m.score).replace("-", ":")}</div></div>
+    <div><b>${esc(m.home)} x ${esc(m.away)}</b> ${madeBadge(m)}<div class="why">${esc(m.when)} · ${esc(m.league_name)} · прогноз ${esc(m.score).replace("-", ":")}</div></div>
     <div class="bsc"><input type="number" class="bSh" min="0" max="4" value="${Math.min(4, m.score_home)}"><span>:</span><input type="number" class="bSa" min="0" max="4" value="${Math.min(4, m.score_away)}"></div></label>`).join("");
   if (!$("bSub").value) $("bSub").placeholder = (lg0 || "").toUpperCase();
   bDraw();
@@ -2462,7 +2748,7 @@ async function footBolinha() {
     if (man) { m.score_home = +r.querySelector(".bSh").value; m.score_away = +r.querySelector(".bSa").value; }
     return m; });
   const r = await api("/api/football/bolinha", { geo: FGEO, matches, mode: $("bMode").value, title: $("bTitle").value,
-    subtitle: $("bSub").value || $("bSub").placeholder, variants: +$("bN").value, quality: $("bQ").value, music: $("bMus").value === "1" });
+    subtitle: $("bSub").value || $("bSub").placeholder, variants: +$("bN").value, quality: $("bQ").value, music: $("bMus").value === "1", insert: getIns("b") });
   if (r.error) return vNeed(r); $("bRes").innerHTML = ""; footToast("Катаю шарики…");
 }
 function zFromMatch(i) {
@@ -2495,7 +2781,7 @@ async function footZalip() {
     home_logo: m0.home === h ? m0.home_logo || "" : "", away_logo: m0.away === a ? m0.away_logo || "" : "", league: m0.league || ($("fLeague").value || "bra1") });
   const manual = $("zAuto").value === "manual" || !FMATCHES[i];
   const r = await api("/api/football/zalip", { geo: FGEO, match, score: manual ? [+$("zSh").value, +$("zSa").value] : [m0.score_home, m0.score_away],
-    fmt: $("zFmt").value, variants: +$("zN").value, quality: $("zQ").value });
+    fmt: $("zFmt").value, variants: +$("zN").value, quality: $("zQ").value, insert: getIns("z") });
   if (r.error) return vNeed(r); $("zRes").innerHTML = ""; footToast("Делаю залипалки…");
 }
 // --- новости
@@ -2505,8 +2791,9 @@ async function footNews() {
   if (r.error) { $("nList").textContent = r.error; return; }
   FNEWS = r.items || [];
   $("nNote").textContent = `Найдено ${FNEWS.length}, горячих сегодня: ${r.suggest}`;
-  $("nList").innerHTML = FNEWS.slice(0, 25).map((n, i) => `<label class="nrow"><input type="checkbox" class="nChk" value="${i}" ${i < r.suggest ? "checked" : ""}>
-    <div><b>${esc(n.title)}</b><div class="src">${esc(n.sources.join(", "))} · ${n.age_h} ч назад${n.clubs.length ? " · " + esc(n.clubs.join(", ")) : ""}</div></div>
+  let left = r.suggest;
+  $("nList").innerHTML = FNEWS.slice(0, 25).map((n, i) => `<label class="nrow${n.made ? " done" : ""}"><input type="checkbox" class="nChk" value="${i}" ${!n.made && left-- > 0 ? "checked" : ""}>
+    <div><b>${esc(n.title)}</b> ${madeBadge(n)}<div class="src">${esc(n.sources.join(", "))} · ${n.age_h} ч назад${n.clubs.length ? " · " + esc(n.clubs.join(", ")) : ""}</div></div>
     <div style="text-align:right">🔥 ${n.score}</div></label>`).join("");
 }
 let VINFO = null;
@@ -2551,7 +2838,7 @@ async function vTest(el) {
 async function footNewsMake() {
   const items = [...document.querySelectorAll(".nChk:checked")].map(c => FNEWS[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
-  const r = await api("/api/football/news_make", { geo: FGEO, items, quality: $("nQ").value });
+  const r = await api("/api/football/news_make", { geo: FGEO, items, quality: $("nQ").value, insert: getIns("n") });
   if (r.error) return vNeed(r); $("nRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 // --- ручной прогноз и аналитика
@@ -2682,7 +2969,7 @@ async function runLoc() {
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
     use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim(),
     mode: $("lMode").value, voice: $("lVoice").value, tts_quality: $("lQual").value, keep_bg: $("lBg").value === "1",
-    translator: $("lAi").value, deepl_key: $("lDeepl").value.trim() });
+    translator: $("lAi").value, deepl_key: $("lDeepl").value.trim(), insert: getIns("l") });
   $("lDeepl").value = "";
   if (r.error) { alert(r.error); return; }
   if ($("lKey").value.trim()) setTimeout(() => loadVoices(true), 1500);
@@ -3652,6 +3939,7 @@ async function runSplit() {
 }
 
 setPlat(PLAT, true);
+document.querySelectorAll(".insSlot").forEach(el => { el.outerHTML = insHTML(el.dataset.p); });
 refresh(); loadHistory();
 api("/api/library").then(l => { LIB = l; $("libCnt").textContent = l.length || ""; });
 let DISMISSED = null, LASTQ = null, LASTLOG = [0, null];
