@@ -2864,6 +2864,7 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception as e:
                         traceback.print_exc()
                         errs.append(friendly_error(e))
+                        _on_log(f"⚠ Ролик {i + 1} не получился: {errs[-1]}")
                         with state_lock:
                             state["queue"][i].update(status="error", error=errs[-1])
                 if not files:
