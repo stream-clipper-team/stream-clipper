@@ -1940,7 +1940,7 @@ def zalip_job(prog, req):
             traceback.print_exc()
         r["caption"] = autopilot.zalip_caption(dict(m, score_home=score[0], score_away=score[1],
                                                     probs=m.get("probs") or {"home": 0, "draw": 0, "away": 0},
-                                                    league=m.get("league") or "bra1"), r)
+                                                    league=m.get("league") or "bra1"), r, GEOS[geo]["lang"])
         res.append(r)
     return {"videos": res, "folder": out_dir}
 
