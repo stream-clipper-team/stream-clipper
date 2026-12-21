@@ -125,6 +125,9 @@ DEFAULTS = {
     "news_photo": True,      # футбол: брать фото из статьи
     "foot_voice": True,      # футбол: ролики с голосом (диктор в залипалках, озвучка новостей)
     "foot_voice_quality": "eco",  # eco — Flash v2.5 (дёшево) | hq — Multilingual v2
+    "claude_model": "claude-sonnet-5-5",  # модель Claude для всех ИИ-задач (тексты, прогнозы, перевод, отбор моментов)
+    "fight_geo": "PL",       # бои: выбранная страна
+    "ask_no_ai": True,       # спрашивать «сделать без ключа Claude?» перед роликами
 }
 THEMES = ("jungle", "ocean", "space", "sunset", "graphite")
 
@@ -152,14 +155,83 @@ def set_thumb_dir(s):
         traceback.print_exc()
 
 
+def apply_env(s):
+    """Ключ и модель Claude — в переменные окружения (их читают модули нарезки, перевода и ИИ-агентов)."""
+    os.environ["LLM_MODEL"] = s.get("claude_model") or "claude-sonnet-5-5"
+    try:
+        from fights import agent as _ag
+        _ag.MODEL = os.environ["LLM_MODEL"]
+    except Exception:
+        pass
+
+
+KEY_NAMES = ("api_key", "eleven_key", "deepl_key", "openai_key", "pexels_key", "pixabay_key")
+
+
+def test_key(name, value=None):
+    """Проверка ключа сервиса: работает ли и сколько осталось (где сервис это сообщает)."""
+    import urllib.request as UR
+    import urllib.error
+    k = (value if value is not None else settings.get(name) or "").strip()
+    if not k:
+        return {"ok": False, "msg": "ключа нет"}
+
+    def get(url, headers=None):
+        with UR.urlopen(UR.Request(url, headers=dict({"User-Agent": "ContentFarm"}, **(headers or {}))), timeout=20) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    try:
+        if name == "api_key":
+            get("https://api.anthropic.com/v1/models?limit=1", {"x-api-key": k, "anthropic-version": "2023-06-01"})
+            return {"ok": True, "msg": "работает"}
+        if name == "eleven_key":
+            try:
+                js = get("https://api.elevenlabs.io/v1/user/subscription", {"xi-api-key": k})
+                left = int(js.get("character_limit", 0)) - int(js.get("character_count", 0))
+                return {"ok": True, "msg": f"работает · осталось {left:,} кредитов (тариф {js.get('tier', '?')})".replace(",", " ")}
+            except urllib.error.HTTPError as e:
+                if e.code != 401:
+                    raise
+                get("https://api.elevenlabs.io/v1/voices", {"xi-api-key": k})
+                return {"ok": True, "msg": "работает (остаток не виден — у ключа нет права user_read)"}
+        if name == "deepl_key":
+            host = "api-free.deepl.com" if k.endswith(":fx") else "api.deepl.com"
+            js = get(f"https://{host}/v2/usage", {"Authorization": "DeepL-Auth-Key " + k})
+            left = int(js.get("character_limit", 0)) - int(js.get("character_count", 0))
+            return {"ok": True, "msg": f"работает · осталось {left:,} символов в этом месяце".replace(",", " ")}
+        if name == "openai_key":
+            get("https://api.openai.com/v1/models", {"Authorization": "Bearer " + k})
+            return {"ok": True, "msg": "работает"}
+        if name == "pexels_key":
+            get("https://api.pexels.com/v1/search?query=city&per_page=1", {"Authorization": k})
+            return {"ok": True, "msg": "работает"}
+        if name == "pixabay_key":
+            get(f"https://pixabay.com/api/?key={urllib.parse.quote(k)}&q=city&per_page=3")
+            return {"ok": True, "msg": "работает"}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "msg": "ключ не подходит (сервис ответил: неверный ключ)" if e.code in (401, 403)
+                else f"сервис ответил ошибкой {e.code}" + (" — закончились деньги/лимит" if e.code in (402, 429, 456) else "")}
+    except Exception as e:
+        return {"ok": False, "msg": f"не удалось проверить: {e}"}
+    return {"ok": False, "msg": "неизвестный ключ"}
+
+
+_OVR = {}      # временные отключения на одну задачу («сделать без ключа / без голоса»)
+
+
 def save_settings(s):
     set_thumb_dir(s)
+    apply_env(s)
+    data = dict(s)
+    if _OVR:                       # во время задачи «без ключа» в файл пишем настоящие значения, а не отключённые
+        for k in _OVR["keys"]:
+            data[k] = _OVR["orig"].get(k)
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(s, f, ensure_ascii=False, indent=2)
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 settings = load_settings()
 set_thumb_dir(settings)
+apply_env(settings)
 TOKEN = secrets.token_urlsafe(16)
 
 state_lock = threading.Lock()
@@ -1750,6 +1822,29 @@ def football_fixtures(geo, days=3, scope="auto"):
 
 def football_job(kind, fn, *args):
     """Фоновая задача раздела «Футбол» (залипалки, новости, автопилот) с прогрессом в общем статусе."""
+    global settings
+    req = args[0] if args and isinstance(args[0], dict) else {}
+    ovr = {}
+    if req.get("no_voice"):
+        ovr["foot_voice"] = False
+    if req.get("no_ai"):
+        ovr["api_key"] = ""
+    if ovr:
+        orig = settings
+        _OVR.update(orig=orig, keys=list(ovr))
+        settings = dict(orig, **ovr)
+        try:
+            return _football_job(kind, fn, *args)
+        finally:
+            for k, v in settings.items():          # что поменяли за время задачи (кроме отключённого) — переносим
+                if k not in ovr:
+                    orig[k] = v
+            settings = orig
+            _OVR.clear()
+    return _football_job(kind, fn, *args)
+
+
+def _football_job(kind, fn, *args):
     utils.cancel_event.clear()
     utils.add_log_listener(_on_log)
 
@@ -1899,7 +1994,8 @@ def news_job(prog, req):
     from football import news
     geo = req.get("geo") or "BR"
     items = req.get("items") or []
-    out_dir = _fight_dir("Новости") if geo == "PL" else _foot_dir("Новости")
+    fight_geo = {"PL": "PL", "BRF": "BR"}.get(geo)
+    out_dir = _fight_dir("Новости", fight_geo) if fight_geo else _foot_dir("Новости")
     res = []
     for i, it in enumerate(items):
         path = os.path.join(out_dir, f"Новость - {_safe_name(it['title'], 50)}.mp4")
@@ -1958,45 +2054,57 @@ def autopilot_job(prog, req):
 
 
 # ======================================================================
-#                      Бои (Польша): прогнозы, залипалки, подтверждения
+#                      Бои (по странам): прогнозы, залипалки, подтверждения
 # ======================================================================
 FIGHT_CACHE = {}
 
 
-def _fight_dir(sub):
-    d = os.path.join(settings["output_dir"], "Бои", "Польша", time.strftime("%Y-%m-%d"), sub)
+def _fgeo(geo=None):
+    from fights.geos import FIGHT_GEOS, DEFAULT
+    geo = geo or settings.get("fight_geo") or DEFAULT
+    return geo if geo in FIGHT_GEOS else DEFAULT
+
+
+def _fight_dir(sub, geo=None):
+    from fights.geos import get
+    d = os.path.join(settings["output_dir"], "Бои", get(_fgeo(geo))["folder"], time.strftime("%Y-%m-%d"), sub)
     os.makedirs(d, exist_ok=True)
     return d
 
 
-def fights_cards(days=60, force=False):
+def fights_cards(days=60, force=False, geo=None):
     from fights import cards, predict, ledger, wiki
+    from fights.geos import get, localize
     from football import made as MD, news
-    hit = FIGHT_CACHE.get(days)
+    geo = _fgeo(geo)
+    g = get(geo)
+    hit = FIGHT_CACHE.get((geo, days))
     if hit and not force and time.time() - hit[0] < 900:
         out = hit[1]
     else:
         notes = []
-        fs = cards.fetch(days, log=lambda m: notes.append(m))
-        try:
-            fs += wiki.fetch(days, log=lambda m: notes.append(m))      # KSW и Oktagon — из Википедии
-        except Exception as e:
-            notes.append(f"KSW/Oktagon не загрузились: {e}")
+        fs = cards.fetch(days, leagues=tuple(g["espn"]), log=lambda m: notes.append(m))
+        if g["wiki"]:
+            try:
+                fs += wiki.fetch(days, orgs=tuple(g["wiki"]), log=lambda m: notes.append(m))   # KSW / Oktagon — из Википедии
+            except Exception as e:
+                notes.append(f"{'/'.join(g['wiki'])} не загрузились: {e}")
+        fs = [localize(f, geo) for f in fs]
         for f in fs:
             f["pred"] = predict.predict(f)
             f["pick_text"] = predict.pick_text(f, f["pred"])
         fs.sort(key=lambda f: (-f.get("interest", 0), f.get("date") or ""))
         known = {(f["a"]["name"].split()[-1].lower(), f["b"]["name"].split()[-1].lower()) for f in fs}
         try:
-            pairs = [x for x in cards.from_news(news.collect("PL"))
+            pairs = [x for x in cards.from_news(news.collect(g["news_geo"]))
                      if (x["a"].split()[-1].lower(), x["b"].split()[-1].lower()) not in known
                      and (x["b"].split()[-1].lower(), x["a"].split()[-1].lower()) not in known]
         except Exception as e:
             pairs, _ = [], notes.append(f"Новости не загрузились: {e}")
-        out = {"fights": fs, "pairs": pairs, "notes": notes}
-        FIGHT_CACHE[days] = (time.time(), out)
-    MD.annotate(DATA, "fight", out["fights"], ledger.key_of)
-    MD.annotate(DATA, "fight", out["pairs"], lambda x: f"{x['a']}|{x['b']}|")
+        out = {"fights": fs, "pairs": pairs, "notes": notes, "geo": geo}
+        FIGHT_CACHE[(geo, days)] = (time.time(), out)
+    MD.annotate(DATA, "fight-" + geo, out["fights"], ledger.key_of)
+    MD.annotate(DATA, "fight-" + geo, out["pairs"], lambda x: f"{x['a']}|{x['b']}|")
     return out
 
 
@@ -2024,20 +2132,23 @@ def fight_prediction(f, req=None, log=print):
     return predict.predict(f, req.get("pick"), req.get("method"), req.get("round")), None
 
 
-def _fight_norm(f):
+def _fight_norm(f, geo=None):
     """Ручной бой (KSW, FAME, бокс) → тот же вид, что у боёв из ESPN."""
-    from fights import cards
+    from fights.geos import get, weight_name, country_name
+    geo = _fgeo(geo or f.get("geo"))
     f = dict(f)
+    f["geo"], f["lang"] = geo, get(geo)["lang"]
     for s_ in ("a", "b"):
         x = dict(f.get(s_) or {})
         x["name"] = (x.get("name") or "").strip() or ("Zawodnik A" if s_ == "a" else "Zawodnik B")
-        x.setdefault("country_pl", x.get("country") or "")
+        if not x.get("country_pl"):
+            x["country_pl"] = country_name(x.get("country") or "", f["lang"])
         f[s_] = x
     o = f.get("odds") or {}
     f["odds"] = {"a": float(o["a"]), "b": float(o["b"])} if o.get("a") and o.get("b") else None
     f.setdefault("org", (f.get("event") or "MMA").split()[0].upper() if f.get("event") else "MMA")
     f.setdefault("rounds", 3)
-    f["weight_pl"] = f.get("weight_pl") or cards.weight_pl(f.get("weight") or "")
+    f["weight_pl"] = f.get("weight_pl") or weight_name(f.get("weight") or "", f["lang"])
     f.setdefault("source", "manual")
     if not f.get("id"):
         f["id"] = None
@@ -2047,12 +2158,13 @@ def _fight_norm(f):
 def fights_job(prog, req):
     from fights import video as FV, predict, ledger
     from football import made as MD, voice as VC
-    f = _fight_norm(req["fight"])
+    geo = _fgeo(req.get("geo"))
+    f = _fight_norm(req["fight"], geo)
     p, _ = fight_prediction(f, req, log=lambda m: prog(m))
     kinds = [k for k in (req.get("kinds") or ["pick", "battle"]) if k in ("pick", "battle")] or ["pick"]
     n = max(1, min(5, int(req.get("variants") or 1)))
     vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
-    out_dir = _fight_dir("Прогнозы")
+    out_dir = _fight_dir("Прогнозы", geo)
     jobs = [(k, i) for k in kinds for i in range(n)]
     res = []
     name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
@@ -2063,7 +2175,7 @@ def fights_job(prog, req):
                progress=lambda msg, pp=None, j=j: prog(f"Ролик {j + 1}/{len(jobs)}: {msg}", (j + (pp or 0)) / len(jobs)))
         insert_into(path, req, prog)
         ledger.record(DATA, f, p, path)
-        MD.mark(DATA, "fight", ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
+        MD.mark(DATA, "fight-" + geo, ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
         res.append(r)
     return {"videos": res, "folder": out_dir}
 
@@ -2075,11 +2187,13 @@ def fight_proof_job(prog, req):
     it = next((x for x in items if x["key"] == req.get("key")), None)
     if not it or it["status"] not in ("hit", "exact"):
         raise ValueError("Этот прогноз не сбылся или ещё не проверен")
-    vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
-    out_dir = _fight_dir("Подтверждения")
+    vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) and not req.get("_no_voice") else None
     f = it["fight"]
-    path = os.path.join(out_dir, f"Trafiliśmy - {_safe_name(FV.surname(f['a']['name']) + ' vs ' + FV.surname(f['b']['name']), 40)}.mp4")
-    r = FV.make_proof_video(it, ledger.stats(items), path, voice=vcfg, quality=req.get("quality", "std"), progress=prog)
+    geo = f.get("geo") or "PL"
+    f.setdefault("lang", "pl")
+    out_dir = _fight_dir("Подтверждения", geo)
+    path = os.path.join(out_dir, f"{'Acertamos' if f.get('lang') == 'pt' else 'Trafiliśmy'} - {_safe_name(FV.surname(f['a']['name']) + ' vs ' + FV.surname(f['b']['name']), 40)}.mp4")
+    r = FV.make_proof_video(it, ledger.stats(ledger.of_geo(items, geo)), path, voice=vcfg, quality=req.get("quality", "std"), progress=prog)
     insert_into(path, req, prog)
     it["proof"] = path
     ledger.save(DATA, items)
@@ -2091,27 +2205,42 @@ FA_DEFAULT = {"enabled": False, "every_hours": 6, "picks": 2, "days_ahead": 7, "
               "proofs": True, "pairs": True, "quality": "std"}
 
 
-def fa_cfg():
+def fa_cfg(geo=None):
+    geo = _fgeo(geo)
+    allc = settings.get("fight_auto") or {}
+    if "enabled" in allc:                 # старый формат (одна Польша)
+        allc = {"PL": allc}
     c = dict(FA_DEFAULT)
-    c.update(settings.get("fight_auto") or {})
+    c.update(allc.get(geo) or {})
     return c
 
 
-def _fa_state_path():
-    return os.path.join(DATA, "fights", "autopilot.json")
+def fa_save_cfg(geo, c):
+    allc = settings.get("fight_auto") or {}
+    if "enabled" in allc:
+        allc = {"PL": allc}
+    allc = dict(allc)
+    allc[_fgeo(geo)] = c
+    settings["fight_auto"] = allc
+    save_settings(settings)
 
 
-def fa_state():
+def _fa_state_path(geo=None):
+    geo = _fgeo(geo)
+    return os.path.join(DATA, "fights", "autopilot.json" if geo == "PL" else f"autopilot_{geo}.json")
+
+
+def fa_state(geo=None):
     try:
-        with open(_fa_state_path(), encoding="utf-8") as fh:
+        with open(_fa_state_path(geo), encoding="utf-8") as fh:
             return json.load(fh)
     except Exception:
         return {}
 
 
-def _fa_save(st):
-    os.makedirs(os.path.dirname(_fa_state_path()), exist_ok=True)
-    with open(_fa_state_path(), "w", encoding="utf-8") as fh:
+def _fa_save(st, geo=None):
+    os.makedirs(os.path.dirname(_fa_state_path(geo)), exist_ok=True)
+    with open(_fa_state_path(geo), "w", encoding="utf-8") as fh:
         json.dump(st, fh, ensure_ascii=False, indent=1)
 
 
@@ -2122,7 +2251,11 @@ def fights_autopilot_job(prog, req):
     from fights import video as FV, ledger, agent, cards
     from football import made as MD, voice as VC, news
     import datetime as _dt
-    c = dict(fa_cfg(), **(req.get("opts") or {}))
+    from fights.geos import get as _gget
+    geo = _fgeo(req.get("geo"))
+    g = _gget(geo)
+    c = dict(fa_cfg(geo), **(req.get("opts") or {}))
+    prog(f"Автопилот боёв: {g['flag']} {g['name']}")
     rep = {"checked": [], "proofs": [], "picks": [], "news": [], "skipped": [], "started": time.strftime("%Y-%m-%d %H:%M")}
     videos = []
     has_voice = settings.get("foot_voice", True) and bool((settings.get("eleven_key") or "").strip())
@@ -2135,23 +2268,23 @@ def fights_autopilot_job(prog, req):
     # 1) проверка результатов
     prog("Проверяю прошедшие бои…", 0.02)
     try:
-        ch = ledger.check(DATA, log=prog, ai_key=_ai_key() or None)
+        ch = [x for x in ledger.check(DATA, log=prog, ai_key=_ai_key() or None) if (x["fight"].get("geo") or "PL") == geo]
         rep["checked"] = [f"{x['fight']['a']['name']} vs {x['fight']['b']['name']}: {x['status']}" for x in ch]
     except Exception as e:
         prog(f"Проверка не удалась: {e}")
     # 2) подтверждения по угаданным
     if c.get("proofs"):
-        items = ledger.load(DATA)
+        items = ledger.of_geo(ledger.load(DATA), geo)
         for it in [x for x in items if x["status"] in ("hit", "exact") and not x.get("proof")][:3]:
             try:
-                r = fight_proof_job(lambda m, p=None: prog("Подтверждение: " + m), {"key": it["key"], "quality": q, **ins_req})
+                r = fight_proof_job(lambda m, p=None: prog("Подтверждение: " + m), {"key": it["key"], "quality": q, "_no_voice": not has_voice, **ins_req})
                 videos += r["videos"]
                 rep["proofs"].append(f"{it['fight']['a']['name']} vs {it['fight']['b']['name']}")
             except Exception as e:
                 prog(f"Подтверждение не получилось: {e}")
     # 3) прогнозы на ближайшие бои
     prog("Ищу ближайшие бои…", 0.15)
-    data = fights_cards(max(14, int(c["days_ahead"]) + 7), force=True)
+    data = fights_cards(max(14, int(c["days_ahead"]) + 7), force=True, geo=geo)
     now = _dt.datetime.now(_dt.timezone.utc)
     horizon = now + _dt.timedelta(days=int(c["days_ahead"]))
     cand = []
@@ -2174,7 +2307,7 @@ def fights_autopilot_job(prog, req):
         if len(chosen) >= int(c["picks"]):
             break
     # бои из новостей (FAME, Prime, бокс…) — только с ИИ: он находит дату, рекорды и коэффициенты
-    st = fa_state()
+    st = fa_state(geo)
     tried = st.setdefault("pairs_tried", {})
     if c.get("pairs") and _ai_key() and len(chosen) < int(c["picks"]):
         for x in data["pairs"]:
@@ -2183,7 +2316,7 @@ def fights_autopilot_job(prog, req):
                 continue
             tried[k] = time.strftime("%Y-%m-%d")
             f = _fight_norm({"a": {"name": x["a"]}, "b": {"name": x["b"]}, "event": x.get("event") or "",
-                             "org": (x.get("event") or "MMA").split()[0].upper(), "source": "news"})
+                             "org": (x.get("event") or "MMA").split()[0].upper(), "source": "news"}, geo)
             p, a = fight_prediction(f, {}, log=prog)
             if not a or not a.get("fight_date"):
                 rep["skipped"].append(f"{x['a']} vs {x['b']}: дата боя не найдена")
@@ -2201,21 +2334,21 @@ def fights_autopilot_job(prog, req):
             chosen.append(f)
             if len(chosen) >= int(c["picks"]):
                 break
-    _fa_save(st)
+    _fa_save(st, geo)
     for i, f in enumerate(chosen):
         name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
         prog(f"Бой {i + 1}/{len(chosen)}: {name}", 0.2 + 0.5 * i / max(1, len(chosen)))
         try:
-            f = _fight_norm(f) if f.get("source") != "espn" else f
+            f = _fight_norm(f, geo) if f.get("source") != "espn" else f
             p = f.pop("_pred", None) or fight_prediction(f, {}, log=prog)[0]
-            out_dir = _fight_dir("Прогнозы")
+            out_dir = _fight_dir("Прогнозы", geo)
             for k in [k for k in c.get("kinds") or ["pick"] if k in ("pick", "battle")]:
                 path = os.path.join(out_dir, f"{_safe_name(name, 40)} - {'прогноз' if k == 'pick' else 'залипалка'} - {time.strftime('%H%M%S')}.mp4")
                 fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
                 r = fn(f, p, path, voice=vcfg, quality=q, progress=lambda m, pp=None: prog(f"{name}: {m}"))
                 insert_into(path, ins_req, prog)
                 ledger.record(DATA, f, p, path)
-                MD.mark(DATA, "fight", ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
+                MD.mark(DATA, "fight-" + geo, ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
                 videos.append(r)
             rep["picks"].append(f"{f['a']['name']} vs {f['b']['name']} → {r['score']}")
         except utils.Cancelled:
@@ -2227,45 +2360,49 @@ def fights_autopilot_job(prog, req):
     if int(c.get("news") or 0) > 0:
         prog("Свежие новости боёв…", 0.75)
         try:
-            ranked = [x for x in news.collect("PL") if not MD.is_made(DATA, "news", x.get("link"))]
+            ranked = [x for x in news.collect(g["news_geo"]) if not MD.is_made(DATA, "news", x.get("link"))]
             top = [x for x in ranked if x["score"] >= 4][:int(c["news"])]
             if top:
                 r = news_job(lambda m, p=None: prog("Новости: " + m),
-                             {"geo": "PL", "items": top, "quality": q, **ins_req} if has_voice else
-                             {"geo": "PL", "items": top, "quality": q, **ins_req, "_no_voice": True})
+                             {"geo": g["news_geo"], "items": top, "quality": q, **ins_req} if has_voice else
+                             {"geo": g["news_geo"], "items": top, "quality": q, **ins_req, "_no_voice": True})
                 videos += r["videos"]
                 rep["news"] = [x["title"] for x in top]
         except Exception as e:
             prog(f"Новости не получились: {e}")
-    st = fa_state()
+    st = fa_state(geo)
     st["last_run"] = time.time()
     st["last_report"] = rep
-    _fa_save(st)
-    return {"videos": videos, "folder": os.path.dirname(_fight_dir("Прогнозы")), "report": rep}
+    _fa_save(st, geo)
+    return {"videos": videos, "folder": os.path.dirname(_fight_dir("Прогнозы", geo)), "report": rep, "geo": geo}
 
 
 def fights_autopilot_loop():
-    """Фоновый планировщик: пока программа открыта, запускает автопилот боёв раз в N часов."""
+    """Фоновый планировщик: пока программа открыта, запускает автопилот боёв раз в N часов — по каждой стране, где он включён."""
+    from fights.geos import FIGHT_GEOS
     time.sleep(90)
     while True:
         try:
-            c = fa_cfg()
-            if c.get("enabled") and not state.get("running"):
-                last = fa_state().get("last_run") or 0
+            for geo in FIGHT_GEOS:
+                c = fa_cfg(geo)
+                if not c.get("enabled") or state.get("running"):
+                    continue
+                last = fa_state(geo).get("last_run") or 0
                 if time.time() - last >= float(c.get("every_hours") or 6) * 3600:
-                    st = fa_state()
+                    st = fa_state(geo)
                     st["last_run"] = time.time()      # чтобы не перезапускать при ошибке каждую минуту
-                    _fa_save(st)
-                    _start_foot("fights_auto", fights_autopilot_job, {}, need_voice=False)
+                    _fa_save(st, geo)
+                    _start_foot("fights_auto", fights_autopilot_job, {"geo": geo}, need_voice=False)
+                    break
         except Exception:
             traceback.print_exc()
         time.sleep(60)
 
 
 def _start_foot(kind, fn, req, need_voice=True):
-    if need_voice and settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
-        return {"error": "Нет ключа ElevenLabs — ролики будут без голоса. Вставь ключ в блоке «🎙 Голос» "
-                         "или сними галочку «С голосом».", "need_key": True}
+    if need_voice and not req.get("no_voice") and settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
+        return {"error": "Нет ключа ElevenLabs — без него ролики будут без голоса. Добавь ключ в ⚙ Настройках программы "
+                         "или сделай ролики без голоса.", "need_key": "eleven_key"}
     with state_lock:
         if state["running"]:
             return {"error": "Дождись окончания текущей обработки"}
@@ -2387,18 +2524,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": f"Ошибка: {e}"})
         if u.path.startswith("/api/fights/"):
             try:
+                fgeo = _fgeo(qs.get("geo", [None])[0])
+                if u.path == "/api/fights/geos":
+                    from fights.geos import FIGHT_GEOS
+                    return self._json({"geos": [{"id": k, "name": v["name"], "flag": v["flag"], "active": v["active"], "news_geo": v["news_geo"], "lang": v["lang"]}
+                                                for k, v in FIGHT_GEOS.items()], "geo": _fgeo()})
                 if u.path == "/api/fights/cards":
-                    return self._json(fights_cards(int(qs.get("days", ["60"])[0]), qs.get("force", ["0"])[0] == "1"))
+                    return self._json(fights_cards(int(qs.get("days", ["60"])[0]), qs.get("force", ["0"])[0] == "1", fgeo))
                 if u.path == "/api/fights/auto":
-                    st = fa_state()
-                    c = fa_cfg()
+                    st = fa_state(fgeo)
+                    c = fa_cfg(fgeo)
                     nxt = (st.get("last_run") or 0) + float(c["every_hours"]) * 3600 if c["enabled"] else None
                     return self._json({"cfg": c, "last_run": st.get("last_run"), "report": st.get("last_report"),
                                        "next_run": nxt, "has_ai": bool(_ai_key()),
                                        "has_voice": bool((settings.get("eleven_key") or "").strip())})
                 if u.path == "/api/fights/ledger":
                     from fights import ledger
-                    items = ledger.load(DATA)
+                    items = ledger.of_geo(ledger.load(DATA), fgeo)
                     return self._json({"items": items[::-1][:200], "stats": ledger.stats(items)})
             except Exception as e:
                 traceback.print_exc()
@@ -2474,10 +2616,14 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self._json({"error": "bad json"}, 400)
 
+        if u.path == "/api/keys/test":
+            return self._json(test_key(data.get("name"), data.get("value")))
         if u.path == "/api/settings":
             for k in DEFAULTS:
                 if k in data:
-                    settings[k] = data[k]
+                    settings[k] = data[k].strip() if k in KEY_NAMES and isinstance(data[k], str) else data[k]
+                    if _OVR:
+                        _OVR["orig"][k] = settings[k]
             if settings.get("theme") not in THEMES:
                 settings["theme"] = "jungle"
             save_settings(settings)
@@ -2490,24 +2636,29 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(_start_foot("fights", fights_job, data))
                 if u.path == "/api/fights/proof":
                     return self._json(_start_foot("fproof", fight_proof_job, data))
+                fgeo = _fgeo(data.get("geo"))
+                if u.path == "/api/fights/geo":
+                    settings["fight_geo"] = fgeo
+                    save_settings(settings)
+                    return self._json({"ok": True, "geo": fgeo})
                 if u.path == "/api/fights/auto":
-                    c = fa_cfg()
+                    c = fa_cfg(fgeo)
                     for k_, v_ in (data.get("cfg") or {}).items():
                         if k_ in FA_DEFAULT or k_ == "insert":
                             c[k_] = v_
-                    settings["fight_auto"] = c
-                    save_settings(settings)
+                    fa_save_cfg(fgeo, c)
                     return self._json({"ok": True, "cfg": c})
                 if u.path == "/api/fights/auto_run":
-                    return self._json(_start_foot("fights_auto", fights_autopilot_job, {"opts": data.get("opts") or {}},
-                                                  need_voice=False))
+                    return self._json(_start_foot("fights_auto", fights_autopilot_job,
+                                                  {"geo": fgeo, "opts": data.get("opts") or {}, "no_ai": data.get("no_ai"),
+                                                   "no_voice": data.get("no_voice")}, need_voice=False))
                 if u.path == "/api/fights/check":
                     ch = ledger.check(DATA, ai_key=_ai_key() or None)
-                    items = ledger.load(DATA)
+                    items = ledger.of_geo(ledger.load(DATA), fgeo)
                     return self._json({"changed": len(ch), "items": items[::-1][:200], "stats": ledger.stats(items)})
                 if u.path == "/api/fights/result":
                     ledger.set_result(DATA, data.get("key"), data.get("winner"), data.get("method") or None)
-                    items = ledger.load(DATA)
+                    items = ledger.of_geo(ledger.load(DATA), fgeo)
                     return self._json({"items": items[::-1][:200], "stats": ledger.stats(items)})
             except ValueError as e:
                 return self._json({"error": str(e)})
@@ -2633,7 +2784,7 @@ class Handler(BaseHTTPRequestHandler):
                     save_settings(settings)
             ek = (settings.get("eleven_key") or "").strip()
             if not ek:
-                return self._json({"error": "Вставь ключ ElevenLabs — один раз, программа запомнит"})
+                return self._json({"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"})
             if not (data.get("voice") or "").strip():
                 return self._json({"error": "Укажи голос ElevenLabs (ID голоса)"})
             if not (data.get("topic") or "").strip() and not (data.get("script") or "").strip():
@@ -2667,7 +2818,7 @@ class Handler(BaseHTTPRequestHandler):
                     save_settings(settings)
                 key = key or (settings.get("openai_key") or "").strip()
                 if not key:
-                    return self._json({"error": "Вставь ключ OpenAI API — один раз, программа запомнит"})
+                    return self._json({"error": "Нет ключа OpenAI — добавь его в ⚙ Настройках программы", "need_key": "openai_key"})
                 if not (data.get("prompt") or "").strip():
                     return self._json({"error": "Опиши, что должно быть на превью"})
                 pls = [p for p in (data.get("platforms") or ["tiktok"]) if p in ("tiktok", "youtube")] or ["tiktok"]
@@ -2750,7 +2901,7 @@ class Handler(BaseHTTPRequestHandler):
                 settings["loc_mode"] = data["mode"]
             save_settings(settings)
             if not (settings.get("eleven_key") or "").strip():
-                return self._json({"error": "Вставь ключ ElevenLabs — без него озвучку не сделать"})
+                return self._json({"error": "Нет ключа ElevenLabs — без него озвучку не сделать. Добавь его в ⚙ Настройках программы", "need_key": "eleven_key"})
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
