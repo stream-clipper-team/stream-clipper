@@ -32,7 +32,7 @@ THEMES = [
     {"name": "grafit", "bg1": (40, 40, 44), "bg2": (10, 10, 12), "pattern": "stars", "line": (180, 180, 190), "glow": (255, 255, 255)},
 ]
 
-T = {
+T_PL = {
     "hook": ["KTO WYGRA?", "KTO TO WYGRA?", "TYPUJEMY WALKĘ", "WALKA, KTÓRA ELEKTRYZUJE"],
     "chances": "SZANSE WG BUKMACHERÓW", "chances_rec": "SZANSE WG BILANSU", "odds": "kurs {a}   |   kurs {b}",
     "record": "BILANS", "pick": "NASZ TYP", "cta": ["Twój typ? Pisz w komentarzu!", "Zgadzasz się? Daj znać w komentarzu!",
@@ -60,7 +60,59 @@ T = {
     "v_p_intro": ["Pamiętasz nasz typ na walkę {a} kontra {b} z {d}?", "{d} typowaliśmy walkę {a} kontra {b}. Sprawdźmy!"],
     "v_p_pick": "Typowaliśmy: {pick}.", "v_p_real": "I wygrał {w}!", "v_p_hit": ["Trafiliśmy!", "Jest! Typ wszedł!"],
     "v_p_exact": ["Trafiliśmy w stu procentach — zwycięzca i sposób!"], "v_p_rec": "Mamy już {h} trafień na {t} typów. Obserwuj!",
+    # подписи и мелочи
+    "hits": "TRAFIENIA", "gala": "galę", "b_cap": "symulacja walki", "basis": {"kursy bukmacherów": "kursów bukmacherów", "bilans walk": "bilansu walk",
+                                                    "brak danych": "naszej oceny", "analiza AI": "analizy"},
+    "cap_title": "{a} vs {b} — kto wygra? 🥊 {event}",
+    "cap_desc": "Nasz typ: {pick}. Szanse wg {basis}: {a} {pa}% · {b} {pb}%. A Ty kogo typujesz? Pisz w komentarzu 👇",
+    "tags": ["mma", "typy", "walka", "sportywalki", "fyp"],
+    "p_cap_title": "Trafiliśmy ✅ {a} vs {b}",
+    "p_cap_desc": "{d} typowaliśmy: {pick}. Wygrał {w}! Nasz bilans: {h} trafień na {t} typów. Obserwuj!",
+    "p_tags": ["mma", "typy", "trafione", "fyp"],
 }
+
+T_PT = {
+    "hook": ["QUEM VENCE?", "QUEM LEVA ESSA?", "NOSSO PALPITE", "LUTA QUE PROMETE"],
+    "chances": "CHANCES PELAS CASAS", "chances_rec": "CHANCES PELO CARTEL", "odds": "odd {a}   |   odd {b}",
+    "record": "CARTEL", "pick": "NOSSO PALPITE", "cta": ["Qual o seu palpite? Comenta aí!", "Concorda? Deixa nos comentários!",
+                                                         "Segue — a gente confere o resultado depois da luta!"],
+    "v_intro": ["{a} contra {b}. Quem vence essa luta?", "{event}: {a} contra {b}. Bora pro palpite!",
+                "Lutaço: {a} contra {b}. Vamos ver quem é o favorito!"],
+    "v_odds": ["As casas dão {p} por cento de chance para {fav}.", "O favorito é {fav}: {p} por cento de chance pelas casas de apostas."],
+    "v_rec": ["Cartel: {a} {ra}, {b} {rb}."],
+    "v_pick": ["Nosso palpite: {pick}.", "A gente vai de: {pick}.", "Palpite: {pick}."],
+    "v_cta": ["E você, vai de quem? Comenta aí!", "Concorda com a gente? Deixa nos comentários!"],
+    "b_title": "SIMULAÇÃO DA LUTA", "round": "ROUND {n}", "ko": "NOCAUTE!", "tko": "TKO!", "sub": "FINALIZOU!", "dec": "DECISÃO DOS JUÍZES",
+    "winner": "VENCEDOR", "by": {"ko": "por nocaute · round {r}", "sub": "por finalização · round {r}", "dec": "por decisão dos juízes"},
+    "b_note": "Esse é o nosso palpite para o {event}. E o seu?",
+    "v_b_intro": ["{a} contra {b}! Simulação da luta — quem vence?", "Bora simular: {a} contra {b}!",
+                  "{a} ou {b}? As bolinhas decidem!"],
+    "v_b_round": "Round {n}!",
+    "v_b_ko": ["Nocaute! {w} vence no {r}º round!", "Acabou! {w} nocauteia no {r}º round!"],
+    "v_b_sub": ["Finalizou! {w} encerra a luta no {r}º round!", "Bateu! {w} vence por finalização!"],
+    "v_b_dec": ["Luta até o fim! Os juízes apontam: {w}!", "Três rounds de guerra e decisão para {w}!"],
+    "v_b_cta": "Esse é o nosso palpite. E o seu? Comenta aí!",
+    "p_top": "Lembra do nosso palpite?", "p_made": "Palpite de {d}", "p_hit": "ACERTAMOS!", "p_exact": "ACERTAMOS 100%!",
+    "p_real": "RESULTADO", "p_rec": "Nosso histórico: {h} acertos em {t} palpites",
+    "v_p_intro": ["Lembra do nosso palpite para {a} contra {b} do dia {d}?", "No dia {d} a gente cravou {a} contra {b}. Vamos conferir!"],
+    "v_p_pick": "O palpite foi: {pick}.", "v_p_real": "E deu {w}!", "v_p_hit": ["Acertamos!", "É isso! Palpite certo!"],
+    "v_p_exact": ["Acertamos cem por cento — vencedor e método!"], "v_p_rec": "Já são {h} acertos em {t} palpites. Segue a gente!",
+    "hits": "GOLPES", "gala": "evento", "b_cap": "simulação da luta", "basis": {"kursy bukmacherów": "as casas de apostas", "bilans walk": "o cartel",
+                                                   "brak danych": "nossa análise", "analiza AI": "nossa análise"},
+    "cap_title": "{a} vs {b} — quem vence? 🥊 {event}",
+    "cap_desc": "Nosso palpite: {pick}. Chances segundo {basis}: {a} {pa}% · {b} {pb}%. E você, vai de quem? Comenta 👇",
+    "tags": ["mma", "ufc", "palpites", "luta", "fyp"],
+    "p_cap_title": "Acertamos ✅ {a} vs {b}",
+    "p_cap_desc": "No dia {d} a gente cravou: {pick}. Deu {w}! Nosso histórico: {h} acertos em {t} palpites. Segue!",
+    "p_tags": ["mma", "palpites", "acertamos", "fyp"],
+}
+
+T_BY_LANG = {"pl": T_PL, "pt": T_PT}
+T = T_PL
+
+
+def _T(f):
+    return T_BY_LANG.get((f or {}).get("lang") or "pl", T_PL)
 
 
 def ascii_(s):
@@ -166,9 +218,9 @@ def put(track, t, clip, gain=1.0):
     track[i:j] += clip[: j - i] * gain
 
 
-def _voice(cfg, text):
+def _voice(cfg, text, lang="pl"):
     from football import voice as VC
-    clip, words = VC.say(text, cfg, "pl")
+    clip, words = VC.say(text, cfg, lang)
     return clip, (len(clip) / SR)
 
 
@@ -237,15 +289,17 @@ def _caption_pick(f, p):
     if st.get("title") and st.get("description"):
         hs = [re.sub(r"[^\w]", "", str(h).lstrip("#")) for h in (st.get("hashtags") or [])]
         return {"title": st["title"][:95], "description": st["description"],
-                "hashtags": [h for h in hs if h][:9] or [org, "mma", "typy", tag(a), tag(b)]}
-    return {"title": f"{surname(a)} vs {surname(b)} — kto wygra? 🥊 {f.get('event') or ''}".strip(),
-            "description": f"Nasz typ: {pick_text(f, p)}. Szanse wg {p['basis']}: {a} {round(p['prob_a'] * 100)}% · "
-                           f"{b} {round((1 - p['prob_a']) * 100)}%. A Ty kogo typujesz? Pisz w komentarzu 👇",
-            "hashtags": [org, "mma", "typy", "walka", tag(a), tag(b), "sportywalki", "fyp"]}
+                "hashtags": [h for h in hs if h][:9] or [org, "mma", tag(a), tag(b)]}
+    T = _T(f)
+    return {"title": T["cap_title"].format(a=surname(a), b=surname(b), event=f.get("event") or "").strip(),
+            "description": T["cap_desc"].format(pick=pick_text(f, p), basis=T["basis"].get(p["basis"], p["basis"]), a=a, b=b,
+                                                pa=round(p["prob_a"] * 100), pb=round((1 - p["prob_a"]) * 100)),
+            "hashtags": list(dict.fromkeys([org] + T["tags"][:3] + [tag(a), tag(b)] + T["tags"][3:]))}
 
 
 # ================================================================ 1. PICK
 def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progress=None):
+    T = _T(f)
     prog = progress or (lambda *_: None)
     rng = random.Random(seed if seed is not None else random.randrange(1 << 30))
     theme = rng.choice(THEMES)
@@ -269,7 +323,7 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
         beats[name] = t
         if voice:
             prog("Озвучка…", 0.05)
-            c, d = _voice(voice, text)
+            c, d = _voice(voice, lang=(f.get('lang') or 'pl'), text=text)
             clips.append((t, c))
             t += d + (0.35 if name != "cta" else 0.2)
         else:
@@ -404,6 +458,7 @@ def _plan(p, rng):
 
 
 def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, progress=None):
+    T = _T(f)
     prog = progress or (lambda *_: None)
     rng = random.Random(seed if seed is not None else random.randrange(1 << 30))
     theme = rng.choice(THEMES)
@@ -423,12 +478,12 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     for name, t0, text in lines:
         if voice:
             prog("Озвучка…", 0.03)
-            c, d = _voice(voice, text)
+            c, d = _voice(voice, lang=(f.get('lang') or 'pl'), text=text)
             clips.append((t0, c))
             vb[name] = (t0, t0 + d)
     cta_t = max(t_fin + 3.2, vb["fin"][1] + 0.2 if "fin" in vb else t_fin + 3.2)
     if voice:
-        c, d = _voice(voice, T["v_b_cta"])
+        c, d = _voice(voice, lang=(f.get('lang') or 'pl'), text=T["v_b_cta"])
         clips.append((cta_t, c))
         t_end_voice = cta_t + d
     total = max(t_end_voice + 0.8, cta_t + 3.0)
@@ -556,12 +611,12 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     big = {"ko": rng.choice([T["ko"], T["tko"]]), "sub": T["sub"], "dec": T["dec"]}[plan["method"]]
     ev(fin_t, fin_t + 2.6, "Big", f"{{\\pos(540,1070)\\fad(60,200)\\fs{150 if plan['method'] != 'dec' else 84}\\t(0,180,\\fscx140\\fscy140)\\t(180,420,\\fscx100\\fscy100)}}{es(big)}", 6)
     t_card = fin_t + 2.4
-    ev(starts[0], t_card - 0.2, "Lab", "{\\pos(540,1590)}TRAFIENIA", 3)
+    ev(starts[0], t_card - 0.2, "Lab", "{\\pos(540,1590)}" + T["hits"], 3)
     wn1, wn2 = _fit_name(f[win]["name"], 16)
     ev(t_card, total, "Lab", f"{{\\pos(540,1520)\\fad(200,0)}}{T['winner']}", 6)
     ev(t_card, total, "Stamp", f"{{\\pos(540,1610)\\fad(150,0)\\fs{96 if len(f[win]['name']) < 16 else 72}}}{es(f[win]['name'].upper())}", 6)
     ev(t_card + 0.3, total, "Pick", f"{{\\pos(540,1712)\\fad(200,0)}}{es(T['by'][plan['method']].format(r=plan['r_fin']))}", 6)
-    ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1810)\\fad(200,0)}}{es(T['b_note'].format(event=f.get('event') or 'galę'))}", 6)
+    ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1810)\\fad(200,0)}}{es(T['b_note'].format(event=f.get('event') or T['gala']))}", 6)
 
     tmp = tempfile.mkdtemp(prefix="fbattle_")
     try:
@@ -672,7 +727,7 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     cap = _caption_pick(f, p)
-    cap["title"] = f"{surname(a['name'])} vs {surname(b['name'])}: symulacja walki 🥊"
+    cap["title"] = f"{surname(a['name'])} vs {surname(b['name'])}: {T['b_cap']} 🥊"
     return {"hits": hits_by, "file": out_path, "match": f"{a['name']} vs {b['name']}", "kind": "battle", "format_name": "Залипалка — бой шаров",
             "score": pick_text(f, p), "duration": round(total, 1), "voice": bool(clips), "caption": cap}
 
@@ -683,6 +738,7 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
     rng = random.Random(seed if seed is not None else random.randrange(1 << 30))
     theme = rng.choice(THEMES)
     f, p = it["fight"], it["pred"]
+    T = _T(f)
     a, b = f["a"], f["b"]
     w = it["real"]["winner"]
     made = it["made_at"][:10]
@@ -695,7 +751,7 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
     for name, text in lines:
         beats[name] = t
         if voice:
-            c, d = _voice(voice, text)
+            c, d = _voice(voice, lang=(f.get('lang') or 'pl'), text=text)
             clips.append((t, c))
             t += d + 0.3
         else:
@@ -753,8 +809,8 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
         _finish(pw, out_path)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    cap = {"title": f"Trafiliśmy ✅ {surname(a['name'])} vs {surname(b['name'])}",
-           "description": f"{d_txt} typowaliśmy: {pick_text(f, p)}. Wygrał {f[w]['name']}! Nasz bilans: {stats_['hits']} trafień na {stats_['total']} typów. Obserwuj!",
-           "hashtags": [(f.get("org") or "mma").lower().replace(" ", ""), "mma", "typy", "trafione", "fyp"]}
+    cap = {"title": T["p_cap_title"].format(a=surname(a["name"]), b=surname(b["name"])),
+           "description": T["p_cap_desc"].format(d=d_txt, pick=pick_text(f, p), w=f[w]["name"], h=stats_["hits"], t=stats_["total"]),
+           "hashtags": [(f.get("org") or "mma").lower().replace(" ", "")] + T["p_tags"]}
     return {"file": out_path, "match": f"{a['name']} vs {b['name']}", "kind": "proof", "score": f[w]["name"],
             "duration": round(total, 1), "voice": bool(clips), "caption": cap}

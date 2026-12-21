@@ -50,7 +50,8 @@ def record(data_dir, f, pred, video_file):
                 save(data_dir, items)
                 return it
         it = {"key": k, "fight": {x: f.get(x) for x in ("id", "event_id", "comp_id", "league", "org", "event", "date", "when",
-                                                        "weight", "weight_pl", "slot", "rounds", "a", "b", "odds", "source")},
+                                                        "weight", "weight_pl", "slot", "rounds", "a", "b", "odds", "source",
+                                                        "geo", "lang")},
               "pred": pred, "made_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
               "videos": [video_file] if video_file else [], "status": "pending", "real": None, "proof": None}
         items.append(it)
@@ -168,6 +169,11 @@ def check(data_dir, log=print, ai_key=None):
     if changed:
         save(data_dir, items)
     return changed
+
+
+def of_geo(items, geo):
+    """Прогнозы одной страны (старые записи без страны — польские)."""
+    return [i for i in items if (i["fight"].get("geo") or "PL") == geo]
 
 
 def stats(items):

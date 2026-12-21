@@ -73,6 +73,11 @@ METHOD_RU = {"ko": "нокаут", "sub": "болевой/удушающий", "
 
 def pick_text(f, p):
     w = f[p["winner"]]["name"]
+    lang = f.get("lang") or "pl"
+    if lang == "pt":
+        if p["method"] == "dec":
+            return f"{w} por decisão dos juízes"
+        return f"{w} por {'nocaute' if p['method'] == 'ko' else 'finalização'} no {p['round']}º round"
     if p["method"] == "dec":
         return f"{w} przez decyzję sędziów"
     return f"{w} przez {METHOD_PL[p['method']]} w {p['round']}. rundzie"

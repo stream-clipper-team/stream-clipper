@@ -6,7 +6,7 @@
 • result(f)   — после гали ищет, кто победил и как (для FAME, Prime, бокса и всего, чего нет в Википедии/ESPN).
 
 Без ключа программа работает как раньше (коэффициенты/рекорды + шаблонный текст).
-Модель по умолчанию — Sonnet 5.5: разбор одного боя с 3–4 поисками стоит примерно 4–7 центов.
+Модель — из настроек программы (по умолчанию Sonnet 5.5): разбор одного боя с 3–4 поисками стоит примерно 4–7 центов.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import re
 
 MODEL = "claude-sonnet-5-5"
 SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 4,
-          "user_location": {"type": "approximate", "country": "PL", "timezone": "Europe/Warsaw"}}
+      }
 
 
 def _client(key):
@@ -24,10 +24,12 @@ def _client(key):
     return anthropic.Anthropic(api_key=key)
 
 
-def ask(key, prompt, searches=4, model=None, max_tokens=2500, log=print):
+def ask(key, prompt, searches=4, model=None, max_tokens=2500, log=print, country=None):
     """Один запрос к Claude с поиском. Возвращает dict из JSON-ответа (или None)."""
     cl = _client(key)
     tools = [dict(SEARCH, max_uses=searches)] if searches else []
+    if tools and country:
+        tools[0]["user_location"] = {"type": "approximate", "country": country}
     msgs = [{"role": "user", "content": prompt}]
     text = ""
     for _ in range(3):      # pause_turn — длинный поиск, продолжаем
@@ -53,46 +55,47 @@ def ask(key, prompt, searches=4, model=None, max_tokens=2500, log=print):
     return None
 
 
-ANALYZE = """Jesteś analitykiem MMA/boksu i scenarzystą wiralowego polskiego kanału z typami na walki (TikTok/Reels/Shorts).
-Dzisiaj jest {today}. Walka: {a} vs {b} — {event} ({org}), data: {date}, kategoria: {weight}, rund: {rounds}, pozycja na karcie: {slot}.
-Znane dane: bilans {a}: {ra}; bilans {b}: {rb}; kursy: {odds}. Dodatkowo: {note}
+ANALYZE = """You are an MMA/boxing analyst and the scriptwriter of a viral short-video channel (TikTok/Reels/Shorts) with fight picks
+for an audience in {country}. Everything the viewer sees or hears must be in {lang_name}.
+Today is {today}. Fight: {a} vs {b} — {event} ({org}), date: {date}, weight class: {weight}, rounds: {rounds}, card position: {slot}.
+Known data: record of {a}: {ra}; record of {b}: {rb}; odds: {odds}. Extra: {note}
 
-ZADANIE:
-1. Wyszukaj w internecie (po polsku i po angielsku) aktualne informacje: bilanse (W-L-D), serie zwycięstw/porażek, jak kończą walki
-   (KO / poddania / decyzje), styl, wiek, zasięg, ostatnie walki, kontuzje, zmiany rywala, ewentualną wcześniejszą walkę tych dwóch,
-   kursy polskich bukmacherów (STS, Fortuna, Superbet, Betclic) jeśli są. Nie zgaduj faktów — jeśli czegoś nie znalazłeś, pomiń.
-2. Postaw typ: zwycięzca, sposób (ko = KO/TKO, sub = poddanie, dec = decyzja), runda (dla dec = liczba rund), prawdopodobieństwo 0.5-0.85.
-   Jeśli są kursy — nie odchodź od nich bez mocnego powodu.
-3. Napisz tekst lektora po polsku: mocny hak w pierwszych 2 sekundach (intryga, konflikt, liczba, pytanie), krótkie potoczne zdania
-   jak u polskiego komentatora, konkretne fakty z wyszukiwania, zwrot w środku („Ale jest jeden szczegół…”), bez wulgaryzmów,
-   bez obietnic pewnej wygranej i bez zachęcania do hazardu.
+TASK:
+1. Search the web (in {lang_name} and in English) for current facts: records (W-L-D), win/loss streaks, how they win (KO / submission /
+   decision), style, age, reach, recent fights, injuries, opponent changes, any previous fight between them, and the odds of local
+   bookmakers ({bookies}) if available. Do not guess facts — if you did not find something, leave it out.
+2. Make the pick: winner, method (ko = KO/TKO, sub = submission, dec = decision), round (for dec = number of rounds), probability 0.5-0.85.
+   If there are odds, do not go against them without a strong reason.
+3. Write the voice-over in {lang_name}: a strong hook in the first 2 seconds (intrigue, conflict, a number, a question), short spoken
+   sentences like a local commentator, concrete facts from your search, a twist in the middle ("but there is one detail..."),
+   no profanity, never promise a sure win and never encourage gambling.
 
-Odpowiedz WYŁĄCZNIE JSON-em:
-{{"winner": "a" lub "b" (a = {a}, b = {b}),
- "prob": 0.5-0.85, "method": "ko"|"sub"|"dec", "round": liczba,
- "record_a": "W-L-D albo pusto", "record_b": "W-L-D albo pusto",
- "country_a": "kraj po polsku albo pusto", "country_b": "kraj po polsku albo pusto",
- "odds": {{"a": kurs dziesiętny albo null, "b": kurs albo null, "bookie": "nazwa albo pusto"}},
- "reasons": ["3 krótkie powody typu na ekran, do 38 znaków każdy"],
- "hook": "napis na ekran, 2-4 słowa WIELKIMI LITERAMI",
- "v_intro": "1-2 zdania haka, do 22 słów",
- "v_analysis": "2-4 zdania analizy z konkretnymi faktami, do 55 słów",
- "v_pick": "zdanie z typem, do 18 słów",
- "v_cta": "pytanie do komentarzy, do 12 słów",
- "title": "tytuł posta do 80 znaków, intrygujący, bez clickbaitu",
- "description": "opis 2-3 zdania z faktami i pytaniem na końcu",
- "hashtags": ["7-9 hashtagów bez #: organizacja, nazwiska, mma, typy, sportywalki"],
- "fight_date": "data walki RRRR-MM-DD jeśli znalazłeś, inaczej pusto",
- "fight_event": "nazwa gali, jeśli znalazłeś, inaczej pusto",
- "summary_ru": "2 zdania po rosyjsku: dlaczego taki typ (dla operatora programu)"}}
+Reply ONLY with JSON (all texts in {lang_name}, except summary_ru):
+{{"winner": "a" or "b" (a = {a}, b = {b}),
+ "prob": 0.5-0.85, "method": "ko"|"sub"|"dec", "round": number,
+ "record_a": "W-L-D or empty", "record_b": "W-L-D or empty",
+ "country_a": "country name in {lang_name} or empty", "country_b": "country name in {lang_name} or empty",
+ "odds": {{"a": decimal odds or null, "b": decimal odds or null, "bookie": "name or empty"}},
+ "reasons": ["3 short on-screen reasons for the pick, max 38 characters each"],
+ "hook": "on-screen hook, 2-4 words IN CAPITALS",
+ "v_intro": "1-2 hook sentences, max 22 words",
+ "v_analysis": "2-4 sentences of analysis with concrete facts, max 55 words",
+ "v_pick": "one sentence with the pick, max 18 words",
+ "v_cta": "question for the comments, max 12 words",
+ "title": "post title up to 80 characters, intriguing, no false clickbait",
+ "description": "post description, 2-3 sentences with facts, ending with a question",
+ "hashtags": ["7-9 hashtags without #: organisation, fighter names, mma, picks in {lang_name}, local fight hashtags"],
+ "fight_date": "fight date YYYY-MM-DD if found, else empty",
+ "fight_event": "event name if found, else empty",
+ "summary_ru": "2 sentences in Russian: why this pick (for the operator of the program)"}}
 """
 
-RESULT = """Dzisiaj jest {today}. Znajdź w internecie oficjalny wynik walki {a} vs {b} ({event}, {org}, planowana data {date}).
-Odpowiedz WYŁĄCZNIE JSON-em:
-{{"status": "done" (walka się odbyła) | "pending" (jeszcze nie było / brak wyniku) | "cancelled" (odwołana / zmiana rywala),
+RESULT = """Today is {today}. Search the web for the official result of the fight {a} vs {b} ({event}, {org}, scheduled date {date}).
+Reply ONLY with JSON:
+{{"status": "done" (the fight took place) | "pending" (not yet / no result) | "cancelled" (cancelled / opponent changed),
  "winner": "a" | "b" | "draw" | "nc" | null   (a = {a}, b = {b}),
- "method": "ko" | "sub" | "dec" | null, "round": liczba albo null, "source": "skąd wynik"}}
-Nie zgaduj: jeśli nie ma pewnego wyniku z wiarygodnego źródła, zwróć status "pending".
+ "method": "ko" | "sub" | "dec" | null, "round": number or null, "source": "where the result is from"}}
+Do not guess: if there is no certain result from a reliable source, return status "pending".
 """
 
 
@@ -102,11 +105,15 @@ def _odds_txt(f):
 
 
 def analyze(f, key, model=None, log=print):
-    js = ask(key, ANALYZE.format(today=dt.date.today().isoformat(), a=f["a"]["name"], b=f["b"]["name"],
+    from .geos import get
+    g = get(f.get("geo"))
+    js = ask(key, ANALYZE.format(country=g["country"], lang_name=g["lang_name"], bookies=g["bookies"],
+                                 today=dt.date.today().isoformat(), a=f["a"]["name"], b=f["b"]["name"],
                                  event=f.get("event") or "", org=f.get("org") or "", date=(f.get("date") or "")[:10],
                                  weight=f.get("weight") or f.get("weight_pl") or "?", rounds=f.get("rounds") or 3,
                                  slot=f.get("slot") or "", ra=f["a"].get("record") or "?", rb=f["b"].get("record") or "?",
-                                 odds=_odds_txt(f), note=f.get("note") or "—"), model=model, log=log)
+                                 odds=_odds_txt(f), note=f.get("note") or "—"), model=model, log=log,
+             country={"Poland": "PL", "Brazil": "BR"}.get(g["country"]))
     if not js or js.get("winner") not in ("a", "b"):
         return None
     js["method"] = js.get("method") if js.get("method") in ("ko", "sub", "dec") else "dec"
@@ -147,7 +154,7 @@ def to_pred(f, a):
     rnd = rounds if a["method"] == "dec" else max(1, min(rounds, a["round"] or 1))
     conf = "wysoka" if pw >= 0.7 else "średnia" if pw >= 0.57 else "niska"
     return {"winner": a["winner"], "prob": round(pw, 3), "prob_a": round(pa, 3), "method": a["method"], "round": rnd,
-            "rounds": rounds, "basis": "analiza AI" + (" + kursy" if (f.get("odds") or {}).get("a") else ""), "confidence": conf,
+            "rounds": rounds, "basis": "analiza AI" + ("" if (f.get("odds") or {}).get("a") else ""), "confidence": conf,
             "story": {k: a.get(k) for k in ("hook", "v_intro", "v_analysis", "v_pick", "v_cta", "reasons", "title",
                                             "description", "hashtags", "summary_ru")}}
 
