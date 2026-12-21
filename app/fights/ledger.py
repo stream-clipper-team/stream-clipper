@@ -1,7 +1,7 @@
 """Журнал прогнозов на бои и проверка результатов.
 
-UFC/PFL проверяются сами по ESPN (кто победил). Бои KSW/FAME/бокса — ручные: после гали в программе
-нажимаешь, кто победил (и как), и прогноз получает статус.
+Проверка сама: UFC/PFL — по ESPN, KSW/Oktagon — по Википедии, всё остальное (FAME, Prime, бокс…) — ИИ-агентом
+с поиском в интернете (если есть ключ Claude). Ручной ввод результата остался на всякий случай.
 Статусы: pending — ждём бой; hit — угадали победителя; exact — угадали победителя и способ (KO/поддание/решение);
 miss — мимо; void — бой отменён.
 """
@@ -84,52 +84,86 @@ def _apply(it, winner, method=None):
         it["status"] = "hit"
 
 
-def check(data_dir, log=print):
-    """Автопроверка боёв UFC/PFL по ESPN. Возвращает изменённые записи."""
+def _start(f):
+    try:
+        d = dt.datetime.fromisoformat((f.get("date") or "").replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def _espn(f, start):
+    found = None
+    for d in (start.date(), start.date() + dt.timedelta(days=1), start.date() - dt.timedelta(days=1)):
+        try:
+            js = _get(SB.format(lg=f["league"], a=d.strftime("%Y%m%d"), b=d.strftime("%Y%m%d")))
+        except Exception:
+            continue
+        for ev in js.get("events") or []:
+            for c in ev.get("competitions") or []:
+                if str(c.get("id")) == str(f.get("comp_id")):
+                    found = c
+        if found:
+            break
+    if not found:
+        return "missing"
+    st = (found.get("status") or {}).get("type") or {}
+    if st.get("state") != "post":
+        return None
+    names = {c.get("athlete", {}).get("displayName"): c for c in found.get("competitors") or []}
+    wa = (names.get(f["a"]["name"]) or {}).get("winner")
+    wb = (names.get(f["b"]["name"]) or {}).get("winner")
+    if not wa and not wb:
+        return {"winner": "void"}
+    det = (st.get("detail") or st.get("description") or "").lower()
+    method = "ko" if "ko" in det or "knockout" in det else "sub" if "sub" in det else "dec" if "dec" in det else None
+    return {"winner": "a" if wa else "b", "method": method}
+
+
+def check(data_dir, log=print, ai_key=None):
+    """Проверяет все ждущие прогнозы, у которых бой уже прошёл. Возвращает изменённые записи."""
+    from . import wiki
     items = load(data_dir)
     now = dt.datetime.now(dt.timezone.utc)
     changed = []
     for it in items:
         f = it["fight"]
-        if it["status"] != "pending" or f.get("source") != "espn" or not f.get("date"):
+        if it["status"] != "pending":
             continue
+        start = _start(f)
+        if not start or now < start + dt.timedelta(hours=4):
+            continue
+        age = now - start
+        res, how = None, ""
         try:
-            start = dt.datetime.fromisoformat(f["date"].replace("Z", "+00:00"))
-        except Exception:
-            continue
-        if now < start + dt.timedelta(hours=3):
-            continue
-        found = None
-        for d in (start.date(), start.date() + dt.timedelta(days=1), start.date() - dt.timedelta(days=1)):
-            try:
-                js = _get(SB.format(lg=f["league"], a=d.strftime("%Y%m%d"), b=d.strftime("%Y%m%d")))
-            except Exception:
-                continue
-            for ev in js.get("events") or []:
-                for c in ev.get("competitions") or []:
-                    if str(c.get("id")) == str(f.get("comp_id")):
-                        found = c
-            if found:
-                break
-        if not found:
-            if now > start + dt.timedelta(days=4):
-                it["status"] = "void"
+            if f.get("source") == "espn":
+                res, how = _espn(f, start), "ESPN"
+                if res == "missing":
+                    res = None
+            elif f.get("source") != "espn":
+                res, how = wiki.find_result(f, log=log), "Википедия"
+        except Exception as e:
+            log(f"Проверка {f['a']['name']} vs {f['b']['name']}: {e}")
+        if not res and ai_key and age > dt.timedelta(hours=10) and (it.get("ai_checks") or 0) < 6:
+            last = it.get("ai_checked_at")
+            if not last or (now - dt.datetime.fromisoformat(last)) > dt.timedelta(hours=10):
+                try:
+                    from . import agent
+                    res, how = agent.result(f, ai_key, log=log), "ИИ-поиск"
+                except Exception as e:
+                    log(f"ИИ-проверка не получилась: {e}")
+                it["ai_checks"] = (it.get("ai_checks") or 0) + 1
+                it["ai_checked_at"] = now.isoformat()
+                changed.append(it)
+        if not res:
+            if age > dt.timedelta(days=12):
+                it["status"] = "void"     # за 12 дней результата так и нет — бой, видимо, отменили
                 changed.append(it)
             continue
-        st = (found.get("status") or {}).get("type") or {}
-        if st.get("state") != "post":
-            continue
-        names = {c.get("athlete", {}).get("displayName"): c for c in found.get("competitors") or []}
-        wa = (names.get(f["a"]["name"]) or {}).get("winner")
-        wb = (names.get(f["b"]["name"]) or {}).get("winner")
-        if not wa and not wb:
-            it["status"] = "void"     # remis / no contest
-            changed.append(it)
-            continue
-        det = (st.get("detail") or st.get("description") or "").lower()
-        method = "ko" if "ko" in det or "knockout" in det else "sub" if "sub" in det else "dec" if "dec" in det else None
-        _apply(it, "a" if wa else "b", method)
-        log(f"Бой {f['a']['name']} vs {f['b']['name']}: победил {f['a' if wa else 'b']['name']} → {it['status']}")
+        _apply(it, res["winner"], res.get("method"))
+        it["checked_by"] = how
+        if res["winner"] != "void":
+            log(f"Бой {f['a']['name']} vs {f['b']['name']}: победил {f[res['winner']]['name']} ({how}) → {it['status']}")
         changed.append(it)
     if changed:
         save(data_dir, items)

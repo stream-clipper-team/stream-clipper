@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import math
+import re
 import os
 import random
 import shutil
@@ -232,6 +233,11 @@ def _caption_pick(f, p):
     a, b = f["a"]["name"], f["b"]["name"]
     tag = lambda s: "".join(ch for ch in ascii_(s).title() if ch.isalnum())
     org = (f.get("org") or "MMA").lower().replace(" ", "")
+    st = p.get("story") or {}
+    if st.get("title") and st.get("description"):
+        hs = [re.sub(r"[^\w]", "", str(h).lstrip("#")) for h in (st.get("hashtags") or [])]
+        return {"title": st["title"][:95], "description": st["description"],
+                "hashtags": [h for h in hs if h][:9] or [org, "mma", "typy", tag(a), tag(b)]}
     return {"title": f"{surname(a)} vs {surname(b)} — kto wygra? 🥊 {f.get('event') or ''}".strip(),
             "description": f"Nasz typ: {pick_text(f, p)}. Szanse wg {p['basis']}: {a} {round(p['prob_a'] * 100)}% · "
                            f"{b} {round((1 - p['prob_a']) * 100)}%. A Ty kogo typujesz? Pisz w komentarzu 👇",
@@ -253,6 +259,11 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
               else rng.choice(T["v_rec"]).format(a=surname(a["name"]), b=surname(b["name"]), ra=a.get("record") or "?", rb=b.get("record") or "?")),
              ("pick", rng.choice(T["v_pick"]).format(pick=pick_text(f, p))),
              ("cta", rng.choice(T["v_cta"]))]
+    st = p.get("story") or {}
+    if st.get("v_intro") and st.get("v_analysis") and st.get("v_pick"):      # живой текст от ИИ-агента
+        lines = [("intro", st["v_intro"]), ("odds", st["v_analysis"]), ("pick", st["v_pick"]),
+                 ("cta", st.get("v_cta") or rng.choice(T["v_cta"]))]
+    reasons = [r for r in (st.get("reasons") or []) if r][:3]
     beats, clips, t = {}, [], 0.4
     for name, text in lines:
         beats[name] = t
@@ -262,7 +273,7 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
             clips.append((t, c))
             t += d + (0.35 if name != "cta" else 0.2)
         else:
-            t += {"intro": 3.0, "odds": 3.4, "pick": 3.6, "cta": 2.6}[name]
+            t += {"intro": 3.0, "odds": 3.4 + 1.6 * len(reasons), "pick": 3.6, "cta": 2.6}[name]
     total = t + 1.0
     hook_end = min(beats["odds"], 2.4)
     es = ZL._esc
@@ -273,7 +284,12 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
 
     info = " · ".join(x for x in [(f.get("event") or f.get("org") or "").split(":")[0].strip(), f.get("when"), f.get("weight_pl")] if x)
     ev(0, total, "Pill", f"{{\\pos(540,170)\\fad(200,0)}}{es(info.upper())}", 2)
-    ev(0.05, hook_end, "Hook", f"{{\\pos(540,330)\\fad(80,120)\\t(0,200,\\fscx112\\fscy112)\\t(200,380,\\fscx100\\fscy100)}}{es(rng.choice(T['hook']))}", 5)
+    ev(0.05, hook_end, "Hook", f"{{\\pos(540,330)\\fad(80,120)\\t(0,200,\\fscx112\\fscy112)\\t(200,380,\\fscx100\\fscy100)}}{es(st.get('hook') or rng.choice(T['hook']))}", 5)
+    if reasons:                       # 3 причины прогноза — по одной, пока идёт разбор
+        span = max(1.2, (beats["pick"] - beats["odds"]) / (len(reasons) + 0.5))
+        for i, r_ in enumerate(reasons):
+            t0 = beats["odds"] + 0.3 + i * span
+            ev(t0, beats["pick"], "Small", f"{{\\pos(540,{262 + i * 62})\\fad(180,0)\\fs40}}{es('• ' + r_)}", 4)
     cards = {"a": 290, "b": 790}
     for side, fx in (("a", a), ("b", b)):
         x = cards[side]
