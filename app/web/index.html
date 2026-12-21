@@ -1734,6 +1734,8 @@
       <textarea id="ytPlan" class="tc" rows="5" placeholder="Вставь сюда строки из таблицы (Ctrl+V)" oninput="ytPlanShow()"></textarea></div>
     <div class="field"><label>Каналы для очереди — по строке на канал: Канал | бейдж | цвет | ID голоса (заполняется один раз)</label>
       <textarea id="ytCh" class="tc" rows="3" placeholder="Название канала как в таблице | Текст бейджа | #22c55e | ID голоса ElevenLabs" oninput="ytChSave();ytPlanShow()"></textarea></div>
+    <div class="field"><label>Папка с превью для первых кадров (1-я картинка → 1-й ролик, 2-я → 2-й…; порядок — по номеру в начале имени файла, иначе по времени скачивания). Для шортсов — вертикальные картинки</label>
+      <div class="inline"><input id="ytQThumbs" type="text" placeholder="Папка с картинками превью (необязательно)" onchange="ytChSave()"><button class="btn small" onclick="ytPick('ytQThumbs','folder')">Выбрать…</button></div></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytQGo" onclick="ytQGo()">▶ Сделать все по очереди</button>
       <span class="hint" id="ytQHint" style="margin-left:10px"></span></div>
   </div>
@@ -2275,7 +2277,7 @@ async function ytGo() {
 }
 ytLoad();
 // очередь по «Плану недели»: строки таблицы (через Tab) → ролики по очереди
-function ytChSave() { try { localStorage.setItem("cf_ytch", $("ytCh").value); } catch (e) {} }
+function ytChSave() { try { localStorage.setItem("cf_ytch", $("ytCh").value); localStorage.setItem("cf_ytqt", $("ytQThumbs").value); } catch (e) {} }
 function ytChannels() {
   const m = {};
   $("ytCh").value.split("\n").forEach(l => { const p = l.split("|").map(s => s.trim()); if (p[0]) m[p[0].toLowerCase()] = { badge: p[1] || "", color: p[2] || "", voice: p[3] || "" }; });
@@ -2314,7 +2316,7 @@ async function ytQGo() {
   if (!await keyGate(["eleven_key"], "Очередь роликов")) return;
   if (!$("ytDir").value.trim() && !await keyGate(["pexels_key", "pixabay_key"], "Футаж для роликов", { any: true, without: "Нет футажа: выбери папку со своими видео или добавь ключ Pexels / Pixabay" })) return;
   const r = await api("/api/ytqueue", { items: rows, lang: $("ytLang").value.trim(), model: $("ytModel").value,
-    music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim() });
+    music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim(), thumbs_dir: $("ytQThumbs").value.trim() });
   if (r.error) { if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return; }
   $("ytQGo").disabled = true; $("ytQHint").textContent = `Делаю ${rows.length} роликов по очереди — ход работы вверху`; refresh();
   const t = setInterval(async () => {
@@ -2328,7 +2330,7 @@ async function ytQGo() {
     } else $("ytQHint").textContent = st.error ? "⚠ " + st.error : (st.message || "");
   }, 2000);
 }
-try { $("ytCh").value = localStorage.getItem("cf_ytch") || ""; } catch (e) {}
+try { $("ytCh").value = localStorage.getItem("cf_ytch") || ""; $("ytQThumbs").value = localStorage.getItem("cf_ytqt") || ""; } catch (e) {}
 // ---------- музыка с YouTube в MP3 ----------
 let MU_FILE = null;
 async function musicGo() {
