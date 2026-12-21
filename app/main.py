@@ -856,6 +856,7 @@ def localize_job(req):
             out = own_file(out_dir, k, path, f"_{country}_{label}")
             try:
                 res = render_own(info, opts, out)
+                insert_into(res["file"], req, _on_log)
                 made += 1
                 summ = "без уникализации" if kind == "clean" else variant_summary(opts)
                 with state_lock:
@@ -1673,7 +1674,8 @@ def _lg(x):
 def football_geos():
     from football.leagues import GEOS, LEAGUES
     from football.zalip import FORMATS
-    return {"geos": [{"id": k, "name": v["name"], "flag": v.get("flag", ""), "active": v.get("active", False)} for k, v in GEOS.items()],
+    return {"geos": [{"id": k, "name": v["name"], "flag": v.get("flag", ""), "active": v.get("active", False)} for k, v in GEOS.items()
+                     if v.get("sport") != "fights"],
             "leagues": [{"id": k, "name": v["name"], "has_model": "history" in v} for k, v in LEAGUES.items()],
             "geo_leagues": {k: [l for l in v.get("local", []) + v.get("world", []) if "history" in LEAGUES[l]] for k, v in GEOS.items()},
             "formats": FORMATS, "geo": settings.get("foot_geo") or "BR"}
@@ -1779,6 +1781,17 @@ def football_job(kind, fn, *args):
             state["finished"] = time.time()
 
 
+def insert_into(path, req, prog=None):
+    """Вставка из формы генерации (если задана): ролик останавливается, играет вставка, ролик продолжается."""
+    ins = (req or {}).get("insert")
+    if not (isinstance(ins, dict) and ins.get("path") and path and os.path.isfile(path)):
+        return
+    if prog:
+        prog("Добавляю вставку…")
+    from clipper import insert as INS
+    INS.apply(path, ins)
+
+
 def _foot_dir(sub):
     from football.leagues import GEOS
     g = GEOS.get(settings.get("foot_geo") or "BR", GEOS["BR"])
@@ -1816,9 +1829,11 @@ def zalip_job(prog, req):
         path = os.path.join(out_dir, f"{autopilot.safe(m['home'], 20)} x {autopilot.safe(m['away'], 20)} - {f} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
         r = zalip.make_video(m, score, path, fmt=f, lang=GEOS[geo]["lang"], quality=req.get("quality", "std"), theme=th0 + i, voice=vcfg,
                              progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n))
+        insert_into(path, req, prog)
         try:
-            from football import results as RS
+            from football import results as RS, made as MD
             RS.record(DATA, dict(m, score_home=score[0], score_away=score[1]), path, geo)
+            MD.mark(DATA, "match", MD.match_key(m), "залипалка", f"{m['home']} x {m['away']}")
         except Exception:
             traceback.print_exc()
         r["caption"] = autopilot.zalip_caption(dict(m, score_home=score[0], score_away=score[1],
@@ -1852,20 +1867,30 @@ def bolinha_job(prog, req):
                 m["score_home"], m["score_away"], m["probs"] = r["score_home"], r["score_away"], r["probs"]
             scores.append((min(4, int(m["score_home"])), min(4, int(m["score_away"]))))
     n = max(1, min(6, int(req.get("variants") or 1)))
-    out_dir = _foot_dir("Болинья")
+    out_dir = _foot_dir("Массовый прогноз")
     title = (req.get("title") or "").strip() or None
     sub_ = (req.get("subtitle") or "").strip()
     res = []
     for i in range(n):
-        path = os.path.join(out_dir, f"A Bolinha Decide - {autopilot.safe(sub_ or matches[0]['home'], 30)} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        path = os.path.join(out_dir, f"Массовый прогноз - {autopilot.safe(sub_ or matches[0]['home'], 30)} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
         r = bolinha.make_video(matches, path, scores=scores, title=title, subtitle=sub_, lang=GEOS[geo]["lang"],
                                quality=req.get("quality", "std"), music=req.get("music", True),
                                progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n),
                                log=lambda msg: None)
+        insert_into(path, req, prog)
         sc = r["scores"]
         r["match"] = (title or "A Bolinha Decide") + (" · " + sub_ if sub_ else "")
         r["score"] = ", ".join(f"{m['home']} {h}x{a} {m['away']}" for m, (h, a) in zip(matches, sc))
         r["caption"] = bolinha.caption(matches, sc, sub_, GEOS[geo]["lang"])
+        try:   # учёт: после матчей агент проверит, сколько угадано, и предложит ролик-подтверждение
+            from football import results as RS, made as MD
+            if i == 0 or mode != "physics":
+                g = RS.record_mass(DATA, matches, sc, path, geo, title or "", sub_)
+                r["mass_id"] = g["id"]
+            for m in matches:
+                MD.mark(DATA, "match", MD.match_key(m), "массовый прогноз", f"{m['home']} x {m['away']}")
+        except Exception:
+            traceback.print_exc()
         res.append(r)
     return {"videos": res, "folder": out_dir}
 
@@ -1874,14 +1899,17 @@ def news_job(prog, req):
     from football import news
     geo = req.get("geo") or "BR"
     items = req.get("items") or []
-    out_dir = _foot_dir("Новости")
+    out_dir = _fight_dir("Новости") if geo == "PL" else _foot_dir("Новости")
     res = []
     for i, it in enumerate(items):
         path = os.path.join(out_dir, f"Новость - {_safe_name(it['title'], 50)}.mp4")
         try:
             r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA),
                                      progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}", (i + (p or 0)) / len(items)))
+            insert_into(path, req, prog)
             res.append(r)
+            from football import made as MD
+            MD.mark(DATA, "news", it.get("link"), "новость", it.get("title", ""))
         except Exception as e:
             traceback.print_exc()
             if "ElevenLabs" in str(e):
@@ -1904,10 +1932,125 @@ def proof_job(prog, req):
     return {"videos": [r], "folder": out_dir}
 
 
+def mass_proof_job(prog, req):
+    from football import results as RS
+    groups = RS.load_mass(DATA)
+    g = next((x for x in groups if x["id"] == req.get("id")), None)
+    if not g or g["status"] not in ("hit", "close"):
+        raise ValueError("Этот массовый прогноз не сбылся или ещё не проверен")
+    out_dir = _foot_dir("Подтверждения")
+    path = os.path.join(out_dir, f"Подтверждение массового прогноза - {g['made_at'][:10]} - {g['hits']} из {g['played']}.mp4")
+    r = RS.make_mass_proof_video(g, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
+    g["proof"] = path
+    RS.save_mass(DATA, groups)
+    return {"videos": [r], "folder": out_dir}
+
+
 def autopilot_job(prog, req):
     from football import autopilot
     geo = req.get("geo") or "BR"
-    return autopilot.run(geo, settings["output_dir"], DATA, settings, req.get("opts") or {}, log=print, progress=prog)
+    rep = autopilot.run(geo, settings["output_dir"], DATA, settings, req.get("opts") or {}, log=print, progress=prog)
+    if isinstance(req.get("insert"), dict) and req["insert"].get("path"):
+        for r in rep.get("predictions", []) + rep.get("news", []):
+            insert_into(r.get("file"), req, prog)
+    return rep
+
+
+# ======================================================================
+#                      Бои (Польша): прогнозы, залипалки, подтверждения
+# ======================================================================
+FIGHT_CACHE = {}
+
+
+def _fight_dir(sub):
+    d = os.path.join(settings["output_dir"], "Бои", "Польша", time.strftime("%Y-%m-%d"), sub)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def fights_cards(days=60, force=False):
+    from fights import cards, predict, ledger
+    from football import made as MD, news
+    hit = FIGHT_CACHE.get(days)
+    if hit and not force and time.time() - hit[0] < 900:
+        out = hit[1]
+    else:
+        notes = []
+        fs = cards.fetch(days, log=lambda m: notes.append(m))
+        for f in fs:
+            f["pred"] = predict.predict(f)
+            f["pick_text"] = predict.pick_text(f, f["pred"])
+        try:
+            pairs = cards.from_news(news.collect("PL"))
+        except Exception as e:
+            pairs, _ = [], notes.append(f"Новости не загрузились: {e}")
+        out = {"fights": fs, "pairs": pairs, "notes": notes}
+        FIGHT_CACHE[days] = (time.time(), out)
+    MD.annotate(DATA, "fight", out["fights"], ledger.key_of)
+    MD.annotate(DATA, "fight", out["pairs"], lambda x: f"{x['a']}|{x['b']}|")
+    return out
+
+
+def _fight_norm(f):
+    """Ручной бой (KSW, FAME, бокс) → тот же вид, что у боёв из ESPN."""
+    from fights import cards
+    f = dict(f)
+    for s_ in ("a", "b"):
+        x = dict(f.get(s_) or {})
+        x["name"] = (x.get("name") or "").strip() or ("Zawodnik A" if s_ == "a" else "Zawodnik B")
+        x.setdefault("country_pl", x.get("country") or "")
+        f[s_] = x
+    o = f.get("odds") or {}
+    f["odds"] = {"a": float(o["a"]), "b": float(o["b"])} if o.get("a") and o.get("b") else None
+    f.setdefault("org", (f.get("event") or "MMA").split()[0].upper() if f.get("event") else "MMA")
+    f.setdefault("rounds", 3)
+    f["weight_pl"] = f.get("weight_pl") or cards.weight_pl(f.get("weight") or "")
+    f.setdefault("source", "manual")
+    if not f.get("id"):
+        f["id"] = None
+    return f
+
+
+def fights_job(prog, req):
+    from fights import video as FV, predict, ledger
+    from football import made as MD, voice as VC
+    f = _fight_norm(req["fight"])
+    p = predict.predict(f, req.get("pick"), req.get("method"), req.get("round"))
+    kinds = [k for k in (req.get("kinds") or ["pick", "battle"]) if k in ("pick", "battle")] or ["pick"]
+    n = max(1, min(5, int(req.get("variants") or 1)))
+    vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
+    out_dir = _fight_dir("Прогнозы")
+    jobs = [(k, i) for k in kinds for i in range(n)]
+    res = []
+    name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
+    for j, (k, i) in enumerate(jobs):
+        path = os.path.join(out_dir, f"{_safe_name(name, 40)} - {'прогноз' if k == 'pick' else 'залипалка'} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
+        r = fn(f, p, path, voice=vcfg, quality=req.get("quality", "std"),
+               progress=lambda msg, pp=None, j=j: prog(f"Ролик {j + 1}/{len(jobs)}: {msg}", (j + (pp or 0)) / len(jobs)))
+        insert_into(path, req, prog)
+        ledger.record(DATA, f, p, path)
+        MD.mark(DATA, "fight", ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
+        res.append(r)
+    return {"videos": res, "folder": out_dir}
+
+
+def fight_proof_job(prog, req):
+    from fights import video as FV, ledger
+    from football import voice as VC
+    items = ledger.load(DATA)
+    it = next((x for x in items if x["key"] == req.get("key")), None)
+    if not it or it["status"] not in ("hit", "exact"):
+        raise ValueError("Этот прогноз не сбылся или ещё не проверен")
+    vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
+    out_dir = _fight_dir("Подтверждения")
+    f = it["fight"]
+    path = os.path.join(out_dir, f"Trafiliśmy - {_safe_name(FV.surname(f['a']['name']) + ' vs ' + FV.surname(f['b']['name']), 40)}.mp4")
+    r = FV.make_proof_video(it, ledger.stats(items), path, voice=vcfg, quality=req.get("quality", "std"), progress=prog)
+    insert_into(path, req, prog)
+    it["proof"] = path
+    ledger.save(DATA, items)
+    return {"videos": [r], "folder": out_dir}
 
 
 def _start_foot(kind, fn, req, need_voice=True):
@@ -2008,8 +2151,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/football/info":
                     return self._json(football_info(qs.get("league", ["bra1"])[0]))
                 if u.path == "/api/football/fixtures":
-                    return self._json(football_fixtures(qs.get("geo", ["BR"])[0], int(qs.get("days", ["3"])[0]),
-                                                        qs.get("scope", ["auto"])[0]))
+                    from football import made as MD
+                    out = football_fixtures(qs.get("geo", ["BR"])[0], int(qs.get("days", ["3"])[0]), qs.get("scope", ["auto"])[0])
+                    MD.annotate(DATA, "match", out.get("matches"), MD.match_key)
+                    return self._json(out)
                 if u.path == "/api/football/voice_info":
                     from clipper import voiceover
                     key = (settings.get("eleven_key") or "").strip()
@@ -2019,12 +2164,26 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/football/ledger":
                     from football import results as RS
                     items = RS.load(DATA)
-                    return self._json({"items": items[::-1][:200], "stats": RS.stats(items)})
+                    return self._json({"items": items[::-1][:200], "stats": RS.stats(items), "mass": RS.load_mass(DATA)[::-1][:60]})
                 if u.path == "/api/football/news":
                     from football import news
                     geo = qs.get("geo", ["BR"])[0]
+                    from football import made as MD
                     items = news.collect(geo)
-                    return self._json({"items": items, "suggest": news.how_many(items)})
+                    MD.annotate(DATA, "news", items, lambda x: x.get("link"))
+                    fresh = [x for x in items if not x.get("made")]
+                    return self._json({"items": items, "suggest": news.how_many(fresh)})
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Ошибка: {e}"})
+        if u.path.startswith("/api/fights/"):
+            try:
+                if u.path == "/api/fights/cards":
+                    return self._json(fights_cards(int(qs.get("days", ["60"])[0]), qs.get("force", ["0"])[0] == "1"))
+                if u.path == "/api/fights/ledger":
+                    from fights import ledger
+                    items = ledger.load(DATA)
+                    return self._json({"items": items[::-1][:200], "stats": ledger.stats(items)})
             except Exception as e:
                 traceback.print_exc()
                 return self._json({"error": f"Ошибка: {e}"})
@@ -2108,6 +2267,26 @@ class Handler(BaseHTTPRequestHandler):
             save_settings(settings)
             return self._json({"ok": True})
 
+        if u.path.startswith("/api/fights/"):
+            try:
+                from fights import ledger
+                if u.path == "/api/fights/make":
+                    return self._json(_start_foot("fights", fights_job, data))
+                if u.path == "/api/fights/proof":
+                    return self._json(_start_foot("fproof", fight_proof_job, data))
+                if u.path == "/api/fights/check":
+                    ch = ledger.check(DATA)
+                    items = ledger.load(DATA)
+                    return self._json({"changed": len(ch), "items": items[::-1][:200], "stats": ledger.stats(items)})
+                if u.path == "/api/fights/result":
+                    ledger.set_result(DATA, data.get("key"), data.get("winner"), data.get("method") or None)
+                    items = ledger.load(DATA)
+                    return self._json({"items": items[::-1][:200], "stats": ledger.stats(items)})
+            except ValueError as e:
+                return self._json({"error": str(e)})
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Ошибка: {e}"})
         if u.path.startswith("/api/football/"):
             try:
                 if u.path == "/api/football/predict":
@@ -2133,10 +2312,14 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/football/check":
                     from football import results as RS
                     ch = RS.check(DATA)
+                    chm = RS.check_mass(DATA)
                     items = RS.load(DATA)
-                    return self._json({"changed": len(ch), "items": items[::-1][:200], "stats": RS.stats(items)})
+                    return self._json({"changed": len(ch) + len(chm), "items": items[::-1][:200], "stats": RS.stats(items),
+                                       "mass": RS.load_mass(DATA)[::-1][:60]})
                 if u.path == "/api/football/proof":
                     return self._json(_start_foot("proof", proof_job, data))
+                if u.path == "/api/football/mass_proof":
+                    return self._json(_start_foot("proof", mass_proof_job, data))
                 if u.path == "/api/football/zalip":
                     return self._json(_start_foot("zalip", zalip_job, data))
                 if u.path == "/api/football/bolinha":
