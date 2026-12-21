@@ -754,8 +754,13 @@ def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixab
     os.makedirs(out_dir, exist_ok=True)
     name = safe_name(data.get("title") or topic or "video", 70) or "video"
     out_path = os.path.join(out_dir, f"{name}_{'shorts' if fmt == 'short' else 'youtube'}.mp4")
-    total = render(fmt, voice_mp3, words, clips, out_path, work, events, fx, acc, badge, thumb,
-                   (req.get("music") or "").strip())
+    music = (req.get("music") or "").strip()
+    if music and os.path.isdir(music):
+        tracks = [os.path.join(music, f) for f in sorted(os.listdir(music))
+                  if f.lower().endswith((".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac"))]
+        music = random.choice(tracks) if tracks else ""
+        log(f"Музыка: {os.path.basename(music)}" if music else "В папке с музыкой нет аудиофайлов — ролик без музыки")
+    total = render(fmt, voice_mp3, words, clips, out_path, work, events, fx, acc, badge, thumb, music)
     pub = os.path.join(out_dir, "Публикация.txt")
     with open(pub, "a", encoding="utf-8") as f:
         f.write(f"=== {os.path.basename(out_path)} ===\nНазвание: {data.get('title', '')}"
