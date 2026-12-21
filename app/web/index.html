@@ -1532,7 +1532,41 @@
 </div>
 
 <div id="pageThumb" class="page">
-  <div class="phead"><div class="pi">🎬</div><div><h1>Видео для YouTube</h1><p>Ролики для YouTube по нашему шаблону. Сейчас работает шаг «Превью»: ИИ рисует обложку для TikTok или YouTube по описанию — её можно поставить в начало или конец ролика</p></div></div>
+  <div class="phead"><div class="pi">🎬</div><div><h1>Видео для YouTube</h1><p>Ролик по нашему шаблону целиком: текст (ИИ) → озвучка ElevenLabs → футаж → монтаж с инфографикой, субтитрами и музыкой → без метаданных. Ниже — превью-картинка через ИИ</p></div></div>
+  <div class="card">
+    <div class="egrid">
+      <div class="field"><label>Формат</label><select id="ytFmt" onchange="ytSave()">
+        <option value="long">Лонг 16:9 · 1,5–2 минуты</option><option value="short">Шортс 9:16 · 25–35 секунд</option></select></div>
+      <div class="field"><label>Язык ролика</label><input id="ytLang" type="text" value="português do Brasil" onchange="ytSave()"></div>
+    </div>
+    <div class="field"><label>Тема ролика</label><input id="ytTopic" type="text" placeholder="Например: что значит odd 2.0 и как считать шанс" onchange="ytSave()"></div>
+    <div class="field"><label>Ключи (через запятую, главный — первым)</label><input id="ytKeys" type="text" placeholder="como apostar, apostas esportivas, palpites para hoje" onchange="ytSave()"></div>
+    <div class="egrid">
+      <div class="field"><label>Бейдж канала (пусто — без бейджа)</label><input id="ytBadge" type="text" placeholder="Название канала" onchange="ytSave()"></div>
+      <div class="field"><label>Цвет акцентов</label><input id="ytColor" type="color" value="#22c55e" onchange="ytSave()" style="height:38px;width:90px"></div>
+    </div>
+    <div class="egrid">
+      <div class="field"><label>Голос ElevenLabs (ID голоса)</label><input id="ytVoice" type="text" placeholder="ID из ElevenLabs → Voices" onchange="ytSave()"></div>
+      <div class="field"><label>Модель озвучки</label><select id="ytModel" onchange="ytSave()">
+        <option value="eleven_v4">Eleven v4 (эмоции)</option><option value="eleven_v3">Eleven v3 (эмоции)</option><option value="eleven_multilingual_v2">Multilingual v2</option></select></div>
+    </div>
+    <div class="field"><label>Превью в первых кадрах (картинка, необязательно)</label>
+      <div class="inline"><input id="ytThumb" type="text" placeholder="Картинка превью" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytThumb','image')">Выбрать…</button></div></div>
+    <div class="field"><label>Фоновая музыка (необязательно, звучит тихо)</label>
+      <div class="inline"><input id="ytMusic" type="text" placeholder="MP3" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytMusic','audio')">Выбрать…</button></div></div>
+    <div class="field"><label>Своя папка с футажом (если нет ключа Pexels / Pixabay)</label>
+      <div class="inline"><input id="ytDir" type="text" placeholder="Папка с видео" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytDir','folder')">Выбрать…</button></div></div>
+    <div class="field"><label>Готовый текст для озвучки (необязательно — иначе текст пишет ИИ по теме)</label>
+      <textarea id="ytScript" class="tc" rows="3" placeholder="Оставь пустым — ИИ напишет текст по нашему шаблону: приветствие, тема, закреплённый комментарий, вопрос и подписка"></textarea></div>
+    <div class="egrid">
+      <div class="field"><label>Ключ ElevenLabs API</label><input id="ytEKey" type="password" placeholder="вставь один раз — программа запомнит"></div>
+      <div class="field"><label>Ключ Pexels API (<a href="https://www.pexels.com/api/" target="_blank">получить</a>)</label><input id="ytPKey" type="password" placeholder="вставь один раз"></div>
+      <div class="field"><label>Ключ Pixabay API (<a href="https://pixabay.com/api/docs/" target="_blank">получить</a>)</label><input id="ytXKey" type="password" placeholder="если нет Pexels"></div>
+    </div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytGo" onclick="ytGo()">🎬 Сделать ролик</button>
+      <span class="hint" id="ytHint" style="margin-left:10px"></span></div>
+  </div>
+  <div class="sect"><h2>Превью-картинка через ИИ</h2></div>
   <div class="card">
     <div class="field"><label>Что должно быть на превью (можно по-русски; текст для картинки пиши в кавычках)</label>
       <textarea id="thPrompt" class="tc" rows="4" placeholder="Например: удивлённый болельщик сборной Бразилии смотрит в телефон со ставкой, огромный жёлтый текст «APOSTAS PROIBIDAS?», флаг Бразилии на фоне"></textarea></div>
@@ -2050,6 +2084,24 @@ function thumbUse(file, pos) {
   if (typeof loadCov === "function") loadCov();
   $("thHint").textContent = `✓ ${imgs.length > 1 ? "Картинки (" + imgs.length + " шт.) поставлены" : "Картинка поставлена"} в «Уникализация видео» → «Превью в ролике» (${pos === "start" ? "в начале" : "в конце"}). Открой «Уникализацию» и собирай ролики.`;
 }
+// ---------- видео для YouTube по шаблону ----------
+const YT_F = ["ytFmt", "ytLang", "ytTopic", "ytKeys", "ytBadge", "ytColor", "ytVoice", "ytModel", "ytThumb", "ytMusic", "ytDir"];
+function ytSave() { const o = {}; YT_F.forEach(k => o[k] = $(k).value); try { localStorage.setItem("cf_yt", JSON.stringify(o)); } catch (e) {} }
+function ytLoad() { try { const o = JSON.parse(localStorage.getItem("cf_yt") || "{}"); YT_F.forEach(k => { if (o[k]) $(k).value = o[k]; }); } catch (e) {} }
+async function ytPick(id, kind) { const r = await api("/api/pick", { kind }); if (r.path) { $(id).value = r.path; ytSave(); } }
+async function ytGo() {
+  if (S.running) { alert("Дождись окончания текущей обработки"); return; }
+  ytSave();
+  const r = await api("/api/ytvideo", { fmt: $("ytFmt").value, lang: $("ytLang").value.trim(), topic: $("ytTopic").value.trim(),
+    keys: $("ytKeys").value.trim(), badge: $("ytBadge").value.trim(), color: $("ytColor").value, voice: $("ytVoice").value.trim(),
+    model: $("ytModel").value, thumb: $("ytThumb").value.trim(), music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim(),
+    script: $("ytScript").value.trim(), eleven_key: $("ytEKey").value.trim(), pexels_key: $("ytPKey").value.trim(), pixabay_key: $("ytXKey").value.trim() });
+  if (r.error) { alert(r.error); return; }
+  ["ytEKey", "ytPKey", "ytXKey"].forEach(k => $(k).value = ""); $("ytGo").disabled = true; $("ytHint").textContent = "Делаю ролик…"; refresh();
+  waitJob("ytvideo", d => { $("ytGo").disabled = false; $("ytHint").innerHTML = `✓ ${esc(fileName(d.file))} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}" onclick="reveal(this.dataset.f);return false">показать в папке</a>`; });
+  setTimeout(() => { if (!S.running) $("ytGo").disabled = false; }, 4000);
+}
+ytLoad();
 // ---------- музыка с YouTube в MP3 ----------
 let MU_FILE = null;
 async function musicGo() {
