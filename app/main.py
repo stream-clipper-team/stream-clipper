@@ -1904,7 +1904,8 @@ def news_job(prog, req):
     for i, it in enumerate(items):
         path = os.path.join(out_dir, f"Новость - {_safe_name(it['title'], 50)}.mp4")
         try:
-            r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA),
+            r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA,
+                                                         **({"foot_voice": False} if req.get("_no_voice") else {})),
                                      progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}", (i + (p or 0)) / len(items)))
             insert_into(path, req, prog)
             res.append(r)
@@ -1969,7 +1970,7 @@ def _fight_dir(sub):
 
 
 def fights_cards(days=60, force=False):
-    from fights import cards, predict, ledger
+    from fights import cards, predict, ledger, wiki
     from football import made as MD, news
     hit = FIGHT_CACHE.get(days)
     if hit and not force and time.time() - hit[0] < 900:
@@ -1977,11 +1978,19 @@ def fights_cards(days=60, force=False):
     else:
         notes = []
         fs = cards.fetch(days, log=lambda m: notes.append(m))
+        try:
+            fs += wiki.fetch(days, log=lambda m: notes.append(m))      # KSW и Oktagon — из Википедии
+        except Exception as e:
+            notes.append(f"KSW/Oktagon не загрузились: {e}")
         for f in fs:
             f["pred"] = predict.predict(f)
             f["pick_text"] = predict.pick_text(f, f["pred"])
+        fs.sort(key=lambda f: (-f.get("interest", 0), f.get("date") or ""))
+        known = {(f["a"]["name"].split()[-1].lower(), f["b"]["name"].split()[-1].lower()) for f in fs}
         try:
-            pairs = cards.from_news(news.collect("PL"))
+            pairs = [x for x in cards.from_news(news.collect("PL"))
+                     if (x["a"].split()[-1].lower(), x["b"].split()[-1].lower()) not in known
+                     and (x["b"].split()[-1].lower(), x["a"].split()[-1].lower()) not in known]
         except Exception as e:
             pairs, _ = [], notes.append(f"Новости не загрузились: {e}")
         out = {"fights": fs, "pairs": pairs, "notes": notes}
@@ -1989,6 +1998,30 @@ def fights_cards(days=60, force=False):
     MD.annotate(DATA, "fight", out["fights"], ledger.key_of)
     MD.annotate(DATA, "fight", out["pairs"], lambda x: f"{x['a']}|{x['b']}|")
     return out
+
+
+def _ai_key():
+    return (settings.get("api_key") or "").strip()
+
+
+def fight_prediction(f, req=None, log=print):
+    """Прогноз на бой: ИИ-агент (если есть ключ Claude и не выбран победитель вручную), иначе — по коэффициентам/рекордам."""
+    from fights import predict, agent
+    req = req or {}
+    manual = req.get("pick") in ("a", "b") or req.get("method") in ("ko", "sub", "dec")
+    if _ai_key() and not manual and req.get("ai", True):
+        try:
+            log(f"ИИ-агент изучает бой {f['a']['name']} vs {f['b']['name']} (поиск в интернете)…")
+            a = agent.analyze(f, _ai_key(), log=log)
+            if a:
+                agent.apply(f, a)
+                p = agent.to_pred(f, a)
+                if (a.get("summary_ru") or "").strip():
+                    log("Почему так: " + a["summary_ru"].strip())
+                return p, a
+        except Exception as e:
+            log(f"ИИ-агент не сработал ({e}) — прогноз по коэффициентам/рекордам")
+    return predict.predict(f, req.get("pick"), req.get("method"), req.get("round")), None
 
 
 def _fight_norm(f):
@@ -2015,7 +2048,7 @@ def fights_job(prog, req):
     from fights import video as FV, predict, ledger
     from football import made as MD, voice as VC
     f = _fight_norm(req["fight"])
-    p = predict.predict(f, req.get("pick"), req.get("method"), req.get("round"))
+    p, _ = fight_prediction(f, req, log=lambda m: prog(m))
     kinds = [k for k in (req.get("kinds") or ["pick", "battle"]) if k in ("pick", "battle")] or ["pick"]
     n = max(1, min(5, int(req.get("variants") or 1)))
     vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
@@ -2051,6 +2084,182 @@ def fight_proof_job(prog, req):
     it["proof"] = path
     ledger.save(DATA, items)
     return {"videos": [r], "folder": out_dir}
+
+
+# ---------------------------------------------------------------- автопилот боёв
+FA_DEFAULT = {"enabled": False, "every_hours": 6, "picks": 2, "days_ahead": 7, "kinds": ["pick", "battle"], "news": 2,
+              "proofs": True, "pairs": True, "quality": "std"}
+
+
+def fa_cfg():
+    c = dict(FA_DEFAULT)
+    c.update(settings.get("fight_auto") or {})
+    return c
+
+
+def _fa_state_path():
+    return os.path.join(DATA, "fights", "autopilot.json")
+
+
+def fa_state():
+    try:
+        with open(_fa_state_path(), encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def _fa_save(st):
+    os.makedirs(os.path.dirname(_fa_state_path()), exist_ok=True)
+    with open(_fa_state_path(), "w", encoding="utf-8") as fh:
+        json.dump(st, fh, ensure_ascii=False, indent=1)
+
+
+def fights_autopilot_job(prog, req):
+    """Полный цикл без участия человека: проверить прошедшие бои → подтверждения по угаданным →
+    найти ближайшие бои (UFC/PFL — ESPN, KSW/Oktagon — Википедия, FAME/Prime/бокс — из новостей + ИИ) →
+    прогноз ИИ-агентом → ролики → свежие новости."""
+    from fights import video as FV, ledger, agent, cards
+    from football import made as MD, voice as VC, news
+    import datetime as _dt
+    c = dict(fa_cfg(), **(req.get("opts") or {}))
+    rep = {"checked": [], "proofs": [], "picks": [], "news": [], "skipped": [], "started": time.strftime("%Y-%m-%d %H:%M")}
+    videos = []
+    has_voice = settings.get("foot_voice", True) and bool((settings.get("eleven_key") or "").strip())
+    vcfg = VC.voice_cfg(settings, DATA, required=True) if has_voice else None
+    if settings.get("foot_voice", True) and not has_voice:
+        prog("Нет ключа ElevenLabs — ролики делаю без голоса")
+    q = c.get("quality") or "std"
+    ins_req = {"insert": c.get("insert")} if c.get("insert") else {}
+
+    # 1) проверка результатов
+    prog("Проверяю прошедшие бои…", 0.02)
+    try:
+        ch = ledger.check(DATA, log=prog, ai_key=_ai_key() or None)
+        rep["checked"] = [f"{x['fight']['a']['name']} vs {x['fight']['b']['name']}: {x['status']}" for x in ch]
+    except Exception as e:
+        prog(f"Проверка не удалась: {e}")
+    # 2) подтверждения по угаданным
+    if c.get("proofs"):
+        items = ledger.load(DATA)
+        for it in [x for x in items if x["status"] in ("hit", "exact") and not x.get("proof")][:3]:
+            try:
+                r = fight_proof_job(lambda m, p=None: prog("Подтверждение: " + m), {"key": it["key"], "quality": q, **ins_req})
+                videos += r["videos"]
+                rep["proofs"].append(f"{it['fight']['a']['name']} vs {it['fight']['b']['name']}")
+            except Exception as e:
+                prog(f"Подтверждение не получилось: {e}")
+    # 3) прогнозы на ближайшие бои
+    prog("Ищу ближайшие бои…", 0.15)
+    data = fights_cards(max(14, int(c["days_ahead"]) + 7), force=True)
+    now = _dt.datetime.now(_dt.timezone.utc)
+    horizon = now + _dt.timedelta(days=int(c["days_ahead"]))
+    cand = []
+    for f in data["fights"]:
+        if f.get("made"):
+            continue
+        try:
+            d = _dt.datetime.fromisoformat((f.get("date") or "").replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if now + _dt.timedelta(hours=2) < d <= horizon and (f.get("polish") or f.get("pos", 9) <= 1):
+            cand.append(f)
+    per_event = {}
+    chosen = []
+    for f in cand:                      # уже отсортированы по интересу; не больше 2 боёв с одной гали за раз
+        if per_event.get(f["event"], 0) >= 2:
+            continue
+        per_event[f["event"]] = per_event.get(f["event"], 0) + 1
+        chosen.append(f)
+        if len(chosen) >= int(c["picks"]):
+            break
+    # бои из новостей (FAME, Prime, бокс…) — только с ИИ: он находит дату, рекорды и коэффициенты
+    st = fa_state()
+    tried = st.setdefault("pairs_tried", {})
+    if c.get("pairs") and _ai_key() and len(chosen) < int(c["picks"]):
+        for x in data["pairs"]:
+            k = f"{x['a']}|{x['b']}"
+            if x.get("made") or k in tried:
+                continue
+            tried[k] = time.strftime("%Y-%m-%d")
+            f = _fight_norm({"a": {"name": x["a"]}, "b": {"name": x["b"]}, "event": x.get("event") or "",
+                             "org": (x.get("event") or "MMA").split()[0].upper(), "source": "news"})
+            p, a = fight_prediction(f, {}, log=prog)
+            if not a or not a.get("fight_date"):
+                rep["skipped"].append(f"{x['a']} vs {x['b']}: дата боя не найдена")
+                continue
+            try:
+                d = _dt.datetime.fromisoformat(a["fight_date"][:10] + "T20:00:00+01:00")
+            except Exception:
+                continue
+            if not (now < d <= horizon + _dt.timedelta(days=7)):
+                rep["skipped"].append(f"{x['a']} vs {x['b']}: бой {a['fight_date'][:10]} — не сейчас")
+                continue
+            f.update(date=d.isoformat(), when=d.strftime("%d.%m %H:%M"), event=a.get("fight_event") or f["event"],
+                     id=f"news:{x['a']}|{x['b']}|{a['fight_date'][:10]}")
+            f["_pred"] = p
+            chosen.append(f)
+            if len(chosen) >= int(c["picks"]):
+                break
+    _fa_save(st)
+    for i, f in enumerate(chosen):
+        name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
+        prog(f"Бой {i + 1}/{len(chosen)}: {name}", 0.2 + 0.5 * i / max(1, len(chosen)))
+        try:
+            f = _fight_norm(f) if f.get("source") != "espn" else f
+            p = f.pop("_pred", None) or fight_prediction(f, {}, log=prog)[0]
+            out_dir = _fight_dir("Прогнозы")
+            for k in [k for k in c.get("kinds") or ["pick"] if k in ("pick", "battle")]:
+                path = os.path.join(out_dir, f"{_safe_name(name, 40)} - {'прогноз' if k == 'pick' else 'залипалка'} - {time.strftime('%H%M%S')}.mp4")
+                fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
+                r = fn(f, p, path, voice=vcfg, quality=q, progress=lambda m, pp=None: prog(f"{name}: {m}"))
+                insert_into(path, ins_req, prog)
+                ledger.record(DATA, f, p, path)
+                MD.mark(DATA, "fight", ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
+                videos.append(r)
+            rep["picks"].append(f"{f['a']['name']} vs {f['b']['name']} → {r['score']}")
+        except utils.Cancelled:
+            raise
+        except Exception as e:
+            traceback.print_exc()
+            rep["skipped"].append(f"{name}: {e}")
+    # 4) новости
+    if int(c.get("news") or 0) > 0:
+        prog("Свежие новости боёв…", 0.75)
+        try:
+            ranked = [x for x in news.collect("PL") if not MD.is_made(DATA, "news", x.get("link"))]
+            top = [x for x in ranked if x["score"] >= 4][:int(c["news"])]
+            if top:
+                r = news_job(lambda m, p=None: prog("Новости: " + m),
+                             {"geo": "PL", "items": top, "quality": q, **ins_req} if has_voice else
+                             {"geo": "PL", "items": top, "quality": q, **ins_req, "_no_voice": True})
+                videos += r["videos"]
+                rep["news"] = [x["title"] for x in top]
+        except Exception as e:
+            prog(f"Новости не получились: {e}")
+    st = fa_state()
+    st["last_run"] = time.time()
+    st["last_report"] = rep
+    _fa_save(st)
+    return {"videos": videos, "folder": os.path.dirname(_fight_dir("Прогнозы")), "report": rep}
+
+
+def fights_autopilot_loop():
+    """Фоновый планировщик: пока программа открыта, запускает автопилот боёв раз в N часов."""
+    time.sleep(90)
+    while True:
+        try:
+            c = fa_cfg()
+            if c.get("enabled") and not state.get("running"):
+                last = fa_state().get("last_run") or 0
+                if time.time() - last >= float(c.get("every_hours") or 6) * 3600:
+                    st = fa_state()
+                    st["last_run"] = time.time()      # чтобы не перезапускать при ошибке каждую минуту
+                    _fa_save(st)
+                    _start_foot("fights_auto", fights_autopilot_job, {}, need_voice=False)
+        except Exception:
+            traceback.print_exc()
+        time.sleep(60)
 
 
 def _start_foot(kind, fn, req, need_voice=True):
@@ -2180,6 +2389,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if u.path == "/api/fights/cards":
                     return self._json(fights_cards(int(qs.get("days", ["60"])[0]), qs.get("force", ["0"])[0] == "1"))
+                if u.path == "/api/fights/auto":
+                    st = fa_state()
+                    c = fa_cfg()
+                    nxt = (st.get("last_run") or 0) + float(c["every_hours"]) * 3600 if c["enabled"] else None
+                    return self._json({"cfg": c, "last_run": st.get("last_run"), "report": st.get("last_report"),
+                                       "next_run": nxt, "has_ai": bool(_ai_key()),
+                                       "has_voice": bool((settings.get("eleven_key") or "").strip())})
                 if u.path == "/api/fights/ledger":
                     from fights import ledger
                     items = ledger.load(DATA)
@@ -2274,8 +2490,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(_start_foot("fights", fights_job, data))
                 if u.path == "/api/fights/proof":
                     return self._json(_start_foot("fproof", fight_proof_job, data))
+                if u.path == "/api/fights/auto":
+                    c = fa_cfg()
+                    for k_, v_ in (data.get("cfg") or {}).items():
+                        if k_ in FA_DEFAULT or k_ == "insert":
+                            c[k_] = v_
+                    settings["fight_auto"] = c
+                    save_settings(settings)
+                    return self._json({"ok": True, "cfg": c})
+                if u.path == "/api/fights/auto_run":
+                    return self._json(_start_foot("fights_auto", fights_autopilot_job, {"opts": data.get("opts") or {}},
+                                                  need_voice=False))
                 if u.path == "/api/fights/check":
-                    ch = ledger.check(DATA)
+                    ch = ledger.check(DATA, ai_key=_ai_key() or None)
                     items = ledger.load(DATA)
                     return self._json({"changed": len(ch), "items": items[::-1][:200], "stats": ledger.stats(items)})
                 if u.path == "/api/fights/result":
@@ -2745,6 +2972,7 @@ def main():
     updater.cleanup(ROOT)
     update_check.start()
     threading.Thread(target=WARM_PS.start, daemon=True).start()
+    threading.Thread(target=fights_autopilot_loop, daemon=True).start()
 
     if proc is not None:
         proc.wait()  # окно закрыли
