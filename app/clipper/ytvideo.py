@@ -599,20 +599,33 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS), f], timeout=1200)
         segs.append((f, d))
     log("Монтаж: склеиваю куски…", 0.8)
-    inp, fc, prev, acc_t = [], [], "0:v", segs[0][1]
-    for f, _ in segs:
-        inp += ["-i", f]
-    for i in range(1, len(segs)):
-        off = round(acc_t - XF, 3)
-        fc.append(f"[{prev}][{i}:v]xfade=transition=fade:duration={XF}:offset={off}[x{i}]")
-        prev = f"x{i}"
-        acc_t = off + segs[i][1]
+    # склейка с переходами по 4 куска за раз: на слабом компьютере длинная цепочка xfade съедает всю память
+    level = 0
+    while len(segs) > 1:
+        check_cancel()
+        nxt = []
+        for k in range(0, len(segs), 4):
+            grp = segs[k:k + 4]
+            if len(grp) == 1:
+                nxt.append(grp[0])
+                continue
+            inp, fc, prev, acc_t = [], [], "0:v", grp[0][1]
+            for f, _ in grp:
+                inp += ["-i", f]
+            for i in range(1, len(grp)):
+                off = round(acc_t - XF, 3)
+                fc.append(f"[{prev}][{i}:v]xfade=transition=fade:duration={XF}:offset={off}[x{i}]")
+                prev = f"x{i}"
+                acc_t = off + grp[i][1]
+            out = os.path.join(work, f"j{level}_{k // 4}.mp4")
+            run_proc(["ffmpeg", "-v", "error", "-y"] + inp + ["-filter_complex", ";".join(fc), "-map", f"[{prev}]",
+                      "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS), out], timeout=1800)
+            nxt.append((out, probe_duration(out) or acc_t))
+        segs = nxt
+        level += 1
     base = os.path.join(work, "base.mp4")
-    cmd = ["ffmpeg", "-v", "error", "-y"] + inp
-    if fc:
-        cmd += ["-filter_complex", ";".join(fc), "-map", f"[{prev}]"]
-    cmd += ["-t", str(total), "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", str(FPS), base]
-    run_proc(cmd, timeout=1800)
+    run_proc(["ffmpeg", "-v", "error", "-y", "-i", segs[0][0], "-t", str(total), "-c:v", "libx264", "-preset", "veryfast",
+              "-crf", "17", "-r", str(FPS), base], timeout=1800)
 
     # 2. субтитры, инфографика, бейдж
     sub_font, sub_size, _, _ = F["sub"]
