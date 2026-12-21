@@ -335,3 +335,226 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
            "hashtags": ["futebol", "previsao", "acertamos", "palpite", "simulacao", "fyp"]}
     return {"file": out_path, "match": f"{h} x {a}", "score": f"{rh}-{ra}", "status": it["status"],
             "duration": round(total, 1), "voice": bool(narr), "caption": cap}
+
+
+# ======================================================================
+#              Массовый прогноз (несколько матчей тура в одном ролике)
+# ======================================================================
+# data/football/mass.json — у каждого массового прогноза свои матчи и свой счёт. Реальный счёт берём
+# из общего журнала (матчи туда тоже записываются, чтобы агент их проверил после игры).
+# Итог: hit — угадано ≥75% исходов, close — ≥50% (близко к результату), miss — меньше.
+
+def _mass_path(data_dir):
+    return os.path.join(data_dir, "football", "mass.json")
+
+
+def load_mass(data_dir):
+    try:
+        with open(_mass_path(data_dir), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def save_mass(data_dir, groups):
+    p = _mass_path(data_dir)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(groups, f, ensure_ascii=False, indent=1)
+    os.replace(p + ".tmp", p)
+
+
+def record_mass(data_dir, matches, scores, video_file, geo="BR", title="", subtitle=""):
+    """Записать массовый прогноз: все его матчи идут в общий журнал (для проверки) + отдельная запись группы."""
+    rows = []
+    for m, (h, a) in zip(matches, scores):
+        it = record(data_dir, dict(m, score_home=int(h), score_away=int(a)), None, geo)
+        rows.append({"key": it["key"], "home": m["home"], "away": m["away"], "pred": [int(h), int(a)],
+                     "home_color": m.get("home_color"), "away_color": m.get("away_color")})
+    with _lock:
+        groups = load_mass(data_dir)
+        g = {"id": dt.datetime.now().strftime("%Y%m%d%H%M%S%f"), "geo": geo, "title": title, "subtitle": subtitle,
+             "made_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "matches": rows, "videos": [video_file] if video_file else [],
+             "status": "pending", "hits": None, "exact": None, "proof": None}
+        groups.append(g)
+        save_mass(data_dir, groups)
+    return g
+
+
+def check_mass(data_dir, log=print):
+    """Пересчитывает статусы массовых прогнозов по проверенным матчам. Возвращает изменившиеся группы."""
+    items = {i["key"]: i for i in load(data_dir)}
+    groups = load_mass(data_dir)
+    changed = []
+    for g in groups:
+        if g["status"] not in ("pending",):
+            continue
+        done, hits, exact = 0, 0, 0
+        for r in g["matches"]:
+            it = items.get(r["key"])
+            if not it or it["status"] in ("pending", "manual"):
+                continue
+            if it["status"] == "void" or not it.get("real"):
+                r["real"] = None
+                r["result"] = "void"
+                done += 1
+                continue
+            rh, ra = it["real"]
+            ph, pa = r["pred"]
+            r["real"] = [rh, ra]
+            r["result"] = "exact" if (rh, ra) == (ph, pa) else ("outcome" if _outcome(rh, ra) == _outcome(ph, pa) else "miss")
+            hits += r["result"] in ("exact", "outcome")
+            exact += r["result"] == "exact"
+            done += 1
+        if done < len(g["matches"]):
+            continue
+        played = sum(1 for r in g["matches"] if r.get("result") != "void")
+        g["hits"], g["exact"], g["played"] = hits, exact, played
+        rate = hits / played if played else 0
+        g["status"] = "void" if not played else ("hit" if rate >= 0.75 else "close" if rate >= 0.5 else "miss")
+        g["checked_at"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+        log(f"Массовый прогноз от {g['made_at'][:10]}: угадано {hits} из {played} → {g['status']}")
+        changed.append(g)
+    if changed:
+        save_mass(data_dir, groups)
+    return changed
+
+
+MASS_T = {
+    "pt": {"top": "Lembra do nosso palpite da rodada?", "made": "Palpite feito em {d}", "pred": "PALPITE", "real": "REAL",
+           "hit": "ACERTAMOS {h} DE {n}!", "close": "QUASE TUDO: {h} DE {n}!",
+           "cta": "Segue pra ver o palpite da próxima rodada!",
+           "v_intro": "No dia {d}, a bolinha cravou os jogos da rodada. Bora conferir?",
+           "v_hit": "Resultado: acertamos {h} de {n} jogos!", "v_close": "Resultado: {h} de {n} jogos certos. Quase tudo!",
+           "v_cta": "Segue pra não perder o próximo palpite!",
+           "title": "Palpite da rodada: acertamos {h} de {n} ✅", "desc": "No dia {d} a bolinha cravou a rodada. Resultado: {h} de {n} certos. {lines} Segue pro próximo palpite!",
+           "tags": ["futebol", "palpite", "acertamos", "abolinhadecide", "fyp"]},
+    "pl": {"top": "Pamiętasz nasz typ na kolejkę?", "made": "Typ z {d}", "pred": "TYP", "real": "WYNIK",
+           "hit": "TRAFILIŚMY {h} Z {n}!", "close": "PRAWIE WSZYSTKO: {h} Z {n}!",
+           "cta": "Obserwuj, żeby nie przegapić kolejnego typu!",
+           "v_intro": "{d} kulki wytypowały całą kolejkę. Sprawdźmy!",
+           "v_hit": "Wynik: trafiliśmy {h} z {n} meczów!", "v_close": "Wynik: {h} z {n} trafionych. Prawie wszystko!",
+           "v_cta": "Obserwuj, żeby nie przegapić następnego typu!",
+           "title": "Typ na kolejkę: trafiliśmy {h} z {n} ✅", "desc": "{d} kulki wytypowały kolejkę. Wynik: {h} z {n} trafionych. {lines} Obserwuj!",
+           "tags": ["pilkanozna", "typy", "trafione", "fyp"]},
+}
+
+
+def make_mass_proof_video(g, out_path, settings=None, data_dir=None, progress=None, seed=None):
+    """Ролик-подтверждение массового прогноза: по строке на матч — наш счёт, реальный счёт, ✓/✗, итог «N из M»."""
+    settings = settings or {}
+    prog = progress or (lambda *_: None)
+    rng = random.Random(seed)
+    lang = GEOS.get(g.get("geo") or "BR", {}).get("lang", "pt")
+    T = MASS_T.get(lang, MASS_T["pt"])
+    rows = [r for r in g["matches"] if r.get("result") != "void"]
+    n, hits = len(rows), int(g.get("hits") or 0)
+    made = g["made_at"][:10]
+    d_txt = f"{made[8:10]}/{made[5:7]}"
+    kind = "hit" if g["status"] == "hit" else "close"
+    theme = rng.choice(ZL.THEMES)
+    from . import voice as VC
+    cfg = VC.voice_cfg(settings, data_dir, required=settings.get("foot_voice", True))
+    narr, beats, t = [], {}, 0.5
+    texts = (("intro", T["v_intro"].format(d=d_txt)), ("rows", None), ("verdict", T["v_" + kind].format(h=hits, n=n)),
+             ("cta", T["v_cta"]))
+    for name, text in texts:
+        beats[name] = t
+        if name == "rows":
+            t += 0.9 * n + 0.4
+            continue
+        if cfg:
+            clip, _ = VC.say(text, cfg, lang)
+            narr.append((t, clip))
+            t += len(clip) / VC.SR + 0.3
+        else:
+            t += 2.6
+    total = t + 1.2
+    ts, es = ZL._ts, ZL._esc
+    top_y, step = 520, min(190, 1000 // max(1, n))
+    L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
+         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+         "Style: Top,Montserrat Black,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,8,60,60,120,1",
+         "Style: Date,Montserrat ExtraBold,40,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,1,0,3,14,0,5,10,10,10,1",
+         "Style: Lab,Montserrat ExtraBold,30,&H00C8C8C8,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,0,1,3,1,5,10,10,10,1",
+         "Style: Row,Montserrat ExtraBold,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,4,10,10,10,1",
+         "Style: Sc,Montserrat Black,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1",
+         "Style: Ok,Montserrat Black,60,&H0050E050,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1",
+         "Style: No,Montserrat Black,60,&H005050E8,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,10,10,10,1",
+         "Style: Stamp,Montserrat Black,76,&H0050E050,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,2,-5,1,8,4,5,10,10,10,1",
+         "Style: Rec,Montserrat ExtraBold,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,2,5,60,60,10,1",
+         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+
+    def ev(t0, t1, style, txt, layer=0):
+        L.append(f"Dialogue: {layer},{ts(t0)},{ts(t1)},{style},,0,0,0,,{txt}")
+
+    ev(0, total, "Top", f"{{\\fad(200,0)}}{es(T['top'])}")
+    ev(0.2, total, "Date", f"{{\\pos(540,330)\\fad(200,0)}}{es(T['made'].format(d=d_txt + '/' + made[:4]))}")
+    ev(beats["rows"], total, "Lab", f"{{\\pos(705,{top_y - 70})\\fad(200,0)}}{T['pred']}", 2)
+    ev(beats["rows"], total, "Lab", f"{{\\pos(865,{top_y - 70})\\fad(200,0)}}{T['real']}", 2)
+    row_t = []
+    for i, r in enumerate(rows):
+        y = top_y + i * step
+        t0 = beats["rows"] + 0.15 + 0.9 * i
+        row_t.append(t0)
+        nm = f"{r['home'][:13]} x {r['away'][:13]}"
+        ev(t0, total, "Row", f"{{\\pos(70,{y})\\fad(150,0)\\fs{40 if len(nm) > 22 else 44}}}{es(nm)}", 2)
+        ev(t0, total, "Sc", f"{{\\pos(705,{y})\\fad(150,0)}}{r['pred'][0]}:{r['pred'][1]}", 2)
+        ev(t0 + 0.35, total, "Sc", f"{{\\pos(865,{y})\\fad(120,0)\\t(0,160,\\fscx125\\fscy125)\\t(160,320,\\fscx100\\fscy100)}}{r['real'][0]}:{r['real'][1]}", 2)
+        ok = r.get("result") in ("exact", "outcome")
+        ev(t0 + 0.55, total, "Ok" if ok else "No", f"{{\\pos(1000,{y})\\fad(80,0)\\t(0,140,\\fscx140\\fscy140)\\t(140,300,\\fscx100\\fscy100)}}{'✓' if ok else '✗'}", 3)
+    ev(beats["verdict"], total, "Stamp", f"{{\\pos(540,{min(1640, top_y + n * step + 130)})\\fad(80,0)\\t(0,160,\\fscx135\\fscy135)\\t(160,380,\\fscx100\\fscy100)}}{T[kind].format(h=hits, n=n)}", 4)
+    ev(beats["cta"], total, "Rec", f"{{\\pos(540,1790)\\fad(200,0)}}{es(T['cta'])}", 3)
+
+    tmp = tempfile.mkdtemp(prefix="mproof_")
+    try:
+        os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
+        ZL.copy_fonts(tmp)
+        with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
+            f.write("\n".join(L) + "\n")
+        audio = ZL.synth_audio([], total, rng, [beats["verdict"]], total + 20, True) * (0.5 if narr else 1.0)
+        for t0, clip in narr:
+            i = int(t0 * ZL.SR)
+            j = min(len(audio), i + len(clip))
+            if i < j:
+                audio[i:j] += clip[: j - i]
+        audio = audio / (np.max(np.abs(audio)) or 1) * 0.9
+        ZL.write_wav(os.path.join(tmp, "a.wav"), audio)
+        bg = ZL.make_bg(theme, rng)
+        fps = 30
+        p = ZL._ffmpeg_writer(out_path, tmp, fps, "a.wav", 1080, 1920, settings.get("quality", "std"))
+        nfr = int(total * fps)
+        try:
+            for k in range(nfr):
+                tt = k / fps
+                img = bg.copy()
+                ov = img.copy()
+                for i, r in enumerate(rows):
+                    if tt < row_t[i]:
+                        continue
+                    y = top_y + i * step
+                    ok = r.get("result") in ("exact", "outcome")
+                    col = (60, 170, 60) if (ok and tt > row_t[i] + 0.55) else (40, 40, 40) if tt <= row_t[i] + 0.55 else (60, 60, 170)
+                    cv2.rectangle(ov, (40, y - step // 2 + 12), (1040, y + step // 2 - 12), (18, 18, 18), -1)
+                    cv2.rectangle(ov, (40, y - step // 2 + 12), (52, y + step // 2 - 12), col, -1)
+                img = cv2.addWeighted(ov, 0.7, img, 0.3, 0)
+                p.stdin.write(img.tobytes())
+                if k % 30 == 0:
+                    prog(f"Рендер подтверждения: {int(100 * k / nfr)}%", 0.1 + 0.88 * k / nfr)
+            p.stdin.close()
+            err = p.stderr.read()
+            p.wait()
+        except BaseException:
+            p.kill()
+            p.wait()
+            raise
+        if p.returncode != 0:
+            raise RuntimeError("ffmpeg: " + err.decode("utf-8", "replace")[-400:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    lines = " ".join(f"{r['home']} {r['real'][0]}x{r['real'][1]} {r['away']} {'✅' if r.get('result') in ('exact', 'outcome') else '❌'}."
+                     for r in rows)
+    cap = {"title": T["title"].format(h=hits, n=n), "description": T["desc"].format(d=d_txt, h=hits, n=n, lines=lines),
+           "hashtags": T["tags"]}
+    return {"file": out_path, "match": f"{T['top']} {hits}/{n}", "score": f"{hits}/{n}", "status": g["status"],
+            "duration": round(total, 1), "voice": bool(narr), "caption": cap}

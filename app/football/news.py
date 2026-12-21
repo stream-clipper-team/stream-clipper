@@ -83,11 +83,30 @@ def _tokens(t):
     return {w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 3}
 
 
+FIGHT_WORDS = ["ksw", "ufc", "mma", "fame", "prime mma", "clout", "oktagon", "high league", "boks", "bokser", "pięściar",
+               "nokaut", "walka", "walki", "walkę", "gala", "galę", "pas mistrz", "mistrz", "freak", "pojedynek", "oktagon",
+               "chalidow", "khalidov", "pudzian", "błachowicz", "szpilka", "tybura", "bartosiński", "parnasse", "usyk",
+               "fury", "joshua", "adamek", "wach", "masternak", "jędrzejczyk", "kowalkiewicz", "gamrot", "oleksiejczuk"]
+FIGHT_HOT = ["nokaut", "ko ", "oficjalnie", "zestawienie", "walka wieczoru", "pas", "mistrz", "rewanż", "skandal", "afera",
+             "kontuzj", "odwoł", "ogłosi", "hit", "debiut", "powrót", "wraca", "ufc", "ksw", "fame", "zwycięst", "pokonał",
+             "chalidow", "pudzian", "błachowicz", "szpilka", "usyk", "fury"]
+FIGHT_COLD = ["transmisja", "gdzie oglądać", "o której", "stream", "kursy", "zakłady", "typy bukmacherów", "quiz", "galeria"]
+
+
 def collect(geo="BR", hours=30, limit=40):
     g = GEOS[geo]
     feeds = g.get("news") or []
+    fights = g.get("sport") == "fights"
+    hours = 48 if fights else hours
+
+    def _one(fd):
+        lst = fetch_feed(fd[0], fd[1])
+        if len(fd) > 2 and fd[2] == "fight":     # общая спортивная лента — берём только новости про бои
+            lst = [x for x in lst if any(w in _key(x["title"] + " " + x["summary"]) for w in FIGHT_WORDS)]
+        return lst
+
     with ThreadPoolExecutor(6) as ex:
-        items = [x for lst in ex.map(lambda f: fetch_feed(*f), feeds) for x in lst]
+        items = [x for lst in ex.map(_one, feeds) for x in lst]
     now = dt.datetime.now(dt.timezone.utc)
     fresh = []
     for it in items:
@@ -116,10 +135,14 @@ def collect(geo="BR", hours=30, limit=40):
         main = max(c["items"], key=lambda x: len(x["summary"]))
         text = _key(main["title"] + " " + main["summary"])
         s = 2.0 * (len({x["source"] for x in c["items"]}) - 1)
-        s += sum(1.2 for w in HOT if w in text)
-        s -= sum(6 for w in COLD if re.search(r"\b" + re.escape(w) + r"\b", text))
-        if any(re.search(r"\b" + re.escape(_key(w)) + r"\b", text) for w in OTHER_SPORT):
-            s -= 20
+        if fights:
+            s += 3.0 + sum(1.2 for w in FIGHT_HOT if _key(w) in text)
+            s -= sum(6 for w in FIGHT_COLD if _key(w) in text)
+        else:
+            s += sum(1.2 for w in HOT if w in text)
+            s -= sum(6 for w in COLD if re.search(r"\b" + re.escape(w) + r"\b", text))
+            if any(re.search(r"\b" + re.escape(_key(w)) + r"\b", text) for w in OTHER_SPORT):
+                s -= 20
         ttl = _key(main["title"])
         clubs = [k for k in pop if re.search(r"\b" + re.escape(k) + r"\b", ttl) and not (k == "internacional" and "futebol internacional" in ttl)
                  and not (k == "vitoria" and not re.search(r"(?<!^)\bVitória\b", main["title"][1:]))]
@@ -241,10 +264,47 @@ Texto:
 """
 
 TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE"]
+TAGS_PL = ["PILNE", "OFICJALNIE", "HIT", "SKANDAL", "NOKAUT", "WALKA", "GALA", "SENSACJA"]
+
+SCRIPT_PROMPT_FIGHT = """Jesteś scenarzystą wiralowego kanału o sportach walki (MMA, KSW, UFC, boks, freak fighty) na TikTok/Reels/Shorts, język: {lang_name}.
+Najlepsze filmy w tej niszy zaczynają się od MOCNEGO ZDANIA lub zagadki w pierwszych 2 sekundach, mają krótkie, potoczne zdania
+(jak polski komentator, bez wulgaryzmów), zwrot akcji w środku („Ale jest jeden szczegół…”) i kończą się pytaniem do komentarzy.
+
+ZASADY:
+- Używaj TYLKO faktów z tekstu poniżej. Nie wymyślaj liczb, dat, nazwisk ani cytatów.
+- Raz naturalnie podaj źródło („jak podaje {source}”).
+- Żadnego fałszywego clickbaitu: hak musi być prawdziwy według tekstu.
+
+Odpowiedz WYŁĄCZNIE JSON-em:
+{{"tag": "jedno z: PILNE, OFICJALNIE, HIT, SKANDAL, NOKAUT, WALKA, GALA, SENSACJA",
+ "hook": "napis na ekran, 2-5 słów, WIELKIMI LITERAMI",
+ "hook_line": "pierwsze wypowiedziane zdanie, do 12 słów",
+ "script": "pełny tekst lektora, 70-110 słów, zaczyna się DOKŁADNIE od hook_line, kończy pytaniem",
+ "number": {{"value": "najmocniejsza liczba z tekstu, krótko (np. '3 RUNDY', '10 WYGRANYCH') albo pusto", "label": "co to za liczba, do 30 znaków"}},
+ "quote": "prawdziwy cytat z tekstu (do 90 znaków) albo pusto",
+ "quote_by": "kto to powiedział albo pusto",
+ "facts": ["2-3 krótkie fakty na ekran, do 40 znaków"],
+ "question": "pytanie do komentarzy, do 50 znaków",
+ "title": "tytuł posta (do 80 znaków)",
+ "description": "opis posta (1-2 zdania) kończący się pytaniem",
+ "hashtags": ["6-8 hashtagów bez #, ogólne (mma, ksw, ufc) i konkretne (nazwiska zawodników)"]}}
+
+Źródło: {source}
+Tytuł: {title}
+Zajawka: {summary}
+Tekst:
+{text}
+"""
 
 
-def _guess_tag(t):
+def _guess_tag(t, lang="pt"):
     t = t.lower()
+    if lang == "pl":
+        for k, v in (("oficjal", "OFICJALNIE"), ("ogłos", "OFICJALNIE"), ("nokaut", "NOKAUT"), ("znokaut", "NOKAUT"),
+                     ("skandal", "SKANDAL"), ("afera", "SKANDAL"), ("gala", "GALA"), ("walk", "WALKA"), ("sensac", "SENSACJA")):
+            if k in t:
+                return v
+        return "PILNE"
     for k, v in (("oficial", "OFICIAL"), ("anuncia", "OFICIAL"), ("contrat", "MERCADO"), ("proposta", "MERCADO"),
                  ("milhões", "MERCADO"), ("demit", "CRISE"), ("crise", "CRISE"), ("polêm", "POLÊMICA"), ("recorde", "RECORDE"),
                  ("lesão", "URGENTE"), ("cirurgia", "URGENTE")):
@@ -286,12 +346,14 @@ def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
         try:
             import anthropic
             client = anthropic.Anthropic(api_key=api_key)
-            msg = client.messages.create(model=model, max_tokens=1500, messages=[{"role": "user", "content": SCRIPT_PROMPT.format(
+            prompt = SCRIPT_PROMPT_FIGHT if g.get("sport") == "fights" else SCRIPT_PROMPT
+            msg = client.messages.create(model=model, max_tokens=1500, messages=[{"role": "user", "content": prompt.format(
                 lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])}])
             raw = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
             js = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
             js["facts"] = [f for f in js.get("facts", []) if f][:3]
-            js["tag"] = (js.get("tag") or "").upper() if (js.get("tag") or "").upper() in TAGS else _guess_tag(title)
+            tags_ok = TAGS_PL if g["lang"] == "pl" else TAGS
+            js["tag"] = (js.get("tag") or "").upper() if (js.get("tag") or "").upper() in tags_ok else _guess_tag(title, g["lang"])
             js["hook"] = (js.get("hook") or _short_hook(title)).upper()[:40]
             js.setdefault("number", {})
             js["by"] = "ai"
@@ -313,6 +375,13 @@ def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
     num = _find_number(title + " " + summary)  # без ИИ — только число из заголовка/анонса, чтобы не потерять смысл
     quote = _find_quote(text)
     hook_line = title if len(title.split()) <= 14 else " ".join(title.split()[:14]) + "…"
+    hook_line = hook_line if hook_line.rstrip().endswith((".", "!", "?", "…")) else hook_line.rstrip() + "."
+    if g["lang"] == "pl":
+        return {"tag": _guess_tag(title + " " + summary, "pl"), "hook": _short_hook(title), "hook_line": hook_line,
+                "script": hook_line + " Jak podaje " + item["source"] + ": " + " ".join(script) + " Co o tym myślisz?",
+                "number": {"value": "", "label": ""}, "quote": quote, "quote_by": "", "facts": facts[:3],
+                "question": "Co o tym myślisz?", "title": title[:90], "description": summary[:200] + " Co o tym myślisz? 👇",
+                "hashtags": ["mma", "ksw", "ufc", "sportywalki", "walka", "fyp"], "by": "template"}
     return {"tag": _guess_tag(title + " " + summary), "hook": _short_hook(title), "hook_line": hook_line,
             "script": hook_line + " Segundo o " + item["source"] + ": " + " ".join(script) + " E aí, o que você acha?",
             "number": {"value": num, "label": ""}, "quote": quote, "quote_by": "", "facts": facts[:3],
@@ -566,7 +635,8 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         hs = 118 if len(sc["hook"]) <= 18 else 100 if len(sc["hook"]) <= 30 else 84
         ev(0.05, hook_end, "HookBig", f"{{\\pos(540,930)\\fs{hs}{pop}}}{es(sc['hook'])}", 3)
         # постоянная плашка источника
-        ev(hook_end, total, "Pill", f"{{\\pos(540,250)\\fad(150,0)}}{es(sc['tag'])} · Fonte: {es(item['source'])}", 2)
+        src_w = {"pl": "Źródło", "ru": "Источник", "en": "Source"}.get(lang, "Fonte")
+        ev(hook_end, total, "Pill", f"{{\\pos(540,250)\\fad(150,0)}}{es(sc['tag'])} · {src_w}: {es(item['source'])}", 2)
         fi = 0
         facts = sc.get("facts") or []
         for a_, b_, k in beats:
@@ -610,9 +680,9 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
             if b_ > t_end_card + 0.2:
                 b_ = max(a_ + 0.05, b_)
             ev(a_, b_, "Cap", txt, 1)
-        question = (sc.get("question") or "O que você acha?").upper()
+        question = (sc.get("question") or {"pl": "Co o tym myślisz?"}.get(lang, "O que você acha?")).upper()
         ev(t_end_card, total, "Ask", f"{{\\pos(540,820){pop}}}{es(question)}", 4)
-        cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS"}.get(lang, "")
+        cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ"}.get(lang, "")
         ev(t_end_card + 0.4, total, "Tag", f"{{\\pos(540,1080)\\fad(150,0)}}{es(cta)}", 4)
         zalip.copy_fonts(tmp)
         with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:

@@ -139,6 +139,16 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
             it["proof"] = path
             RS.save(data_dir, items)
             report["proofs"].append(r)
+        # массовые прогнозы: угадано ≥50% исходов — ролик-подтверждение
+        RS.check_mass(data_dir, log)
+        groups = RS.load_mass(data_dir)
+        for g in [x for x in groups if x["status"] in ("hit", "close") and not x.get("proof")][:2]:
+            path = os.path.join(out_dir, f"Подтверждение массового прогноза - {g['made_at'][:10]} - {g['hits']} из {g['played']}.mp4")
+            log(f"Массовый прогноз от {g['made_at'][:10]} сбылся: {g['hits']} из {g['played']} — делаю подтверждение")
+            r = RS.make_mass_proof_video(g, path, dict(settings, quality=quality), data_dir)
+            g["proof"] = path
+            RS.save_mass(data_dir, groups)
+            report["proofs"].append(r)
         report["record"] = RS.stats(RS.load(data_dir))
 
     if do_pred:
@@ -146,7 +156,10 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
         analyzed, note = analyze_fixtures(geo, data_dir, days, opts.get("scope", "auto"), log)
         if note:
             report["notes"].append(note)
-        chosen = pick_matches(analyzed, n_pred)
+        from . import made as MD
+        MD.annotate(data_dir, "match", analyzed, MD.match_key)
+        fresh = [m for m in analyzed if not m.get("made")]
+        chosen = pick_matches(fresh or analyzed, n_pred)
         report["candidates"] = [{k: m[k] for k in ("home", "away", "league_name", "when", "interest", "why", "score", "probs")}
                                 for m in analyzed[:12]]
         if not chosen:
@@ -170,6 +183,7 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
                               progress=lambda msg, p=None, b=base, s=span: progress(f"{m['home']} x {m['away']}: {msg}", b + s * (p or 0)))
             cap = zalip_caption(m, r, g["lang"])
             RS.record(data_dir, m, path, geo)
+            MD.mark(data_dir, "match", MD.match_key(m), "залипалка", f"{m['home']} x {m['away']}")
             report["predictions"].append(dict(r, match=f"{m['home']} x {m['away']}", league=m["league_name"], when=m["when"],
                                               probs=m["probs"], why=m["why"], caption=cap))
             hist.setdefault("formats", []).append(f)
@@ -177,7 +191,8 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
     if do_news:
         progress("Собираю новости…", 0.56)
         ranked = NW.collect(geo)
-        done = set(hist.get("news", [])[-200:])
+        from . import made as MD
+        done = set(hist.get("news", [])[-200:]) | {k[5:] for k in MD.load(data_dir) if k.startswith("news:")}
         ranked = [r for r in ranked if r["link"] not in done]
         n = NW.how_many(ranked, news_lo, news_hi)
         report["news_candidates"] = [{k: r[k] for k in ("title", "source", "score", "sources")} for r in ranked[:12]]
@@ -197,6 +212,8 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
                 continue
             report["news"].append(r)
             hist.setdefault("news", []).append(it["link"])
+            from . import made as MD
+            MD.mark(data_dir, "news", it["link"], "новость", it.get("title", ""))
 
     # подписи для публикации
     lines = []
