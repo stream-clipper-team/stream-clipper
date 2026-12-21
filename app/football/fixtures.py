@@ -1,6 +1,7 @@
 """Расписание матчей (ESPN, без ключа) и выбор самых интересных для роликов."""
 from __future__ import annotations
 
+import re
 import datetime as dt
 import json
 import urllib.request
@@ -143,6 +144,11 @@ def _key(name):
     for a, b in (("atletico mineiro", "atletico mg"), ("athletico paranaense", "athletico pr"),
                  ("vasco da gama", "vasco"), ("internazionale", "inter"), ("ac milan", "milan")):
         k = k.replace(a, b)
+    for a, b in (("spurs", "tottenham"), ("man utd", "manchester united"), ("man united", "manchester united"),
+                 ("man city", "manchester city"), ("boro", "middlesbrough"), ("sheffield utd", "sheffield united"),
+                 ("sheffield wed", "sheffield wednesday"), ("nottm forest", "nottingham forest"), ("wolves", "wolverhampton"),
+                 ("west brom", "west bromwich albion"), ("qpr", "queens park rangers")):
+        k = re.sub(r"\b" + a + r"\b", b, k)
     return k
 
 
