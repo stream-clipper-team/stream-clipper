@@ -1399,6 +1399,8 @@ def friendly_error(e):
         return "Этот сайт не поддерживается или ссылка неверная."
     if "private" in low or "sign in" in low or "login" in low:
         return "Видео закрыто или требует входа в аккаунт."
+    if "error opening input" in low and "no such file" in low:
+        return "Исходное видео не найдено: его переименовали, переместили или удалили после выбора. Выбери видео заново (кнопка «Выбрать видео»)."
     if "no space" in low or "errno 28" in low:
         return "Закончилось место на диске."
     if "getaddrinfo" in low or "connection" in low or "timed out" in low:
@@ -1926,7 +1928,7 @@ def zalip_job(prog, req):
     th0 = random.randrange(len(zalip.THEMES))
     for i in range(n):
         f = want if want != "random" else fmts[i % len(fmts)]
-        path = os.path.join(out_dir, f"{autopilot.safe(m['home'], 20)} x {autopilot.safe(m['away'], 20)} - {f} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        path = autopilot.numbered(out_dir, f"{autopilot.short_name(m['home'], 2)} x {autopilot.short_name(m['away'], 2)}")
         r = zalip.make_video(m, score, path, fmt=f, lang=GEOS[geo]["lang"], quality=req.get("quality", "std"), theme=th0 + i, voice=vcfg,
                              progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n))
         insert_into(path, req, prog)
@@ -1972,7 +1974,7 @@ def bolinha_job(prog, req):
     sub_ = (req.get("subtitle") or "").strip()
     res = []
     for i in range(n):
-        path = os.path.join(out_dir, f"Массовый прогноз - {autopilot.safe(sub_ or matches[0]['home'], 30)} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        path = autopilot.numbered(out_dir, "Массовый прогноз")
         r = bolinha.make_video(matches, path, scores=scores, title=title, subtitle=sub_, lang=GEOS[geo]["lang"],
                                quality=req.get("quality", "std"), music=req.get("music", True),
                                progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n),
@@ -2001,19 +2003,26 @@ def news_job(prog, req):
     items = req.get("items") or []
     fight_geo = {"PL": "PL", "BRF": "BR"}.get(geo)
     out_dir = _fight_dir("Новости", fight_geo) if fight_geo else _foot_dir("Новости")
+    from football import autopilot as AP
     res = []
     for i, it in enumerate(items):
-        path = os.path.join(out_dir, f"Новость - {_safe_name(it['title'], 50)}.mp4")
+        path = AP.tmp_out(out_dir)
         try:
             r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA,
                                                          **({"foot_voice": False} if req.get("_no_voice") else {})),
                                      progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}", (i + (p or 0)) / len(items)))
             insert_into(path, req, prog)
+            AP.finish_named(r, out_dir, AP.short_name(r.get("hook") or it["title"]))
             res.append(r)
             from football import made as MD
             MD.mark(DATA, "news", it.get("link"), "новость", it.get("title", ""))
         except Exception as e:
             traceback.print_exc()
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
             if "ElevenLabs" in str(e):
                 raise
             prog(f"Новость пропущена: {e}")
@@ -2027,7 +2036,7 @@ def proof_job(prog, req):
     if not it or it["status"] not in ("exact", "outcome"):
         raise ValueError("Этот прогноз не сбылся или ещё не проверен")
     out_dir = _foot_dir("Подтверждения")
-    path = os.path.join(out_dir, f"Подтверждение - {autopilot.safe(it['home'], 20)} x {autopilot.safe(it['away'], 20)}.mp4")
+    path = autopilot.numbered(out_dir, f"Подтверждение {autopilot.short_name(it['home'], 2)} {autopilot.short_name(it['away'], 2)}")
     r = RS.make_proof_video(it, items, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
     it["proof"] = path
     RS.save(DATA, items)
@@ -2041,7 +2050,7 @@ def mass_proof_job(prog, req):
     if not g or g["status"] not in ("hit", "close"):
         raise ValueError("Этот массовый прогноз не сбылся или ещё не проверен")
     out_dir = _foot_dir("Подтверждения")
-    path = os.path.join(out_dir, f"Подтверждение массового прогноза - {g['made_at'][:10]} - {g['hits']} из {g['played']}.mp4")
+    path = autopilot.numbered(out_dir, f"Подтверждение массового {g['hits']} из {g['played']}")
     r = RS.make_mass_proof_video(g, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
     g["proof"] = path
     RS.save_mass(DATA, groups)
@@ -2161,6 +2170,7 @@ def _fight_norm(f, geo=None):
 
 
 def fights_job(prog, req):
+    from football import autopilot as AP
     from fights import video as FV, predict, ledger
     from football import made as MD, voice as VC
     geo = _fgeo(req.get("geo"))
@@ -2174,7 +2184,7 @@ def fights_job(prog, req):
     res = []
     name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
     for j, (k, i) in enumerate(jobs):
-        path = os.path.join(out_dir, f"{_safe_name(name, 40)} - {'прогноз' if k == 'pick' else 'залипалка'} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
+        path = AP.numbered(out_dir, f"{name} {'прогноз' if k == 'pick' else 'залипалка'}")
         fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
         r = fn(f, p, path, voice=vcfg, quality=req.get("quality", "std"),
                progress=lambda msg, pp=None, j=j: prog(f"Ролик {j + 1}/{len(jobs)}: {msg}", (j + (pp or 0)) / len(jobs)))
@@ -2186,6 +2196,7 @@ def fights_job(prog, req):
 
 
 def fight_proof_job(prog, req):
+    from football import autopilot as AP
     from fights import video as FV, ledger
     from football import voice as VC
     items = ledger.load(DATA)
@@ -2197,7 +2208,7 @@ def fight_proof_job(prog, req):
     geo = f.get("geo") or "PL"
     f.setdefault("lang", "pl")
     out_dir = _fight_dir("Подтверждения", geo)
-    path = os.path.join(out_dir, f"{'Acertamos' if f.get('lang') == 'pt' else 'Trafiliśmy'} - {_safe_name(FV.surname(f['a']['name']) + ' vs ' + FV.surname(f['b']['name']), 40)}.mp4")
+    path = AP.numbered(out_dir, f"{'Acertamos' if f.get('lang') == 'pt' else 'Trafiliśmy'} {FV.surname(f['a']['name'])} {FV.surname(f['b']['name'])}")
     r = FV.make_proof_video(it, ledger.stats(ledger.of_geo(items, geo)), path, voice=vcfg, quality=req.get("quality", "std"), progress=prog)
     insert_into(path, req, prog)
     it["proof"] = path
@@ -2253,6 +2264,7 @@ def fights_autopilot_job(prog, req):
     """Полный цикл без участия человека: проверить прошедшие бои → подтверждения по угаданным →
     найти ближайшие бои (UFC/PFL — ESPN, KSW/Oktagon — Википедия, FAME/Prime/бокс — из новостей + ИИ) →
     прогноз ИИ-агентом → ролики → свежие новости."""
+    from football import autopilot as AP
     from fights import video as FV, ledger, agent, cards
     from football import made as MD, voice as VC, news
     import datetime as _dt
@@ -2348,7 +2360,7 @@ def fights_autopilot_job(prog, req):
             p = f.pop("_pred", None) or fight_prediction(f, {}, log=prog)[0]
             out_dir = _fight_dir("Прогнозы", geo)
             for k in [k for k in c.get("kinds") or ["pick"] if k in ("pick", "battle")]:
-                path = os.path.join(out_dir, f"{_safe_name(name, 40)} - {'прогноз' if k == 'pick' else 'залипалка'} - {time.strftime('%H%M%S')}.mp4")
+                path = AP.numbered(out_dir, f"{name} {'прогноз' if k == 'pick' else 'залипалка'}")
                 fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
                 r = fn(f, p, path, voice=vcfg, quality=q, progress=lambda m, pp=None: prog(f"{name}: {m}"))
                 insert_into(path, ins_req, prog)
@@ -2947,6 +2959,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/own_variants":
             if not OWN["info"]:
                 return self._json({"error": "Сначала выбери видео"})
+            if not os.path.isfile(OWN["info"].get("path") or ""):
+                return self._json({"error": "Исходное видео не найдено: его переименовали, переместили или удалили после выбора. Выбери видео заново (кнопка «Выбрать видео»)."})
             if data.get("random"):
                 base = data.get("base") or {}
                 if OWN["info"].get("band") and not base.get("cover"):
@@ -3044,6 +3058,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "Файл не найден: " + path})
                 args = ("own_analyze", own_analyze_job, path, bool(data.get("transcribe", True)))
             else:
+                if OWN["info"] and not os.path.isfile(OWN["info"].get("path") or ""):
+                    return self._json({"error": "Исходное видео не найдено: его переименовали, переместили или удалили после выбора. Выбери видео заново (кнопка «Выбрать видео»)."})
                 args = ("own_render", own_render_job, data)
             print(u.path, json.dumps(data, ensure_ascii=False)[:300])
             with state_lock:
