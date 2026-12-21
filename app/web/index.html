@@ -212,9 +212,9 @@
   details.more[open] summary .chev { transform: rotate(90deg); }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
   .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
-  .fgeo select, .ftool select, .field input, .field select, .slot select, .slot .fname { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px;
+  .fgeo select, .ftool select, .field input, .field select, .slot select, .slot .fname, .kin input, #setOut { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px;
     background: rgba(var(--deep-rgb), .7); border: 1px solid var(--line2); outline: none; transition: .2s; }
-  .fgeo select:focus, .ftool select:focus, .field input:focus, .field select:focus, .slot select:focus, .slot .fname:focus { border-color: var(--neon); box-shadow: 0 0 0 1px var(--neon), 0 0 10px rgba(var(--acc-rgb), .3); }
+  .fgeo select:focus, .ftool select:focus, .field input:focus, .field select:focus, .slot select:focus, .slot .fname:focus, .kin input:focus { border-color: var(--neon); box-shadow: 0 0 0 1px var(--neon), 0 0 10px rgba(var(--acc-rgb), .3); }
   select option, select optgroup { background: var(--optbg); }
   .field .inline { display: flex; gap: 6px; }
   .field input[type=range], .egrid .field input[type=range] { height: 6px !important; padding: 0; border: 0; margin: 14px 0 8px; box-shadow: none;
@@ -411,6 +411,19 @@
     background: rgba(var(--pan-rgb), .82); border: 1px solid var(--line); backdrop-filter: blur(10px); opacity: .8;
     transition: opacity .15s, color .15s, border-color .15s, background .15s; }
   .nz-btn:hover { opacity: 1; color: var(--text); border-color: var(--line2); background: rgba(var(--pan2-rgb), .92); }
+  .nset { margin-bottom: 6px; }
+  .keyhint { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; color: var(--tint); padding-top: 4px; }
+  .keyhint a { color: inherit; }
+  .krow { display: grid; grid-template-columns: 1.1fr 2.2fr auto; gap: 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+  .krow:first-of-type { border-top: 0; }
+  .krow .kname { font-weight: 800; font-size: 15px; }
+  .krow .kdesc { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .krow .kst { font-size: 13px; margin-top: 6px; }
+  .krow .kst.ok { color: #5be37d; } .krow .kst.no { color: #ffb86b; } .krow .kst.bad { color: #ff6b6b; }
+  .krow .kin { display: flex; gap: 8px; } .krow .kin input { flex: 1; min-width: 0; }
+  .kg-keys { text-align: left; margin: 0 0 16px; font-size: 14px; color: var(--tint); line-height: 1.5; }
+  .kg-keys b { color: #fff; }
+  .kg-no { display: flex; justify-content: center; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 12px; }
   .nz-bg { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; }
   .nz-bg.show { display: flex; animation: pop .2s ease; }
   .nz-box { position: relative; height: min(86vh, 900px); aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; border: 4px solid #ffd400;
@@ -1095,6 +1108,7 @@
 <aside class="side" id="side">
   <div class="side-head"><button class="side-tog" onclick="toggleSide()" title="Свернуть / развернуть меню">❮</button></div>
   <nav class="nav">
+    <button class="nitem nset" data-pg="settings" data-tip="Настройки программы" onclick="showPage('settings')"><span class="ni">⚙️</span><span class="nl">Настройки</span><i class="nb" id="setBadge"></i></button>
     <div class="ngrp" data-grp="create">
       <button class="ngh" data-tip="Создание" onclick="toggleGrp('create')"><span class="ni">✨</span><span class="nl">Создание</span><i class="chev">›</i></button>
       <div class="ngb"><div class="ngb-in">
@@ -1122,7 +1136,7 @@
       </div></div>
     </div>
     <div class="ngrp" data-grp="fights">
-      <button class="ngh" data-tip="Бои — Польша" onclick="toggleGrp('fights')"><span class="ni">🥊</span><span class="nl">Бои — Польша</span><i class="chev">›</i></button>
+      <button class="ngh" data-tip="Бои" onclick="toggleGrp('fights')"><span class="ni">🥊</span><span class="nl">Бои</span><i class="chev">›</i></button>
       <div class="ngb"><div class="ngb-in">
       <button class="nitem" data-pg="fightauto" data-tip="Автопилот боёв" onclick="showPage('fightauto')"><span class="ni">🤖</span><span class="nl">Автопилот боёв</span><i class="nb"></i></button>
       <button class="nitem" data-pg="fight" data-tip="Прогнозы на бои" onclick="showPage('fight')"><span class="ni">🥊</span><span class="nl">Прогнозы на бои</span><i class="nb"></i></button>
@@ -1244,7 +1258,7 @@
       <input type="checkbox" class="cb" id="ai" onchange="saveSet()"><span class="sw"></span></label>
   </div>
   <div id="keynote" class="note" style="display:none">
-    ✨ Чтобы включить ИИ-отбор, вставь ключ Anthropic в «Дополнительные настройки». Без ключа моменты тоже находятся: по звуку, чату и речи.
+    ✨ Чтобы включить ИИ-отбор, добавь ключ Claude в <a href="#" onclick="showPage('settings');return false">⚙ Настройках программы</a>. Без ключа моменты тоже находятся: по звуку, чату и речи.
   </div>
 
   <details class="more">
@@ -1327,8 +1341,7 @@
       <div class="field"><label>Секунд после пика</label><input id="post" type="number" min="3" max="120" onchange="saveSet()"></div>
       <div class="field"><label>Папка для клипов</label>
         <div class="inline"><input id="output_dir" readonly><button class="btn small" onclick="pickFolder()">…</button></div></div>
-      <div class="field"><label>Ключ Anthropic API для ИИ-отбора (<a href="https://console.anthropic.com/settings/keys" target="_blank">получить</a>)</label>
-        <input id="api_key" type="password" placeholder="sk-ant-…" onchange="saveKey()"></div>
+      <div class="field"><label>Ключи</label><div class="keyhint" data-keys="api_key"></div></div>
       <label class="opt"><input type="checkbox" class="cb" id="download_full" onchange="saveSet()"><span class="sw"></span> Скачивать видео целиком (обычно не нужно: работаю прямо по ссылке)</label>
       <label class="opt"><input type="checkbox" class="cb" id="delete_source" onchange="saveSet()"><span class="sw"></span> Удалять скачанное видео после нарезки</label>
       <label class="opt"><input type="checkbox" class="cb" id="strip_meta" onchange="saveSet()"><span class="sw"></span> Убирать метаданные из готовых клипов (даты, программа, служебные теги)</label>
@@ -1378,15 +1391,11 @@
         <option value="1">Оставить — голос стримера уберёт нейросеть на компьютере</option><option value="0">Убрать весь старый звук, только новая озвучка</option></select></div>
       <div class="field only-tts"><label>Переводчик</label><select id="lAi" onchange="drawLoc()">
         <option value="auto">Лучший доступный: DeepL → Claude → Google</option><option value="deepl">DeepL (бесплатно до 500 000 символов в месяц)</option>
-        <option value="claude">Claude (ключ Anthropic из «Нарезки стримов»)</option><option value="google">Google Translate (бесплатно, без ключа)</option></select></div>
-      <div class="field only-tts" id="lDeeplWrap"><label>Ключ DeepL API Free (<a href="https://www.deepl.com/your-account/keys" target="_blank">получить</a>)</label>
-        <input id="lDeepl" type="password" placeholder="…:fx — вставь один раз, программа запомнит"></div>
-      <div class="field"><label>Ключ Anthropic — ИИ точнее читает и переводит надписи в кадре (<a href="https://console.anthropic.com/settings/keys" target="_blank">получить</a>)</label>
-        <input id="lAnth" type="password" placeholder="sk-ant-… — необязательно, без него работает распознавание Windows"></div>
+        <option value="claude">Claude (ключ — в ⚙ Настройках)</option><option value="google">Google Translate (бесплатно, без ключа)</option></select></div>
+      <div class="field full"><label>Ключи для локализации</label><div class="keyhint" data-keys="eleven_key,deepl_key,api_key"></div></div>
       <div class="field only-dub"><label>Похожесть голоса на оригинал</label><select id="lClone">
         <option value="5">Мягко — чище звучит на новом языке</option><option value="7" selected>Обычно</option><option value="10">Максимально похоже</option></select></div>
-      <div class="field full"><label>Ключ ElevenLabs — сервис, который озвучивает (elevenlabs.io → Developers → API Keys)</label>
-        <input id="lKey" type="password" placeholder="Вставь ключ один раз — программа его запомнит" autocomplete="off"></div>
+
     </div>
     <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:16px">
       <label class="opt"><input type="checkbox" class="cb" id="lClean" checked onchange="drawLoc()"><span class="sw"></span> Плюс чистая озвучка без уникализации</label>
@@ -1427,7 +1436,7 @@
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
       <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
-      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Ключ ElevenLabs</label><div class="keyhint" data-keys="eleven_key"></div></div>
       <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
       <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
     </div><audio class="vAudio" style="display:none" controls></audio></details>
@@ -1494,7 +1503,7 @@
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
       <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
-      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Ключ ElevenLabs</label><div class="keyhint" data-keys="eleven_key"></div></div>
       <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
       <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
     </div><audio class="vAudio" style="display:none" controls></audio></details>
@@ -1516,7 +1525,7 @@
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
       <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
-      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Ключ ElevenLabs</label><div class="keyhint" data-keys="eleven_key"></div></div>
       <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
       <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
     </div><audio class="vAudio" style="display:none" controls></audio></details>
@@ -1525,8 +1534,28 @@
   <div id="nRes"></div>
 </div>
 
+<div id="pageSettings" class="page">
+  <div class="phead"><div class="pi">⚙️</div><div><h1>Настройки программы</h1><p>Все ключи сервисов — здесь, в одном месте. Вставил один раз — работает на всех страницах: нарезка, локализация, футбол, бои, YouTube, превью. Поменять ключ — тоже только здесь</p></div></div>
+  <div class="card"><h3 style="margin:0 0 4px">🔑 Ключи сервисов</h3>
+    <div class="hint" style="margin:0 0 6px">Ключи хранятся только на этом компьютере (в папке программы). В интерфейсе они не показываются — видно лишь, есть ключ или нет. «Проверить» спрашивает у сервиса, работает ли ключ и сколько осталось.</div>
+    <div id="keyRows"></div></div>
+  <div class="card"><h3 style="margin:0 0 8px">🧠 ИИ (Claude)</h3>
+    <div class="lgrid">
+      <div class="field"><label>Модель для всех ИИ-задач</label><select id="setModel" onchange="setSave()">
+        <option value="claude-sonnet-5-5">Sonnet 5.5 — лучший баланс (рекомендую)</option>
+        <option value="claude-haiku-5-5">Haiku 5.5 — самый дешёвый, тексты проще</option>
+        <option value="claude-opus-5-5">Opus 5.5 — самый умный, в 2 раза дороже Sonnet</option></select></div>
+      <div class="field"><label>Примерная цена (Sonnet)</label><div class="hint" style="margin:6px 0 0">Новость с поиском контекста ≈ 4–5 ¢ · прогноз на бой ≈ 8–10 ¢ · проверка результата ≈ 3 ¢</div></div>
+    </div>
+    <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="setAsk" onchange="setSave()"><span class="sw"></span> Спрашивать перед роликами, если ключа Claude нет («сделать без ключа?»)</label>
+  </div>
+  <div class="card"><h3 style="margin:0 0 8px">📁 Папка для готовых роликов</h3>
+    <div class="inline"><input id="setOut" readonly><button class="btn small" onclick="pickFolder().then(setLoad)">Выбрать…</button></div>
+    <div class="hint" style="margin:6px 0 0">Сюда складываются нарезки, локализация, футбол («Футбол/…») и бои («Бои/Страна/дата/…»).</div></div>
+</div>
+
 <div id="pageFightauto" class="page">
-  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот боёв</h1><p>Всё само, пока программа открыта: находит ближайшие бои (UFC/PFL — ESPN, KSW/Oktagon — Википедия, FAME/Prime/бокс — из новостей), ИИ-агент изучает бойцов и ставит прогноз, делает ролики и новости, после гали сам проверяет результат и выпускает «Trafiliśmy!» по угаданным</p></div></div>
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот боёв</h1><p>Всё само для выбранной страны, пока программа открыта: находит ближайшие бои (UFC/PFL — ESPN, для Польши KSW/Oktagon — Википедия, остальное — из новостей страны), ИИ-агент изучает бойцов и ставит прогноз, делает ролики и новости, после гали сам проверяет результат и выпускает ролики-подтверждения по угаданным</p></div><div class="fgeo"><span>Страна:</span><select class="xGeoSel" onchange="fightSetGeo(this.value)"></select></div></div>
   <div class="card" id="faStatus"><div class="hint">—</div></div>
   <div class="card"><h3 style="margin:0 0 8px">Настройки</h3>
     <label class="opt"><input type="checkbox" class="cb" id="faOn"><span class="sw"></span> <b>Включить автопилот</b> — запускается сам каждые N часов</label>
@@ -1538,8 +1567,8 @@
       <div class="field"><label>Ролики на каждый бой</label><select id="faKinds"><option value="pick,battle">прогноз + залипалка</option><option value="pick">только прогноз</option><option value="battle">только залипалка</option></select></div>
       <div class="field"><label>Качество</label><select id="faQ"><option value="eco">быстро</option><option value="std">стандарт</option></select></div>
     </div>
-    <label class="opt" style="margin-top:10px;display:flex"><input type="checkbox" class="cb" id="faProofs" checked><span class="sw"></span> Делать «Trafiliśmy!» по угаданным боям</label>
-    <label class="opt"><input type="checkbox" class="cb" id="faPairs" checked><span class="sw"></span> Брать бои FAME / Prime / бокса из новостей (нужен ключ Claude — агент сам находит дату боя)</label>
+    <label class="opt" style="margin-top:10px;display:flex"><input type="checkbox" class="cb" id="faProofs" checked><span class="sw"></span> Делать ролики-подтверждения по угаданным боям</label>
+    <label class="opt"><input type="checkbox" class="cb" id="faPairs" checked><span class="sw"></span> Брать бои из новостей (FAME / Prime / бокс…) (нужен ключ Claude — агент сам находит дату боя)</label>
     <div class="mfoot" style="align-items:center"><span class="hint" id="faSaved" style="margin:0 auto 0 0"></span>
       <button class="btn small" onclick="faSave()">💾 Сохранить</button>
       <button class="btn primary" id="faGo" onclick="faRun()">▶ Запустить сейчас</button></div>
@@ -1550,14 +1579,14 @@
 </div>
 
 <div id="pageFight" class="page">
-  <div class="phead"><div class="pi">🥊</div><div><h1>Прогнозы на бои</h1><p>Канал под Польшу: UFC и PFL (ESPN), KSW и Oktagon (Википедия) подтягиваются сами, FAME и бокс — из польских новостей. Агент ставит прогноз: победитель, способ и раунд; с ключом Claude — изучает бойцов в интернете. Всё это может делать сам «🤖 Автопилот боёв»</p></div></div>
+  <div class="phead"><div class="pi">🥊</div><div><h1>Прогнозы на бои</h1><p>UFC и PFL (ESPN), для Польши ещё KSW и Oktagon (Википедия) подтягиваются сами, FAME, бокс и остальное — из новостей страны. Агент ставит прогноз: победитель, способ и раунд; с ключом Claude — изучает бойцов в интернете. Всё это может делать сам «🤖 Автопилот боёв»</p></div><div class="fgeo"><span>Страна:</span><select class="xGeoSel" onchange="fightSetGeo(this.value)"></select></div></div>
   <div class="card">
     <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <span class="hint" id="fxNote" style="margin:0">—</span>
       <div class="inline" style="gap:10px"><button class="btn small" onclick="fightLoad(true)">↻ Обновить</button></div></div>
     <div id="fxList" class="hint" style="margin-top:10px">—</div>
   </div>
-  <div class="card"><h3 style="margin:0 0 4px">🗞 Бои из польских новостей (KSW, FAME, Oktagon, бокс)</h3>
+  <div class="card"><h3 style="margin:0 0 4px">🗞 Бои из новостей страны (FAME, Prime, бокс и др.)</h3>
     <div class="hint" style="margin:0 0 6px">Пары, которых нет в кардах выше (FAME, Prime, бокс…), — найдены в заголовках новостей. Нажми «Заполнить» и делай ролик; с ключом Claude агент сам найдёт рекорды и коэффициенты.</div>
     <div id="fxPairs" class="hint">—</div></div>
   <div class="card" id="fxCard">
@@ -1571,8 +1600,8 @@
       <div class="field"><label>🔵 Боец B</label><input id="fxB" type="text" placeholder="Imię Nazwisko"></div>
       <div class="field"><label>Рекорд A (W-L-D)</label><input id="fxRa" type="text" placeholder="15-3-0"></div>
       <div class="field"><label>Рекорд B (W-L-D)</label><input id="fxRb" type="text" placeholder="12-4-0"></div>
-      <div class="field"><label>Страна A (по-польски)</label><input id="fxCa" type="text" placeholder="Polska"></div>
-      <div class="field"><label>Страна B (по-польски)</label><input id="fxCb" type="text" placeholder="Polska"></div>
+      <div class="field"><label>Страна бойца A (на языке роликов)</label><input id="fxCa" type="text" placeholder="Polska"></div>
+      <div class="field"><label>Страна бойца B (на языке роликов)</label><input id="fxCb" type="text" placeholder="Polska"></div>
       <div class="field"><label>Коэффициент на A</label><input id="fxOa" type="number" step="0.01" min="1" placeholder="1.65"></div>
       <div class="field"><label>Коэффициент на B</label><input id="fxOb" type="number" step="0.01" min="1" placeholder="2.25"></div>
       <div class="field"><label>Кто победит</label><select id="fxPick"><option value="auto">Решает агент (по коэффициентам / рекорду)</option><option value="a">🔴 Боец A</option><option value="b">🔵 Боец B</option></select></div>
@@ -1589,7 +1618,7 @@
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
       <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
-      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Ключ ElevenLabs</label><div class="keyhint" data-keys="eleven_key"></div></div>
       <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
       <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
     </div><audio class="vAudio" style="display:none" controls></audio></details>
@@ -1599,7 +1628,7 @@
 </div>
 
 <div id="pageFightnews" class="page">
-  <div class="phead"><div class="pi">🗞</div><div><h1>Новости боёв</h1><p>Горячие новости MMA, KSW, UFC, FAME и бокса из польских сайтов (MMA.pl, Lowking, Interia, FightSport, TVP Sport, Przegląd Sportowy). Ролики с озвучкой на польском</p></div></div>
+  <div class="phead"><div class="pi">🗞</div><div><h1>Новости боёв</h1><p>Горячие новости MMA, UFC и бокса с сайтов выбранной страны (Польша: MMA.pl, Lowking, Interia, FightSport, TVP Sport, Przegląd Sportowy · Бразилия: AG Fight, Super Lutas, ge Combate). Ролики с озвучкой на языке страны</p></div><div class="fgeo"><span>Страна:</span><select class="xGeoSel" onchange="fightSetGeo(this.value)"></select></div></div>
   <div class="card">
     <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <span class="hint" id="fnNote" style="margin:0"></span>
@@ -1609,12 +1638,12 @@
     <div class="insSlot" data-p="fn"></div>
     <details class="fmore"><summary>⚙ Качество видео</summary><div class="lgrid" style="margin-top:10px">
       <div class="field"><label>Качество</label><select id="fnQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div></div></details>
-    <div class="hint" style="margin-top:8px">Без ключа Claude (Anthropic) сценарий берётся из текста новости. С ключом — пишется живой сценарий с хуком и вопросом в конце.</div>
+    <div class="hint" style="margin-top:8px">Без ключа Claude сценарий берётся из текста новости. С ключом (<a href="#" onclick="showPage('settings');return false">⚙ Настройки</a>) ИИ ищет контекст в интернете и пишет живой сценарий с хуком и вопросом в конце.</div>
   </div>
   <details class="card vcard"><summary class="vsum"><b>🎙 Голос диктора</b><span class="vInfo"></span><span class="vEdit">изменить</span></summary>
     <div class="lgrid" style="margin-top:12px">
       <div style="grid-column:1/-1"><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> Ролики с голосом (рекомендуется)</label></div>
-      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">где взять</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Ключ ElevenLabs</label><div class="keyhint" data-keys="eleven_key"></div></div>
       <div class="field"><label>Голос</label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Послушать</button></div></div>
       <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом (дешевле в 2 раза)</option><option value="hq">Лучше (дороже)</option></select></div>
     </div><audio class="vAudio" style="display:none" controls></audio></details>
@@ -1624,7 +1653,7 @@
 </div>
 
 <div id="pageFightres" class="page">
-  <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы. Программа проверяет сама: UFC/PFL — по ESPN, KSW/Oktagon — по Википедии, FAME и бокс — ИИ-агентом (нужен ключ Claude). Ручной выбор победителя — на всякий случай. Для угаданных — ролик «Trafiliśmy!»</p></div></div>
+  <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы выбранной страны. Программа проверяет сама: UFC/PFL — по ESPN, KSW/Oktagon — по Википедии, FAME и бокс — ИИ-агентом (нужен ключ Claude). Ручной выбор победителя — на всякий случай. Для угаданных — ролик-подтверждение</p></div><div class="fgeo"><span>Страна:</span><select class="xGeoSel" onchange="fightSetGeo(this.value)"></select></div></div>
   <div class="card"><div class="fstats" id="frStats"></div>
     <div class="mfoot" style="align-items:center"><button class="btn small" onclick="fightCheck(true)">↻ Проверить сейчас</button></div></div>
   <div class="card"><div id="frList" class="hint">—</div></div>
@@ -1693,9 +1722,7 @@
     <div class="field"><label>Готовый текст для озвучки (необязательно — иначе текст пишет ИИ по теме)</label>
       <textarea id="ytScript" class="tc" rows="3" placeholder="Оставь пустым — ИИ напишет текст по нашему шаблону: приветствие, тема, закреплённый комментарий, вопрос и подписка"></textarea></div>
     <div class="egrid">
-      <div class="field"><label>Ключ ElevenLabs API</label><input id="ytEKey" type="password" placeholder="вставь один раз — программа запомнит"></div>
-      <div class="field"><label>Ключ Pexels API (<a href="https://www.pexels.com/api/" target="_blank">получить</a>)</label><input id="ytPKey" type="password" placeholder="вставь один раз"></div>
-      <div class="field"><label>Ключ Pixabay API (<a href="https://pixabay.com/api/docs/" target="_blank">получить</a>)</label><input id="ytXKey" type="password" placeholder="если нет Pexels"></div>
+      <div class="field" style="grid-column:1/-1"><label>Ключи</label><div class="keyhint" data-keys="eleven_key,pexels_key,pixabay_key,api_key"></div></div>
     </div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytGo" onclick="ytGo()">🎬 Сделать ролик</button>
       <span class="hint" id="ytHint" style="margin-left:10px"></span></div>
@@ -1712,8 +1739,7 @@
       <div class="field"><label>Сколько вариантов (на каждую площадку)</label><select id="thN">
         <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
     </div>
-    <div class="field" style="margin-top:12px"><label>Ключ OpenAI API (<a href="https://platform.openai.com/api-keys" target="_blank">получить</a>) · одна картинка ≈ 5 центов</label>
-      <input id="thKey" type="password" placeholder="sk-… — вставь один раз, программа запомнит"></div>
+    <div class="field" style="margin-top:12px"><label>Ключ OpenAI · одна картинка ≈ 5 центов</label><div class="keyhint" data-keys="openai_key"></div></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="thGo" onclick="thumbGen()">🎨 Нарисовать превью</button></div>
   </div>
   <div id="thRes" style="display:none">
@@ -1768,6 +1794,10 @@
 
 
 <button class="nz-btn" onclick="openNZ()" title="Не надо…">🚫 Не заходить!!!</button>
+<div class="nz-bg" id="kgBg" onclick="if(event.target===this)kgClose(false)">
+  <div class="nz-ask"><div class="nz-ic">🔑</div><h3 id="kgTitle">Нужен ключ</h3><div class="kg-keys" id="kgText"></div>
+    <div class="nz-row" id="kgBtns"></div><label class="kg-no" id="kgNoAsk" style="display:none"><input type="checkbox" id="kgNoAskCb"> больше не спрашивать</label></div>
+</div>
 <div class="nz-bg" id="nzAsk1" onclick="if(event.target===this)closeNZ()">
   <div class="nz-ask"><div class="nz-ic">🤔</div><h3>Ты уверен, что хочешь зайти?</h3><p>Тут же ясно написано…</p>
     <div class="nz-row"><button class="btn" onclick="closeNZ()">Нет</button><button class="btn nz-yes" onclick="nzStep2()">Да</button><button class="btn" onclick="closeNZ()">Нет</button></div></div>
@@ -2092,7 +2122,6 @@ function fillSettings(s, hasKey) {
   FMT = s.format || "vertical";
   document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === FMT));
   document.querySelectorAll(".pchip").forEach(b => b.classList.toggle("on", b.dataset.p === s.platform));
-  $("api_key").placeholder = hasKey ? "ключ сохранён (вставь новый, чтобы заменить)" : "sk-ant-…";
   $("keynote").style.display = ((s.ai || s.hook_mode === "ai") && !hasKey) ? "block" : "none";
 }
 
@@ -2152,10 +2181,6 @@ function addToQueue() {
   if (!v) { $("src").focus(); return; }
   QUEUE.push(v); $("src").value = ""; onSrcInput(); drawQueue(); $("src").focus();
 }
-async function saveKey() {
-  await api("/api/settings", { api_key: $("api_key").value.trim() });
-  $("api_key").value = ""; refresh();
-}
 async function pickFile() { const r = await api("/api/pick", { kind: "file" }); if (r.path) { $("src").value = r.path; onSrcInput(); } }
 const SITES = [[/twitch\.tv/i, "Twitch", "#b14dff"], [/youtu\.?be/i, "YouTube", "#ff4f4f"], [/kick\.com/i, "Kick", "#53fc18"],
   [/vk(video)?\.(com|ru)/i, "VK Видео", "#2787f5"], [/rumble\.com/i, "Rumble", "#85c742"], [/tiktok\.com/i, "TikTok", "#29e7ff"]];
@@ -2195,9 +2220,10 @@ async function thumbGen() {
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
   const platforms = [$("thTT").checked && "tiktok", $("thYT").checked && "youtube"].filter(Boolean);
   if (!platforms.length) { alert("Выбери хотя бы одну площадку"); return; }
-  const r = await api("/api/previews", { prompt: $("thPrompt").value.trim(), platforms, count: +$("thN").value, openai_key: $("thKey").value.trim() });
-  if (r.error) { alert(r.error); return; }
-  $("thKey").value = ""; $("thGo").disabled = true; refresh();
+  if (!await keyGate(["openai_key"], "Превью через ИИ")) return;
+  const r = await api("/api/previews", { prompt: $("thPrompt").value.trim(), platforms, count: +$("thN").value, });
+  if (r.error) { if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return; }
+  $("thGo").disabled = true; refresh();
   waitJob("previews", d => { $("thGo").disabled = false; TH_DIR = d.dir; TH_FILES = TH_FILES.concat(d.files); drawThumbs(); });
   setTimeout(() => { if (!S.running) $("thGo").disabled = false; }, 4000);
 }
@@ -2226,12 +2252,14 @@ async function ytPick(id, kind) { const r = await api("/api/pick", { kind }); if
 async function ytGo() {
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
   ytSave();
+  if (!await keyGate(["eleven_key"], "Видео для YouTube")) return;
+  if (!$("ytDir").value.trim() && !await keyGate(["pexels_key", "pixabay_key"], "Футаж для ролика", { any: true, without: "Нет футажа: выбери папку со своими видео или добавь ключ Pexels / Pixabay" })) return;
   const r = await api("/api/ytvideo", { fmt: $("ytFmt").value, lang: $("ytLang").value.trim(), topic: $("ytTopic").value.trim(),
     keys: $("ytKeys").value.trim(), badge: $("ytBadge").value.trim(), color: $("ytColor").value, voice: $("ytVoice").value.trim(),
     model: $("ytModel").value, thumb: $("ytThumb").value.trim(), music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim(),
-    script: $("ytScript").value.trim(), eleven_key: $("ytEKey").value.trim(), pexels_key: $("ytPKey").value.trim(), pixabay_key: $("ytXKey").value.trim() });
-  if (r.error) { alert(r.error); return; }
-  ["ytEKey", "ytPKey", "ytXKey"].forEach(k => $(k).value = ""); $("ytGo").disabled = true; $("ytHint").textContent = "Делаю ролик…"; refresh();
+    script: $("ytScript").value.trim(), });
+  if (r.error) { if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return; }
+  $("ytGo").disabled = true; $("ytHint").textContent = "Делаю ролик…"; refresh();
   waitJob("ytvideo", d => { $("ytGo").disabled = false; $("ytHint").innerHTML = `✓ ${esc(fileName(d.file))} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}" onclick="reveal(this.dataset.f);return false">показать в папке</a>`; });
   setTimeout(() => { if (!S.running) $("ytGo").disabled = false; }, 4000);
 }
@@ -2372,7 +2400,7 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", fight: "pageFight", fightauto: "pageFightauto", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", settings: "pageSettings", fight: "pageFight", fightauto: "pageFightauto", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
@@ -2388,8 +2416,8 @@ function showPage(pg) {
   if (pg === "react") openReact();
   if (pg === "own" && !OWN_INIT) { OWN_INIT = true; openOwn(); }
   if (pg === "loc") initLoc();
-  if (pg === "thumb" && S && S.settings) $("thKey").placeholder = S.settings.openai_key ? "Ключ OpenAI сохранён — можно не вводить заново" : "sk-… — вставь один раз, программа запомнит";
   if (pg.startsWith("f") && pg.length > 4) initFoot(pg);
+  if (pg === "settings") setLoad();
   try { localStorage.setItem("cf_page", pg); } catch (e) {}
   if (was !== pg) window.scrollTo({ top: 0 });
 }
@@ -2428,6 +2456,7 @@ function footToast(msg) {
 }
 async function initFoot(pg) {
   FPAGE = pg;
+  if (pg.startsWith("fight")) await xGeoInit();
   if (!FG) {
     FG = await api("/api/football/geos");
     FGEO = FG.geo || "BR";
@@ -2557,9 +2586,139 @@ function autoReport(d) {
     (d.record && d.record.total ? `<div class="card hint">Счётчик для доверия: ${d.record.hits} из ${d.record.total} прогнозов сбылись (точный счёт: ${d.record.exact}).</div>` : "") +
     vidCards((d.proofs || []).concat(d.predictions || []).concat(d.news || []), "a", d.folder);
 }
+
+// ---------- ⚙ настройки программы и ключи ----------
+const KEYS = {
+  api_key: { name: "Claude (Anthropic)", short: "Claude", url: "https://platform.claude.com/settings/keys", ph: "sk-ant-…",
+    desc: "ИИ-тексты новостей, прогнозы на бои с поиском в интернете, отбор моментов в нарезке, перевод надписей" },
+  eleven_key: { name: "ElevenLabs", short: "ElevenLabs", url: "https://elevenlabs.io/app/settings/api-keys", ph: "sk_…",
+    desc: "Озвучка роликов (футбол, бои, новости), локализация, видео для YouTube" },
+  deepl_key: { name: "DeepL", short: "DeepL", url: "https://www.deepl.com/your-account/keys", ph: "…:fx",
+    desc: "Перевод в локализации. Бесплатно до 500 000 символов в месяц; без него — Claude или Google" },
+  openai_key: { name: "OpenAI", short: "OpenAI", url: "https://platform.openai.com/api-keys", ph: "sk-…",
+    desc: "Превью-картинки через ИИ (≈ 5 ¢ за картинку)" },
+  pexels_key: { name: "Pexels", short: "Pexels", url: "https://www.pexels.com/api/", ph: "",
+    desc: "Бесплатный футаж для «Видео для YouTube»" },
+  pixabay_key: { name: "Pixabay", short: "Pixabay", url: "https://pixabay.com/api/docs/", ph: "",
+    desc: "Футаж, если нет Pexels" },
+};
+function hasKey(k) { const st = (S && S.settings) || {}; return k === "api_key" ? !!st.has_ai_key : !!st[k]; }
+function drawKeyHints() {
+  document.querySelectorAll(".keyhint").forEach(el => {
+    el.innerHTML = el.dataset.keys.split(",").map(k => `<span>${hasKey(k) ? "✅" : "⚪"} ${esc(KEYS[k].short)}${hasKey(k) ? "" : " — нет"}</span>`).join("")
+      + `<a href="#" onclick="showPage('settings');return false">⚙ ключи в Настройках</a>`;
+  });
+  const miss = ["api_key", "eleven_key"].filter(k => !hasKey(k)).length;
+  if ($("setBadge")) $("setBadge").textContent = miss ? "!" : "";
+}
+const KTEST = {};
+function setDrawKeys() {
+  $("keyRows").innerHTML = Object.entries(KEYS).map(([k, m]) => {
+    const t = KTEST[k];
+    const st = t ? `<div class="kst ${t.ok ? "ok" : "bad"}">${t.ok ? "✅" : "⚠"} ${esc(t.msg)}</div>`
+      : `<div class="kst ${hasKey(k) ? "ok" : "no"}">${hasKey(k) ? "✅ ключ сохранён" : "⚪ ключа нет"}</div>`;
+    return `<div class="krow"><div><div class="kname">${esc(m.name)}</div><div class="kdesc">${esc(m.desc)}</div>${st}</div>
+      <div class="kin"><input type="password" id="kIn_${k}" autocomplete="off" placeholder="${hasKey(k) ? "вставь новый ключ, чтобы заменить" : "вставь ключ " + m.ph}">
+        <button class="btn small primary" onclick="keySave('${k}')">Сохранить</button></div>
+      <div class="inline" style="gap:6px;justify-content:flex-end"><a class="btn small" href="${m.url}" target="_blank">Где взять</a>
+        ${hasKey(k) ? `<button class="btn small" onclick="keyTest('${k}')">Проверить</button><button class="btn small" id="kDel_${k}" onclick="keyDel('${k}')">Удалить</button>` : ""}</div></div>`;
+  }).join("");
+}
+async function setLoad() {
+  await refresh();
+  const st = (S && S.settings) || {};
+  $("setModel").value = st.claude_model || "claude-sonnet-5-5";
+  $("setAsk").checked = st.ask_no_ai !== false;
+  $("setOut").value = st.output_dir || "";
+  setDrawKeys();
+}
+async function setSave() {
+  await api("/api/settings", { claude_model: $("setModel").value, ask_no_ai: $("setAsk").checked });
+  if ($("setAsk").checked) { try { Object.keys(localStorage).filter(k => k.startsWith("cf_noask_")).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+  footToast("Сохранено");
+}
+async function keySave(k) {
+  const v = $("kIn_" + k).value.trim();
+  if (!v) { $("kIn_" + k).focus(); return; }
+  await api("/api/settings", { [k]: v });
+  $("kIn_" + k).value = "";
+  await refresh(); KTEST[k] = { ok: true, msg: "сохранён — проверяю…" }; setDrawKeys();
+  KTEST[k] = await api("/api/keys/test", { name: k }); setDrawKeys(); drawKeyHints();
+  if (k === "eleven_key") { VINFO = null; VOICES_LOADED = false; }
+}
+async function keyTest(k) { KTEST[k] = { ok: true, msg: "проверяю…" }; setDrawKeys(); KTEST[k] = await api("/api/keys/test", { name: k }); setDrawKeys(); }
+async function keyDel(k) {
+  const b = $("kDel_" + k);
+  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Точно удалить?"; setTimeout(() => { if (b.isConnected) { b.textContent = "Удалить"; delete b.dataset.sure; } }, 3000); return; }
+  await api("/api/settings", { [k]: "" }); delete KTEST[k]; await refresh(); setDrawKeys(); footToast("Ключ удалён");
+}
+// окно «нет ключа»: true — ключ есть, "without" — делать без ключа, false — отмена / ушли в настройки
+let KG_RES = null;
+function keyGate(keys, what, opts = {}) {
+  const miss = opts.any ? (keys.some(hasKey) ? [] : keys) : keys.filter(k => !hasKey(k));
+  if (!miss.length) return Promise.resolve(true);
+  const noask = "cf_noask_" + miss.join("_");
+  if (opts.optional) { try { if (localStorage.getItem(noask)) return Promise.resolve("without"); } catch (e) {} }
+  $("kgTitle").textContent = (opts.any ? "Нужен один из ключей" : miss.length > 1 ? "Нужны ключи" : "Нужен ключ") + (what ? " — " + what : "");
+  $("kgText").innerHTML = miss.map(k => `<div>🔑 <b>${esc(KEYS[k].name)}</b> — ${esc(KEYS[k].desc)}</div>`).join("")
+    + `<div style="margin-top:10px">Ключа нет в настройках программы. ${opts.note ? esc(opts.note) : "Добавь его в ⚙ Настройках — один раз, и он будет работать везде."}</div>`;
+  $("kgBtns").innerHTML = `<button class="btn primary" onclick="kgClose('settings')">⚙ Добавить ключ</button>`
+    + (opts.optional ? `<button class="btn" onclick="kgClose('without')">${esc(opts.withoutLabel || "Сделать без ключа")}</button>` : "")
+    + `<button class="btn" onclick="kgClose(false)">Отмена</button>`;
+  $("kgNoAsk").style.display = opts.optional ? "" : "none"; $("kgNoAskCb").checked = false;
+  $("kgBg").dataset.noask = noask;
+  $("kgBg").classList.add("show");
+  return new Promise(res => { KG_RES = res; });
+}
+function kgClose(v) {
+  $("kgBg").classList.remove("show");
+  if (v === "without" && $("kgNoAskCb").checked) { try { localStorage.setItem($("kgBg").dataset.noask, "1"); } catch (e) {} }
+  if (v === "settings") { showPage("settings"); v = false; }
+  if (KG_RES) { const r = KG_RES; KG_RES = null; r(v); }
+}
+// перед роликами футбола и боёв: голос (ElevenLabs) и ИИ (Claude)
+async function genGate(o = {}) {
+  const extra = {};
+  const voiceOn = VINFO ? VINFO.on !== false : !(S && S.settings && S.settings.foot_voice === false);
+  if (voiceOn && !hasKey("eleven_key")) {
+    const r = await keyGate(["eleven_key"], "голос в роликах", { optional: true, withoutLabel: "Сделать без голоса",
+      note: "Без ключа ролики будут без озвучки (с музыкой и надписями)." });
+    if (!r) return null;
+    if (r === "without") extra.no_voice = true;
+  }
+  if (o.ai && !hasKey("api_key") && !(S && S.settings && S.settings.ask_no_ai === false)) {
+    const r = await keyGate(["api_key"], "ИИ-тексты и прогнозы", { optional: true,
+      note: "Без ключа Claude текст будет по шаблону, а прогноз — только по коэффициентам и рекордам." });
+    if (!r) return null;
+    if (r === "without") extra.no_ai = true;
+  }
+  return extra;
+}
+// ---------- бои: страна ----------
+let XGEO = "PL", XGEOS = [];
+async function xGeoInit() {
+  if (!XGEOS.length) {
+    const r = await api("/api/fights/geos").catch(() => null);
+    if (r && r.geos) { XGEOS = r.geos; XGEO = r.geo || "PL"; }
+  }
+  const opts = XGEOS.map(g => `<option value="${g.id}" ${g.active ? "" : "disabled"}>${g.flag} ${esc(g.name)}${g.active ? "" : " — скоро"}</option>`).join("");
+  document.querySelectorAll(".xGeoSel").forEach(sel => { sel.innerHTML = opts; sel.value = XGEO; });
+}
+function xG() { return XGEOS.find(g => g.id === XGEO) || { flag: "", news_geo: XGEO }; }
+function xFlag() { return xG().flag; }
+function xNewsGeo() { return xG().news_geo || XGEO; }
+async function fightSetGeo(v) {
+  XGEO = v;
+  document.querySelectorAll(".xGeoSel").forEach(sel => sel.value = v);
+  await api("/api/fights/geo", { geo: v });
+  ["fx", "fn"].forEach(k => delete FINIT[k]);
+  FX = []; FXP = []; FNW = [];
+  ["fxRes", "fnRes", "frRes", "faRes"].forEach(id => { if ($(id)) $(id).innerHTML = ""; });
+  initFoot(FPAGE);
+}
 // --- автопилот боёв
 async function faLoad() {
-  const r = await api("/api/fights/auto").catch(() => null);
+  const r = await api(`/api/fights/auto?geo=${XGEO}`).catch(() => null);
   if (!r || r.error) return;
   const c = r.cfg;
   $("faOn").checked = !!c.enabled; $("faEvery").value = String(c.every_hours); $("faPicks").value = String(c.picks);
@@ -2571,8 +2730,8 @@ async function faLoad() {
     <span style="margin-left:14px">Последний запуск: <b>${t(r.last_run)}</b></span>
     <span style="margin-left:14px">Следующий: <b>${c.enabled ? t(Math.max(r.next_run, Date.now() / 1000 + 60)) : "—"}</b></span></div>
     <div class="hint" style="margin-top:8px">${r.has_ai ? "🧠 Ключ Claude есть — прогнозы и тексты пишет ИИ-агент с поиском в интернете, результаты FAME/бокса он проверяет сам."
-      : "🧠 Ключа Claude нет — прогноз по коэффициентам и рекордам, тексты по шаблону, бои FAME/бокса из новостей пропускаются. Ключ — в настройках (⚙)."}
-    ${r.has_voice ? "" : "<br>🎙 Нет ключа ElevenLabs — ролики будут без голоса."}<br>Программа должна быть открыта: автопилот работает, пока она запущена.</div>`
+      : "🧠 Ключа Claude нет — прогноз по коэффициентам и рекордам, тексты по шаблону, бои FAME/бокса из новостей пропускаются. <a href='#' onclick=\"showPage('settings');return false\">Добавить ключ в ⚙ Настройках</a>"}
+    ${r.has_voice ? "" : "<br>🎙 Нет ключа ElevenLabs — ролики будут без голоса. <a href='#' onclick=\"showPage('settings');return false\">Добавить ключ</a>"}<br>Программа должна быть открыта: автопилот работает, пока она запущена.</div>`
     + (r.report ? `<details style="margin-top:8px"><summary class="hint">Отчёт последнего запуска</summary>${faReport(r.report)}</details>` : "");
 }
 function faReport(rp) {
@@ -2586,37 +2745,38 @@ function faCfg() {
     news: +$("faNews").value, kinds: $("faKinds").value.split(","), quality: $("faQ").value, proofs: $("faProofs").checked, pairs: $("faPairs").checked };
 }
 async function faSave() {
-  const r = await api("/api/fights/auto", { cfg: faCfg() });
+  const r = await api("/api/fights/auto", { geo: XGEO, cfg: faCfg() });
   $("faSaved").textContent = r.error ? r.error : "✓ Сохранено"; setTimeout(() => $("faSaved").textContent = "", 2500); faLoad();
 }
 async function faRun() {
-  await api("/api/fights/auto", { cfg: faCfg() });
-  const r = await api("/api/fights/auto_run", {});
+  await api("/api/fights/auto", { geo: XGEO, cfg: faCfg() });
+  const gx = await genGate({ ai: true }); if (!gx) return;
+  const r = await api("/api/fights/auto_run", { ...gx, geo: XGEO });
   if (r.error) { alert(r.error); return; }
   $("faRes").innerHTML = ""; footPollStart();
 }
-// --- бои (Польша)
+// --- бои (по странам)
 let FX = [], FXP = [], FXCUR = null;
 const FMETH = { ko: "нокаут", sub: "поддание", dec: "решение судей" };
 async function fightLoad(force) {
-  $("fxList").textContent = "Загружаю карды UFC/PFL и польские новости…";
-  const r = await api(`/api/fights/cards?days=60${force ? "&force=1" : ""}`);
+  $("fxList").textContent = "Загружаю карды и новости…";
+  const r = await api(`/api/fights/cards?geo=${XGEO}&days=60${force ? "&force=1" : ""}`);
   if (r.error) { $("fxList").textContent = r.error; return; }
   FX = r.fights || []; FXP = r.pairs || [];
   const pl = FX.filter(f => f.polish).length;
-  $("fxNote").textContent = `Боёв: ${FX.length}${pl ? " · с поляками: " + pl : ""}${(r.notes || []).length ? " · " + r.notes.join("; ") : ""}`;
+  $("fxNote").textContent = `Боёв: ${FX.length}${pl ? " · со «своими» бойцами: " + pl : ""}${(r.notes || []).length ? " · " + r.notes.join("; ") : ""}`;
   $("fxList").innerHTML = FX.length ? FX.slice(0, 40).map((f, i) => {
     const o = f.odds ? `кф ${f.odds.a} / ${f.odds.b}` : "без коэффициентов";
     return `<div class="mrow"><div>${esc(f.when)}<div class="why">${esc(f.org)} · ${esc(f.slot)}</div></div>
-      <div><b>${f.polish ? "🇵🇱 " : ""}${esc(f.a.name)} vs ${esc(f.b.name)}</b> ${madeBadge(f)}<div class="why">${esc(f.a.record || "?")} vs ${esc(f.b.record || "?")} · ${esc(f.weight_pl || f.weight)} · ${o}</div></div>
+      <div><b>${f.polish ? xFlag() + " " : ""}${esc(f.a.name)} vs ${esc(f.b.name)}</b> ${madeBadge(f)}<div class="why">${esc(f.a.record || "?")} vs ${esc(f.b.record || "?")} · ${esc(f.weight_pl || f.weight)} · ${o}</div></div>
       <div style="font-weight:800">${Math.round(f.pred.prob * 100)}%</div>
       <div><div class="why">прогноз агента</div>${esc(f.pick_text)}</div>
       <div><button class="btn small primary" onclick="fightFill(${i})">🥊 Сделать ролик</button></div></div>`; }).join("")
-    : `<div class="hint">В ближайшие дни боёв UFC/PFL нет — бери бой из польских новостей ниже или впиши вручную.</div>`;
+    : `<div class="hint">В ближайшие дни боёв UFC/PFL нет — бери бой из новостей ниже или впиши вручную.</div>`;
   $("fxPairs").innerHTML = FXP.length ? FXP.map((x, j) => `<div class="mrow" style="grid-template-columns:1fr 2.6fr auto"><div><b>${esc(x.event || "—")}</b></div>
       <div><b>${esc(x.a)} vs ${esc(x.b)}</b> ${madeBadge(x)}<div class="why">${esc(x.title || "")}${x.source ? " · " + esc(x.source) : ""}</div></div>
       <div><button class="btn small" onclick="fightFromPair(${j})">✍ Заполнить</button></div></div>`).join("")
-    : `<div class="hint">В свежих польских новостях пар не нашлось.</div>`;
+    : `<div class="hint">В свежих новостях пар не нашлось.</div>`;
 }
 function fightSet(f) {
   FXCUR = f;
@@ -2636,7 +2796,7 @@ function fightFromPair(j) {
   const x = FXP[j];
   fightSet({ event: x.event, a: { name: x.a }, b: { name: x.b }, rounds: /walk[aię] wieczoru|pas/i.test(x.title || "") ? 5 : 3 });
   FXCUR = null;
-  $("fxPrev").textContent = "Впиши коэффициенты из STS / Fortuna / Superbet — по ним агент выберет фаворита. Без них — решаешь сам в поле «Кто победит».";
+  $("fxPrev").textContent = "Впиши коэффициенты букмекеров — по ним агент выберет фаворита (с ключом Claude он найдёт их сам). Без них — решаешь сам в поле «Кто победит».";
 }
 async function fightMake() {
   const a = $("fxA").value.trim(), b = $("fxB").value.trim();
@@ -2649,14 +2809,15 @@ async function fightMake() {
     b: Object.assign({}, base.b || {}, { name: b, record: $("fxRb").value.trim(), country_pl: $("fxCb").value.trim() }),
     odds: oa > 1 && ob > 1 ? { a: oa, b: ob } : null });
   delete fight.pred; delete fight.made;
-  const r = await api("/api/fights/make", { fight, pick: $("fxPick").value, method: $("fxMethod").value, round: +$("fxRound").value || null,
+  const gx = await genGate({ ai: true }); if (!gx) return;
+  const r = await api("/api/fights/make", { ...gx, geo: XGEO, fight, pick: $("fxPick").value, method: $("fxMethod").value, round: +$("fxRound").value || null,
     kinds: $("fxKinds").value.split(","), variants: +$("fxN").value, quality: $("fxQ").value, insert: getIns("f") });
   if (r.error) return vNeed(r); $("fxRes").innerHTML = ""; footToast("Делаю ролики про бой…");
 }
 let FNW = [];
 async function fightNews() {
   $("fnList").textContent = "Собираю новости о боях…";
-  const r = await api(`/api/football/news?geo=PL`);
+  const r = await api(`/api/football/news?geo=${xNewsGeo()}`);
   if (r.error) { $("fnList").textContent = r.error; return; }
   FNW = r.items || [];
   $("fnNote").textContent = `Найдено ${FNW.length}, горячих: ${r.suggest}`;
@@ -2668,13 +2829,14 @@ async function fightNews() {
 async function fightNewsMake() {
   const items = [...document.querySelectorAll(".fnChk:checked")].map(c => FNW[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
-  const r = await api("/api/football/news_make", { geo: "PL", items, quality: $("fnQ").value, insert: getIns("fn") });
+  const gx = await genGate({ ai: true }); if (!gx) return;
+  const r = await api("/api/football/news_make", { ...gx, geo: xNewsGeo(), items, quality: $("fnQ").value, insert: getIns("fn") });
   if (r.error) return vNeed(r); $("fnRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 const FRST = { pending: "⏳ ждём бой", hit: "✅ угадали победителя", exact: "✅ победитель и способ", miss: "❌ мимо", void: "— отменён" };
 async function fightCheck(run) {
   $("frList").textContent = run ? "Проверяю результаты…" : "Загрузка…";
-  const r = run ? await api("/api/fights/check", {}) : await api("/api/fights/ledger");
+  const r = run ? await api("/api/fights/check", { geo: XGEO }) : await api(`/api/fights/ledger?geo=${XGEO}`);
   fightDrawLedger(r, run);
 }
 function fightDrawLedger(r, run) {
@@ -2685,9 +2847,9 @@ function fightDrawLedger(r, run) {
     <div><b>${s.pending}</b><span>ждут боя</span></div>`;
   if (run) footToast(r.changed ? `Обновлено: ${r.changed}` : "Новых результатов пока нет");
   $("frList").innerHTML = r.items.length ? r.items.map(it => { const f = it.fight, p = it.pred, w = f[p.winner].name;
-    const manual = it.status === "pending" && f.source !== "espn";
+    const manual = it.status === "pending";
     const act = ["hit", "exact"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
-        : `<button class="btn small" onclick='fightProof(${JSON.stringify(it.key)})'>🎬 Ролик «Trafiliśmy»</button>`)
+        : `<button class="btn small" onclick='fightProof(${JSON.stringify(it.key)})'>🎬 Ролик-подтверждение</button>`)
       : manual ? `<select class="frRes" data-k="${esc(it.key)}"><option value="">Кто победил?</option><option value="a|ko">${esc(f.a.name)} — нокаут</option><option value="a|sub">${esc(f.a.name)} — поддание</option><option value="a|dec">${esc(f.a.name)} — решение</option><option value="b|ko">${esc(f.b.name)} — нокаут</option><option value="b|sub">${esc(f.b.name)} — поддание</option><option value="b|dec">${esc(f.b.name)} — решение</option><option value="void|">Бой отменён</option></select>
         <button class="btn small" onclick="fightResult(this)">OK</button>` : "";
     return `<div class="crow"><div>${esc(f.when || (f.date || "").slice(0, 10) || "—")}<div class="hint" style="margin:0">прогноз от ${esc(it.made_at.slice(8, 10) + "." + it.made_at.slice(5, 7))}</div></div>
@@ -2700,11 +2862,12 @@ function fightDrawLedger(r, run) {
 async function fightResult(btn) {
   const sel = btn.previousElementSibling; if (!sel.value) { footToast("Выбери, кто победил"); return; }
   const [winner, method] = sel.value.split("|");
-  const r = await api("/api/fights/result", { key: sel.dataset.k, winner, method });
+  const r = await api("/api/fights/result", { geo: XGEO, key: sel.dataset.k, winner, method });
   fightDrawLedger(r, false); footToast("Результат записан");
 }
 async function fightProof(key) {
-  const r = await api("/api/fights/proof", { key });
+  const gx = await genGate({ ai: false }); if (!gx) return;
+  const r = await api("/api/fights/proof", { ...gx, key });
   if (r.error) return vNeed(r); $("frRes").innerHTML = ""; footToast("Делаю ролик «Trafiliśmy»…");
 }
 // --- проверка прогнозов
@@ -2739,12 +2902,14 @@ function massList(list) {
   }).join("");
 }
 async function footMassProof(id) {
-  const r = await api("/api/football/mass_proof", { id });
+  const gx = await genGate({ ai: false }); if (!gx) return;
+  const r = await api("/api/football/mass_proof", { ...gx, id });
   if (r.error) return vNeed(r);
   $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение массового прогноза…");
 }
 async function footProof(key) {
-  const r = await api("/api/football/proof", { key });
+  const gx = await genGate({ ai: false }); if (!gx) return;
+  const r = await api("/api/football/proof", { ...gx, key });
   if (r.error) return vNeed(r);
   $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение…");
 }
@@ -2761,7 +2926,8 @@ async function footAuto() {
   const opts = { days: +$("aDays").value, scope: $("aScope").value, predictions: +$("aPred").value, variants: +$("aVar").value,
     news_min: +$("aNmin").value, news_max: +$("aNmax").value, quality: $("aQ").value,
     zalip: +$("aPred").value > 0, news: +$("aNmax").value > 0, proofs: $("aProof").value === "1" };
-  const r = await api("/api/football/autopilot", { geo: FGEO, opts, insert: getIns("a") });
+  const gx = await genGate({ ai: true }); if (!gx) return;
+  const r = await api("/api/football/autopilot", { ...gx, geo: FGEO, opts, insert: getIns("a") });
   if (r.error) return vNeed(r); $("aRes").innerHTML = ""; footToast("Автопилот запущен");
 }
 // --- матчи
@@ -2812,7 +2978,8 @@ async function footBolinha() {
     m.away_color = zAwayColor(m);
     if (man) { m.score_home = +r.querySelector(".bSh").value; m.score_away = +r.querySelector(".bSa").value; }
     return m; });
-  const r = await api("/api/football/bolinha", { geo: FGEO, matches, mode: $("bMode").value, title: $("bTitle").value,
+  const gx = await genGate({ ai: false }); if (!gx) return;
+  const r = await api("/api/football/bolinha", { ...gx, geo: FGEO, matches, mode: $("bMode").value, title: $("bTitle").value,
     subtitle: $("bSub").value || $("bSub").placeholder, variants: +$("bN").value, quality: $("bQ").value, music: $("bMus").value === "1", insert: getIns("b") });
   if (r.error) return vNeed(r); $("bRes").innerHTML = ""; footToast("Катаю шарики…");
 }
@@ -2845,7 +3012,8 @@ async function footZalip() {
     home_full: m0.home === h ? m0.home_full : h, away_full: m0.away === a ? m0.away_full : a,
     home_logo: m0.home === h ? m0.home_logo || "" : "", away_logo: m0.away === a ? m0.away_logo || "" : "", league: m0.league || ($("fLeague").value || "bra1") });
   const manual = $("zAuto").value === "manual" || !FMATCHES[i];
-  const r = await api("/api/football/zalip", { geo: FGEO, match, score: manual ? [+$("zSh").value, +$("zSa").value] : [m0.score_home, m0.score_away],
+  const gx = await genGate({ ai: false }); if (!gx) return;
+  const r = await api("/api/football/zalip", { ...gx, geo: FGEO, match, score: manual ? [+$("zSh").value, +$("zSa").value] : [m0.score_home, m0.score_away],
     fmt: $("zFmt").value, variants: +$("zN").value, quality: $("zQ").value, insert: getIns("z") });
   if (r.error) return vNeed(r); $("zRes").innerHTML = ""; footToast("Делаю залипалки…");
 }
@@ -2872,26 +3040,21 @@ function vDraw() {
   const opts = (VINFO.voices || []).map(v => `<option value="${esc(v.id)}">${esc(v.name)}${v.desc ? " — " + esc(v.desc) : ""}</option>`).join("");
   document.querySelectorAll(".vcard").forEach(c => {
     c.querySelector(".vOn").checked = VINFO.on !== false;
-    c.querySelector(".vKey").placeholder = VINFO.has_key ? "Ключ сохранён ✓ — можно не вводить заново" : "Вставь ключ — программа запомнит";
     c.querySelector(".vSel").innerHTML = `<option value="">Liam — энергичный диктор (по умолчанию)</option>` + opts;
     c.querySelector(".vSel").value = VINFO.voice || "";
     c.querySelector(".vQ").value = VINFO.quality || "eco";
     const vn = (VINFO.voices || []).find(v => v.id === VINFO.voice);
     c.querySelector(".vInfo").textContent = VINFO.on === false ? "выключен — ролики будут без голоса"
       : VINFO.has_key ? `✓ ${vn ? vn.name : "Liam"}${VINFO.credits != null ? " · осталось " + VINFO.credits.toLocaleString("ru") + " кредитов" : ""}`
-      : "⚠ нужен ключ ElevenLabs — нажми, чтобы вставить";
+      : "⚠ нет ключа ElevenLabs — добавь в ⚙ Настройках";
     c.querySelector(".vInfo").style.color = VINFO.has_key || VINFO.on === false ? "" : "#ffb86b";
-    if (!VINFO.has_key && VINFO.on !== false) c.open = true;
   });
 }
 async function vSave(el) {
   const c = el.closest(".vcard");
   const body = { foot_voice: c.querySelector(".vOn").checked, news_voice: c.querySelector(".vSel").value, foot_voice_quality: c.querySelector(".vQ").value };
-  const k = c.querySelector(".vKey").value.trim();
-  if (k) body.eleven_key = k;
   await api("/api/settings", body);
-  if (k) { c.querySelector(".vKey").value = ""; footToast("Ключ сохранён"); await footVoices(true); }
-  else { VINFO = Object.assign(VINFO || {}, { on: body.foot_voice, voice: body.news_voice, quality: body.foot_voice_quality }); vDraw(); }
+  { VINFO = Object.assign(VINFO || {}, { on: body.foot_voice, voice: body.news_voice, quality: body.foot_voice_quality }); vDraw(); }
 }
 async function vTest(el) {
   const c = el.closest(".vcard"); el.disabled = true; el.textContent = "…";
@@ -2903,7 +3066,8 @@ async function vTest(el) {
 async function footNewsMake() {
   const items = [...document.querySelectorAll(".nChk:checked")].map(c => FNEWS[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
-  const r = await api("/api/football/news_make", { geo: FGEO, items, quality: $("nQ").value, insert: getIns("n") });
+  const gx = await genGate({ ai: true }); if (!gx) return;
+  const r = await api("/api/football/news_make", { ...gx, geo: FGEO, items, quality: $("nQ").value, insert: getIns("n") });
   if (r.error) return vNeed(r); $("nRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 // --- ручной прогноз и аналитика
@@ -2954,11 +3118,8 @@ async function footPredict() {
     <div class="mfoot"><button class="btn small" onclick="zManual()">🎲 Сделать залипалку с этим счётом</button></div>`;
 }
 function vNeed(r) {
+  if (r.need_key) { keyGate([r.need_key === true ? "eleven_key" : r.need_key], ""); return; }
   footToast(r.error);
-  if (r.need_key) {
-    const c = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .vcard");
-    if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); c.querySelector(".vKey").focus(); }
-  }
 }
 function zManual() {
   const r = FOOT_LAST; if (!r) return;
@@ -2996,7 +3157,6 @@ function initLoc() {
     if ($("subs_style").value && $("subs_style").value !== "off") $("lSubs").value = $("subs_style").value;
   }
   $("lStrip").checked = $("strip_meta").checked;
-  $("lKey").placeholder = S && S.settings && S.settings.eleven_key ? "Ключ сохранён — можно не вводить заново" : "Вставь ключ один раз — программа его запомнит";
   drawLoc();
   loadVoices();
 }
@@ -3013,8 +3173,6 @@ async function loadVoices(force) {
 }
 function drawLoc() {
   const tts = $("lMode").value !== "dub";
-  if (S && S.settings) $("lAnth").placeholder = S.settings.has_ai_key ? "Ключ Anthropic сохранён — можно не вводить заново" : "sk-ant-… — необязательно, без него работает распознавание Windows";
-  if (S && S.settings) $("lDeepl").placeholder = S.settings.deepl_key ? "Ключ DeepL сохранён — можно не вводить заново" : "…:fx — вставь один раз, программа запомнит";
   document.querySelectorAll("#pageLoc .only-tts").forEach(e => e.style.display = tts ? "" : "none");
   document.querySelectorAll("#pageLoc .only-dub").forEach(e => e.style.display = tts ? "none" : "");
   $("lHint").textContent = tts
@@ -3028,17 +3186,15 @@ async function runLoc() {
   const path = $("lPath").value.trim();
   if (!path) { alert("Выбери видео, которое нужно локализовать"); return; }
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
-  if ($("lAnth").value.trim()) { await api("/api/settings", { api_key: $("lAnth").value.trim() }); $("lAnth").value = ""; }
+  if (!await keyGate(["eleven_key"], "Озвучка локализации")) return;
   const r = await api("/api/localize", { path, country: $("lCountry").value, count: Math.max(0, Math.min(50, Math.round(+$("lCount").value || 0))),
     subs_style: $("lSubs").value, cover_old: $("lCover").value !== "off", cover_mode: $("lCover").value, sub_text: $("lSubText").value, overlay_text: $("lOvl").value === "1", source_lang: $("lSrcLang").value,
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
-    use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim(),
+    use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked,
     mode: $("lMode").value, voice: $("lVoice").value, tts_quality: $("lQual").value, keep_bg: $("lBg").value === "1",
-    translator: $("lAi").value, deepl_key: $("lDeepl").value.trim(), insert: getIns("l") });
-  $("lDeepl").value = "";
-  if (r.error) { alert(r.error); return; }
-  if ($("lKey").value.trim()) setTimeout(() => loadVoices(true), 1500);
-  $("lKey").value = ""; $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; refresh(); setTimeout(goWork, 300);
+    translator: $("lAi").value, insert: getIns("l") });
+  if (r.error) { if (r.need_key) keyGate([r.need_key], "Локализация"); else alert(r.error); return; }
+  $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; refresh(); setTimeout(goWork, 300);
 }
 // ---------- «НЕ ЗАХОДИТЬ!!!» ----------
 function openNZ() { closeNZ(); $("nzAsk1").classList.add("show"); }
@@ -3779,6 +3935,7 @@ async function refresh() {
   try { st = await api("/api/state"); } catch (e) { return; }
   S = st;
   drawUpdate(st.update);
+  drawKeyHints();
   const ae = document.activeElement;
   if (!filledOnce || !(ae && ae.closest(".opts, details.more"))) { fillSettings(st.settings, st.has_key); filledOnce = true; }
   else $("keynote").style.display = (st.settings.ai && !st.has_key) ? "block" : "none";
