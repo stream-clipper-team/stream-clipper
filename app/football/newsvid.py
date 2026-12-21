@@ -1,0 +1,662 @@
+"""Новостной ролик v2 — монтаж «как у топовых спортивных новостных каналов».
+
+Что делает:
+• Сценарий разбит на сцены (их пишет ИИ, без ключа — программа сама): каждая сцена — своя картинка и своя мысль.
+• Визуал собирается отовсюду: все фото из статьи, фото из статей других сайтов про ту же новость, скриншот источника,
+  стоковое видео по теме (Pexels / Pixabay, если есть ключ), инфографика — крупная цифра, цитата, список фактов, «VS».
+• Смена кадра каждые 2–3 секунды (pattern interrupt), разные композиции (во весь экран / карточка / сплит),
+  переходы (вспышка, наезд, «свайп», глитч), тряска на ударных моментах, ключевое слово сцены крупно сверху,
+  субтитры по словам снизу, полоса прогресса, звук на каждую склейку.
+• Первая сцена — хук: самое сильное фото с резким наездом и заголовком; последняя — вопрос в комментарии.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import os
+import random
+import re
+import shutil
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import cv2
+import numpy as np
+
+from . import zalip
+
+W, H, FPS = 1080, 1920, 30
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"}
+VISUALS = ("photo", "stock", "headline", "number", "quote", "list", "versus")
+
+# ---------------------------------------------------------------- сбор картинок
+_BAD_IMG = re.compile(r"logo|icon|avatar|sprite|placeholder|banner|pixel|1x1|blank|author|favicon|emoji|ads?[/_.-]|"
+                      r"advert|promo|badge|flag|button|share|social|whatsapp|facebook|twitter|instagram|/svg|\.svg|\.gif", re.I)
+
+
+def image_urls(page_html, base, limit=10):
+    """Все крупные картинки статьи: og/twitter image + <img> из тела (srcset → самая большая)."""
+    out = []
+
+    def add(u):
+        u = html.unescape((u or "").strip())
+        if not u or u.startswith("data:"):
+            return
+        u = urllib.parse.urljoin(base, u)
+        if _BAD_IMG.search(u) or u in out:
+            return
+        out.append(u)
+    for prop in ("og:image", "twitter:image", "og:image:url"):
+        for m in re.finditer(r'<meta[^>]+(?:property|name)=["\']' + re.escape(prop) + r'["\'][^>]*content=["\']([^"\']+)', page_html, re.I):
+            add(m.group(1))
+    body = re.sub(r"<(script|style|noscript|nav|footer|header|aside)[^>]*>.*?</\1>", " ", page_html, flags=re.S | re.I)
+    for tag in re.findall(r"<img\b[^>]*>", body, re.I):
+        ss = re.search(r'(?:data-srcset|srcset)=["\']([^"\']+)', tag, re.I)
+        if ss:
+            best = max((p.strip().split(" ") for p in ss.group(1).split(",") if p.strip()),
+                       key=lambda p: int(re.sub(r"\D", "", p[1]) or 0) if len(p) > 1 else 0, default=None)
+            if best:
+                add(best[0])
+                continue
+        m = re.search(r'(?:data-src|data-lazy-src|data-original|src)=["\']([^"\']+)', tag, re.I)
+        if m:
+            w_ = re.search(r'width=["\']?(\d+)', tag)
+            if w_ and int(w_.group(1)) < 300:
+                continue
+            add(m.group(1))
+        if len(out) >= limit * 2:
+            break
+    return out[:limit * 2]
+
+
+def _download_img(url):
+    try:
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = r.read(8_000_000)
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return None
+        h, w = img.shape[:2]
+        if min(h, w) < 360 or not (0.45 < w / h < 2.4):
+            return None
+        return img
+    except Exception:
+        return None
+
+
+def _ahash(img):
+    g = cv2.cvtColor(cv2.resize(img, (16, 16), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return (g > g.mean()).flatten()
+
+
+def gather_photos(item, art_html, related_htmls=(), limit=8, log=print):
+    urls = image_urls(art_html or "", item.get("link") or "", limit)
+    for page, link in related_htmls:
+        urls += image_urls(page, link, 3)[:2]
+    urls = list(dict.fromkeys(urls))[:limit * 2]
+    if item.get("image") and item["image"] not in urls:
+        urls.insert(0, item["image"])
+    with ThreadPoolExecutor(6) as ex:
+        imgs = list(ex.map(_download_img, urls))
+    out, hashes = [], []
+    for im in imgs:
+        if im is None:
+            continue
+        h = _ahash(im)
+        if any(np.count_nonzero(h != x) < 30 for x in hashes):      # почти такая же картинка
+            continue
+        hashes.append(h)
+        out.append(im)
+        if len(out) >= limit:
+            break
+    log(f"Картинок для ролика: {len(out)}")
+    return out
+
+
+# ---------------------------------------------------------------- стоковое видео
+def stock_clips(queries, settings, cache_dir, n=4, log=print):
+    """Короткие вертикальные стоковые клипы по запросам сцен (Pexels → Pixabay). Без ключей — пусто."""
+    pk = (settings.get("pexels_key") or "").strip()
+    xk = (settings.get("pixabay_key") or "").strip()
+    if not (pk or xk) or not queries:
+        return []
+    os.makedirs(cache_dir, exist_ok=True)
+    out = []
+    for q in list(dict.fromkeys(q for q in queries if q))[: n + 2]:
+        if len(out) >= n:
+            break
+        try:
+            if pk:
+                url = "https://api.pexels.com/videos/search?" + urllib.parse.urlencode({"query": q, "per_page": 8, "orientation": "portrait"})
+                req = urllib.request.Request(url, headers={"Authorization": pk, "User-Agent": "ContentFarm/1.0"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                cands = []
+                for v in d.get("videos") or []:
+                    fs = [f for f in v.get("video_files") or [] if f.get("link") and (f.get("height") or 0) > (f.get("width") or 0)]
+                    fs.sort(key=lambda f: abs((f.get("width") or 0) - 720))
+                    if fs and 4 <= (v.get("duration") or 0) <= 60:
+                        cands.append(("px%s" % v["id"], fs[0]["link"]))
+            else:
+                url = "https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": xk, "q": q, "per_page": 8})
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ContentFarm/1.0"}), timeout=30) as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                cands = [("pb%s" % h["id"], (h.get("videos") or {}).get("small", {}).get("url") or (h.get("videos") or {}).get("medium", {}).get("url"))
+                         for h in d.get("hits") or [] if 4 <= (h.get("duration") or 0) <= 60]
+            for vid, link in cands[:3]:
+                if not link:
+                    continue
+                dst = os.path.join(cache_dir, vid + ".mp4")
+                if not os.path.isfile(dst):
+                    log(f"Стоковое видео «{q}»…")
+                    with urllib.request.urlopen(urllib.request.Request(link, headers={"User-Agent": "ContentFarm/1.0"}), timeout=90) as r, \
+                            open(dst + ".part", "wb") as f:
+                        shutil.copyfileobj(r, f)
+                    os.replace(dst + ".part", dst)
+                if dst not in out:
+                    out.append(dst)
+                    break
+        except Exception as e:
+            log(f"Сток «{q}» не нашёлся: {e}")
+    return out
+
+
+class Clip:
+    """Чтение стокового клипа кадр за кадром, сразу под 1080×1920."""
+
+    def __init__(self, path, seed=0):
+        self.cap = cv2.VideoCapture(path)
+        n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if n > 90:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, random.Random(seed).randint(0, max(0, n - 90)))
+        self.last = None
+
+    def frame(self):
+        ok, f = self.cap.read()
+        if not ok:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            ok, f = self.cap.read()
+        if ok:
+            self.last = cover(f, W, H)
+        return self.last
+
+    def close(self):
+        self.cap.release()
+
+
+# ---------------------------------------------------------------- картинка
+def cover(img, w, h, z=1.0, fx=0.5, fy=0.5):
+    ih, iw = img.shape[:2]
+    s = max(w / iw, h / ih) * z
+    nw, nh = int(iw * s + 1), int(ih * s + 1)
+    r = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR if s > 1 else cv2.INTER_AREA)
+    x0 = int((nw - w) * fx)
+    y0 = int((nh - h) * fy)
+    return r[y0:y0 + h, x0:x0 + w]
+
+
+def grade(img):
+    """Контраст + насыщенность + виньетка — фото выглядят «как в эфире»."""
+    f = img.astype(np.float32)
+    f = (f - 128) * 1.12 + 128 + 4
+    hsv = cv2.cvtColor(np.clip(f, 0, 255).astype(np.uint8), cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[..., 1] *= 1.15
+    out = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
+    return zalip.vignette(out)
+
+
+def ken(big, t01, mode):
+    """Плавное движение камеры по заранее увеличенной картинке big (на 18% больше кадра)."""
+    bh, bw = big.shape[:2]
+    if mode == "in":
+        z = 1.0 + 0.10 * t01
+        fx = fy = 0.5
+    elif mode == "out":
+        z = 1.10 - 0.10 * t01
+        fx = fy = 0.5
+    elif mode == "left":
+        z, fx, fy = 1.0, 0.85 - 0.7 * t01, 0.5
+    else:
+        z, fx, fy = 1.0, 0.15 + 0.7 * t01, 0.5
+    cw, ch = W / z, H / z
+    sx = (bw - cw) * fx
+    sy = (bh - ch) * fy
+    M = np.float32([[z, 0, -sx * z], [0, z, -sy * z]])
+    return cv2.warpAffine(big, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def round_mask(w, h, r=30):
+    m = np.zeros((h, w), np.uint8)
+    cv2.rectangle(m, (r, 0), (w - r, h), 255, -1)
+    cv2.rectangle(m, (0, r), (w, h - r), 255, -1)
+    for cx, cy in ((r, r), (w - r, r), (r, h - r), (w - r, h - r)):
+        cv2.circle(m, (cx, cy), r, 255, -1, cv2.LINE_AA)
+    return m
+
+
+def paste(dst, src, mask, x, y, shadow=True):
+    h, w = src.shape[:2]
+    if shadow:
+        sh = np.zeros((H // 4, W // 4), np.uint8)
+        cv2.rectangle(sh, ((x + 10) // 4, (y + 22) // 4), ((x + w + 10) // 4, (y + h + 22) // 4), 255, -1)
+        sh = cv2.resize(cv2.GaussianBlur(sh, (0, 0), 6), (W, H))
+        dst[:] = (dst * (1 - sh[..., None] / 255.0 * 0.55)).astype(np.uint8)
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0:
+        return
+    s = src[y0 - y:y1 - y, x0 - x:x1 - x]
+    m = (mask[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.float32) / 255)[..., None]
+    d = dst[y0:y1, x0:x1]
+    dst[y0:y1, x0:x1] = (s * m + d * (1 - m)).astype(np.uint8)
+
+
+def blur_bg(img):
+    b = cover(img, W // 4, H // 4)
+    b = cv2.GaussianBlur(b, (0, 0), 6)
+    b = cv2.resize(b, (W, H))
+    return (b.astype(np.float32) * 0.45).astype(np.uint8)
+
+
+def bottom_shade(img):
+    """Тень снизу и сверху, чтобы субтитры и надписи читались на любом фото."""
+    global _SHADE
+    if _SHADE is None:
+        y = np.linspace(0, 1, H, dtype=np.float32)
+        a = np.clip((y - 0.55) / 0.45, 0, 1) ** 1.4 * 0.78 + np.clip((0.22 - y) / 0.22, 0, 1) * 0.45
+        _SHADE = (1 - a)[:, None, None]
+    return (img * _SHADE).astype(np.uint8)
+
+
+_SHADE = None
+
+
+# ---------------------------------------------------------------- сцены
+def auto_scenes(sc, has_shot, n_photos, sport="football"):
+    """Сцены без ИИ: каждое предложение — сцена, визуал чередуется."""
+    text = (sc.get("script") or "").strip()
+    sents = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
+    merged = []
+    for s in sents:
+        if merged and len(merged[-1].split()) < 6:
+            merged[-1] += " " + s
+        else:
+            merged.append(s)
+    while len(merged) > 9:
+        i = min(range(len(merged) - 1), key=lambda k: len(merged[k].split()) + len(merged[k + 1].split()))
+        merged[i:i + 2] = [merged[i] + " " + merged[i + 1]]
+    scenes = []
+    num = (sc.get("number") or {}).get("value") or ""
+    q = (sc.get("quote") or "").strip()
+    facts = sc.get("facts") or []
+    cycle = ["photo", "stock", "photo"]
+    for i, s in enumerate(merged):
+        if i == 0:
+            v = "photo"
+        elif i == 1 and has_shot:
+            v = "headline"
+        elif i == len(merged) - 1:
+            v = "photo"
+        elif num and re.search(r"\d", s) and not any(x["visual"] == "number" for x in scenes):
+            v = "number"
+        elif q and not any(x["visual"] == "quote" for x in scenes) and i >= 2:
+            v = "quote"
+        elif facts and not any(x["visual"] == "list" for x in scenes) and i >= 3:
+            v = "list"
+        else:
+            v = cycle[i % len(cycle)]
+        scenes.append({"text": s, "visual": v, "caption": "", "items": facts[:3] if v == "list" else []})
+    q_stock = {"fights": ["boxing gloves close up", "mma fighter training", "boxing ring lights", "punching bag training"],
+               "football": ["football stadium night", "soccer ball grass", "football fans stadium", "soccer training"]}[sport]
+    k = 0
+    for s in scenes:
+        if s["visual"] == "stock":
+            s["query"] = q_stock[k % len(q_stock)]
+            k += 1
+    return scenes
+
+
+def clean_scenes(sc, has_shot, sport):
+    """Проверка сцен от ИИ; если что-то не так — собираем сами."""
+    raw = sc.get("scenes")
+    ok = []
+    if isinstance(raw, list):
+        for s in raw:
+            if not isinstance(s, dict) or not str(s.get("text") or "").strip():
+                continue
+            v = s.get("visual") if s.get("visual") in VISUALS else "photo"
+            if v == "headline" and not has_shot:
+                v = "photo"
+            items = [str(x)[:40] for x in (s.get("items") or []) if str(x).strip()][:3]
+            if v in ("list", "versus") and len(items) < 2:
+                v = "photo"
+            if v == "number" and not str(s.get("value") or "").strip():
+                v = "photo"
+            ok.append({"text": str(s["text"]).strip(), "visual": v, "caption": str(s.get("caption") or "").upper()[:28],
+                       "query": str(s.get("query") or "")[:60], "value": str(s.get("value") or "")[:14],
+                       "label": str(s.get("label") or "")[:34], "items": items, "by": str(s.get("by") or "")[:40]})
+    if len(ok) >= 4:
+        sc["script"] = " ".join(s["text"] for s in ok)
+        sc["hook_line"] = ok[0]["text"]
+        return ok
+    return auto_scenes(sc, has_shot, 0, sport)
+
+
+def scene_times(scenes, words, lead, total_voice):
+    """Начало/конец каждой сцены по таймингу слов озвучки."""
+    counts = [max(1, len(s["text"].split())) for s in scenes]
+    n = len(words)
+    tot = sum(counts)
+    starts, acc = [], 0
+    for c in counts:
+        idx = min(n - 1, int(round(acc * n / tot))) if n else 0
+        starts.append(0.0 if not starts else (words[idx]["start"] + lead if n else total_voice * acc / tot))
+        acc += c
+    ends = starts[1:] + [lead + total_voice]
+    return list(zip(starts, ends))
+
+
+# ---------------------------------------------------------------- переходы
+def fx_transition(img, kind, e):
+    """e: 0 → 1 за первые ~0.18 с после склейки."""
+    if kind == "flash":
+        return cv2.add(img, (int(110 * (1 - e)),) * 3 + (0,))
+    if kind == "punch":
+        s = 1.14 - 0.14 * e
+        return cover(img, W, H, s)
+    if kind == "whip":
+        dx = int((1 - e) ** 2 * W * 0.28)
+        k = max(1, int(60 * (1 - e)))
+        out = cv2.blur(img, (k | 1, 1)) if k > 2 else img
+        M = np.float32([[1, 0, dx], [0, 1, 0]])
+        return cv2.warpAffine(out, M, (W, H), borderMode=cv2.BORDER_REFLECT)
+    if kind == "glitch":
+        d = int(18 * (1 - e))
+        if d < 2:
+            return img
+        b, g, r = cv2.split(img)
+        r = np.roll(r, d, axis=1)
+        b = np.roll(b, -d, axis=1)
+        out = cv2.merge([b, g, r])
+        y = random.randint(0, H - 200)
+        out[y:y + 60] = np.roll(out[y:y + 60], d * 3, axis=1)
+        return out
+    return img
+
+
+def shake(img, amp):
+    if amp < 0.5:
+        return img
+    dx, dy = random.uniform(-amp, amp), random.uniform(-amp, amp)
+    M = np.float32([[1.02, 0, dx - W * 0.01], [0, 1.02, dy - H * 0.01]])
+    return cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REFLECT)
+
+
+# ---------------------------------------------------------------- ролик
+STYLES = [
+    "Style: Tag,Montserrat Black,54,&H00FFFFFF,&H00FFFFFF,&H001E1ED8,&H001E1ED8,0,0,0,0,100,100,3,0,3,18,0,5,10,10,10,1",
+    "Style: HookBig,Montserrat Black,112,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,6,5,60,60,10,1",
+    "Style: Key,Montserrat Black,70,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,1,0,3,22,0,5,70,70,10,1",
+    "Style: Pill,Montserrat ExtraBold,32,&H00FFFFFF,&H00FFFFFF,&H00141414,&H00141414,0,0,0,0,100,100,1,0,3,12,0,8,60,60,60,1",
+    "Style: Num,Montserrat Black,190,&H0000D7FF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,10,7,5,40,40,10,1",
+    "Style: Lab,Montserrat ExtraBold,54,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,5,80,80,10,1",
+    "Style: Quote,Montserrat Black,70,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,6,3,5,90,90,10,1",
+    "Style: QMark,Montserrat Black,280,&H0000D7FF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,10,10,10,1",
+    "Style: Fact,Montserrat ExtraBold,54,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,0,0,3,20,0,5,90,90,10,1",
+    "Style: VS,Montserrat Black,170,&H0000D7FF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,6,5,10,10,10,1",
+    "Style: VName,Montserrat Black,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,7,4,5,20,20,10,1",
+    "Style: Cap,Montserrat Black,74,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,4,2,60,60,300,1",
+    "Style: Ask,Montserrat Black,96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,5,5,70,70,10,1",
+]
+
+
+def render(item, sc, out_path, lang, tmp, photos, shot_img, clips, words, vclip, vdur, settings, karaoke, sfx,
+           rng, progress):
+    prog = progress
+    lead = 0.15
+    tail = 1.4
+    total = max(12.0, lead + vdur + tail)
+    scenes = sc["scenes"]
+    times = scene_times(scenes, words, lead, vdur)
+    theme = rng.choice(zalip.THEMES)
+
+    # ---------- ассеты ----------
+    pool = [grade(p) for p in photos]
+    if shot_img is not None:
+        top = shot_img[: int(shot_img.shape[1] * 1.05)]
+        cw = 960
+        s_ = cw / top.shape[1]
+        shot_card = cv2.resize(top, (cw, int(top.shape[0] * s_)), interpolation=cv2.INTER_AREA)[:1000]
+        if not pool:
+            pool = [grade(shot_img[: int(shot_img.shape[1] * 1.4)])]
+    else:
+        shot_card = None
+    if not pool:
+        base = np.zeros((H, W, 3), np.uint8)
+        base[:] = theme["bg1"]
+        pool = [base]
+    bigs = [cover(p, int(W * 1.18), int(H * 1.18)) for p in pool]       # для плавного движения камеры
+    blurs = [blur_bg(p) for p in pool]
+    cards = []
+    for p in pool:
+        c = cover(p, 960, 760 if p.shape[1] >= p.shape[0] else 1100)
+        cards.append((c, round_mask(c.shape[1], c.shape[0])))
+    readers = {}
+
+    # ---------- кадры по сценам: каждые ~2.4 с новая картинка ----------
+    shots = []          # (t0, t1, kind, asset_index, mode, scene_index)
+    pi = si = 0
+    comp_cycle = ["full", "card", "full", "split"] if len(pool) > 1 else ["full", "card"]
+    ci = 0
+    for k, (s, (a, b)) in enumerate(zip(scenes, times)):
+        v = s["visual"]
+        if k == 0:
+            shots.append((a, b, "hook", 0, "out", k))
+            pi = 1
+            continue
+        if v in ("number", "quote", "list", "versus", "headline"):
+            shots.append((a, b, v, pi % len(pool), rng.choice(["in", "left", "right"]), k))
+            pi += 1
+            continue
+        n = max(1, int(round((b - a) / 1.9)))
+        for j in range(n):
+            t0, t1 = a + (b - a) * j / n, a + (b - a) * (j + 1) / n
+            if v == "stock" and clips and (j % 2 == 0 or len(pool) < 2):
+                shots.append((t0, t1, "stock", si % len(clips), "", k))
+                si += 1
+            else:
+                comp = comp_cycle[ci % len(comp_cycle)]
+                ci += 1
+                shots.append((t0, t1, comp, pi % len(pool), rng.choice(["in", "out", "left", "right"]), k))
+                pi += 1
+    cuts = [s_[0] for s_ in shots[1:]]
+    trans = {c: rng.choice(["flash", "punch", "whip", "glitch", "punch", "whip"]) for c in cuts}
+    end_t = max(times[-1][0], lead + vdur - 2.2)       # вопрос на экране — последние ~2 с голоса и хвост
+
+    # ---------- надписи (ASS) ----------
+    ts, es = zalip._ts, zalip._esc
+    L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
+         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+         *STYLES, "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+
+    def ev(a_, b_, st, txt, layer=0):
+        L.append(f"Dialogue: {layer},{ts(a_)},{ts(b_)},{st},,0,0,0,,{txt}")
+    pop = "\\t(0,140,\\fscx120\\fscy120)\\t(140,320,\\fscx100\\fscy100)"
+    h0, h1 = times[0]
+    ev(0, h1, "Tag", f"{{\\pos(540,620){pop}}}{es(sc['tag'])}", 3)
+    hook = sc.get("hook") or ""
+    hs = 118 if len(hook) <= 18 else 100 if len(hook) <= 30 else 84
+    ev(0.05, h1, "HookBig", f"{{\\pos(540,900)\\fs{hs}{pop}}}{es(hook)}", 3)
+    src_w = {"pl": "Źródło", "ru": "Источник", "en": "Source"}.get(lang, "Fonte")
+    ev(h1, total, "Pill", f"{{\\pos(540,175)\\fad(150,0)}}{es(sc['tag'])} · {src_w}: {es(item['source'])}", 2)
+    shake_at = [0.0]
+    for k, (s, (a, b)) in enumerate(zip(scenes, times)):
+        if k == 0:
+            continue
+        v = s["visual"]
+        if s.get("caption") and v in ("photo", "stock", "headline") and k < len(scenes) - 1:
+            ky = 1420 if v == "headline" else 400
+            ev(a + 0.05, min(b, a + 2.6), "Key", f"{{\\pos(540,{ky}){pop}}}{es(s['caption'])}", 3)
+        if v == "number":
+            val = s.get("value") or (sc.get("number") or {}).get("value") or ""
+            m = re.search(r"\d[\d.,]*", val)
+            if m and len(m.group(0)) <= 6:
+                raw = m.group(0)
+                try:
+                    target = float(raw.replace(".", "").replace(",", ".")) if "," in raw or raw.count(".") > 1 else float(raw)
+                except ValueError:
+                    target = None
+                if target:
+                    for i in range(10):
+                        vv = target * (i + 1) / 10
+                        shown = (f"{vv:.0f}" if target >= 10 or float(target).is_integer() else f"{vv:.1f}")
+                        ev(a + i * 0.05, a + (i + 1) * 0.05, "Num", f"{{\\pos(540,820)}}{es(val.replace(raw, shown))}", 3)
+                    ev(a + 0.5, b, "Num", f"{{\\pos(540,820)\\t(0,120,\\fscx115\\fscy115)\\t(120,300,\\fscx100\\fscy100)}}{es(val)}", 3)
+                    shake_at.append(a + 0.5)
+                else:
+                    ev(a, b, "Num", f"{{\\pos(540,820){pop}}}{es(val)}", 3)
+            else:
+                ev(a, b, "Num", f"{{\\pos(540,820)\\fs120{pop}}}{es(val)}", 3)
+            lab = s.get("label") or (sc.get("number") or {}).get("label") or ""
+            if lab:
+                ev(a + 0.4, b, "Lab", f"{{\\pos(540,1010)\\fad(150,0)}}{es(lab.upper())}", 3)
+        elif v == "quote":
+            qt = (sc.get("quote") or s["text"]).strip()
+            ev(a, b, "QMark", f"{{\\pos(190,560)\\fad(120,0)}}“", 3)
+            ev(a + 0.1, b, "Quote", f"{{\\pos(540,800)\\fad(150,0)\\fs{70 if len(qt) < 70 else 58}}}{es(qt)}", 3)
+            by = s.get("by") or sc.get("quote_by") or ""
+            if by:
+                ev(a + 0.4, b, "Lab", f"{{\\pos(540,1090)\\fad(150,0)}}— {es(by)}", 3)
+        elif v == "list":
+            n_ = len(s["items"])
+            per = (b - a) / n_
+            for j, it in enumerate(s["items"]):
+                ev(a + j * per, b, "Fact", f"{{\\move(780,{560 + j * 170},540,{560 + j * 170},0,200)\\fad(80,0)}}{es(it)}", 3)
+        elif v == "versus":
+            n1, n2 = s["items"][:2]
+            ev(a, b, "VName", f"{{\\pos(540,520)\\fad(120,0)}}{es(n1.upper())}", 3)
+            ev(a + 0.15, b, "VS", f"{{\\pos(540,850){pop}}}VS", 4)
+            ev(a + 0.3, b, "VName", f"{{\\pos(540,1180)\\fad(120,0)}}{es(n2.upper())}", 3)
+            shake_at.append(a + 0.15)
+    for a_, b_, txt in karaoke:
+        ev(a_, b_, "Cap", txt, 1)
+    question = (sc.get("question") or {"pl": "Co o tym myślisz?"}.get(lang, "O que você acha?")).upper()
+    ev(end_t, total, "Ask", f"{{\\pos(540,800){pop}}}{es(question)}", 4)
+    cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ"}.get(lang, "")
+    ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)
+    zalip.copy_fonts(tmp)
+    with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+
+    # ---------- звук ----------
+    SR = zalip.SR
+    bed = zalip.synth_audio([], total, rng, [], total + 10, True) * 0.15
+    mix = np.zeros(int((total + 1) * SR), np.float32)
+    mix[:min(len(mix), len(bed))] += bed[:len(mix)]
+
+    def put(t0, sig, g=1.0):
+        i = int(t0 * SR)
+        j = min(len(mix), i + len(sig))
+        if i < j:
+            mix[i:j] += sig[: j - i] * g
+    whoosh, boom = sfx
+    put(0.0, boom(SR), 0.9)
+    for i_, c in enumerate(cuts):
+        put(max(0, c - 0.1), whoosh(SR, seed=i_), 0.42 if trans[c] != "punch" else 0.3)
+        if trans[c] == "punch":
+            put(c, boom(SR, 0.35), 0.35)
+    for t_ in shake_at[1:]:
+        put(t_, boom(SR, 0.6), 0.5)
+    put(end_t - 0.1, whoosh(SR, seed=99), 0.55)
+    if vclip is not None:
+        put(lead, vclip, 1.0)
+    mix = mix[: int(total * SR)]
+    mix = mix / (np.max(np.abs(mix)) or 1) * 0.92
+    zalip.write_wav(os.path.join(tmp, "a.wav"), mix)
+
+    # ---------- рендер ----------
+    prog("Монтаж…", 0.45)
+    p = zalip._ffmpeg_writer(out_path, tmp, FPS, "a.wav", W, H, settings.get("quality", "std"))
+    n = int(total * FPS)
+    sh_i = 0
+    try:
+        for fi in range(n):
+            t = fi / FPS
+            while sh_i + 1 < len(shots) and t >= shots[sh_i + 1][0]:
+                sh_i += 1
+            t0, t1, kind, ai, mode, sk = shots[sh_i]
+            lt = min(1.0, max(0.0, (t - t0) / max(0.05, t1 - t0)))
+            if t >= end_t:                                 # финал: вопрос
+                img = ken(bigs[ai], min(1, lt * 0.5), "in")
+                img = (img * 0.45).astype(np.uint8)
+            elif kind == "hook":
+                e = min(1.0, t / 0.35)
+                z = 1.30 - 0.30 * (1 - (1 - e) ** 3)
+                img = cover(pool[0], W, H, z + 0.04 * lt)
+                img = (img * 0.62).astype(np.uint8)
+                img = shake(img, 14 * max(0.0, 1 - t / 0.5))
+            elif kind == "stock":
+                key = (ai, round(t0, 2))
+                if key not in readers:
+                    for k_ in list(readers):
+                        readers.pop(k_).close()
+                    readers[key] = Clip(clips[ai], seed=int(t0 * 10))
+                fr = readers[key].frame()
+                img = grade(fr) if fr is not None else ken(bigs[ai % len(bigs)], lt, "in")
+            elif kind == "full":
+                img = ken(bigs[ai], lt, mode)
+            elif kind == "card":
+                img = blurs[ai].copy()
+                c, m = cards[ai]
+                cz = cover(c, c.shape[1], c.shape[0], 1.0 + 0.06 * lt)
+                paste(img, cz, m, (W - c.shape[1]) // 2, 300 + (1250 - c.shape[0]) // 2)
+            elif kind == "split":
+                a1, a2 = pool[ai], pool[(ai + 1) % len(pool)]
+                img = np.vstack([cover(a1, W, H // 2, 1.0 + 0.06 * lt), cover(a2, W, H - H // 2, 1.06 - 0.06 * lt)])
+                cv2.rectangle(img, (0, H // 2 - 4), (W, H // 2 + 4), theme["glow"], -1)
+            elif kind == "headline" and shot_card is not None:
+                img = blurs[ai].copy()
+                cz = cover(shot_card, shot_card.shape[1], shot_card.shape[0], 1.0 + 0.10 * lt, 0.5, 0.0)
+                paste(img, cz, round_mask(cz.shape[1], cz.shape[0]), (W - cz.shape[1]) // 2, 300)
+                hy = 300
+                bw_ = int(cz.shape[1] * min(1.0, lt * 2.5))
+                ov = img.copy()
+                cv2.rectangle(ov, ((W - cz.shape[1]) // 2, hy + 40), ((W - cz.shape[1]) // 2 + bw_, hy + 210), (0, 215, 255), -1)
+                img = cv2.addWeighted(ov, 0.22, img, 0.78, 0)
+            else:                                          # инфографика: тёмный фон из фото
+                img = ken(bigs[ai], lt, mode)
+                img = (img * 0.38).astype(np.uint8)
+                if kind == "versus":
+                    cv2.line(img, (0, 1000), (W, 700), theme["glow"], 6, cv2.LINE_AA)
+            if kind not in ("number", "quote", "list", "versus") and t < end_t:
+                img = bottom_shade(img)
+            for c in cuts:                                 # переход на склейке
+                if c <= t < c + 0.18:
+                    img = fx_transition(img, trans[c], (t - c) / 0.18)
+                    break
+            for s_t in shake_at[1:]:
+                if s_t <= t < s_t + 0.3:
+                    img = shake(img, 12 * (1 - (t - s_t) / 0.3))
+            cv2.rectangle(img, (0, 0), (int(W * t / total), 10), theme["glow"], -1)
+            p.stdin.write(np.ascontiguousarray(img).tobytes())
+            if fi % 30 == 0:
+                prog(f"Рендер новости: {int(100 * fi / n)}%", 0.45 + 0.53 * fi / n)
+        p.stdin.close()
+        err = p.stderr.read()
+        p.wait()
+    except BrokenPipeError:
+        err = p.stderr.read()
+        p.wait()
+    except BaseException:
+        p.kill()
+        p.wait()
+        raise
+    finally:
+        for r in readers.values():
+            r.close()
+    if p.returncode != 0:
+        raise RuntimeError("ffmpeg: " + err.decode("utf-8", "replace")[-400:])
+    return total, len(shots)

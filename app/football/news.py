@@ -181,7 +181,7 @@ def read_article(url):
             r"termos de uso|privacidade|receba |clique aqui|siga o |baixe o app|whatsapp|telegram|leia também|leia mais")
     paras = [p for p in paras if len(p) > 60 and not re.search(junk, p, re.I)]
     return {"title": meta("og:title"), "description": meta("og:description"), "image": meta("og:image"),
-            "site": meta("og:site_name"), "text": "\n".join(paras)[:5000]}
+            "site": meta("og:site_name"), "text": "\n".join(paras)[:5000], "html": raw[:800000]}
 
 
 def find_browser():
@@ -285,6 +285,25 @@ co może się teraz wydarzyć → pytanie, które dzieli komentujących. Każde 
 i bez powtarzania tytułu. Tytuł posta ma budzić ciekawość, ale nie kłamać.
 """
 
+SCENES_SPEC = """
+
+VIDEO EDITING (very important — the video must feel like a top sports-news channel, a new picture every 2-3 seconds):
+In the SAME JSON add the key "scenes": 6-9 scenes that split the voice-over into visual beats.
+The scene texts joined with spaces must be EXACTLY the "script". Each scene:
+{{"text": "exact part of the script (1-2 short sentences)",
+  "visual": "photo" (news photos) | "stock" (stock video b-roll) | "headline" (screenshot of the source article) |
+            "number" (huge animated number) | "quote" (real quote on screen) | "list" (2-3 short facts) | "versus" (two names face to face),
+  "caption": "2-4 words IN CAPITALS in {lang_name} — the key idea of this beat, shown big on screen (empty for number/quote/list/versus)",
+  "query": "only for stock: 2-4 English words for stock footage that LITERALLY shows this beat (e.g. 'boxing gloves close up',
+            'stadium crowd night', 'press conference microphones', 'hospital corridor'); never people's names",
+  "value": "for number: the number with unit, e.g. '€ 60 MI', '3 KO', '10-0'", "label": "for number: what it is, max 30 chars",
+  "items": ["for list: 2-3 facts max 32 chars each", "for versus: exactly 2 names"], "by": "for quote: who said it"}}
+Rules: scene 1 = hook_line, visual "photo". Use "headline" once, where the source is cited. Use "number"/"quote" only with
+real data from the text or your search. Never the same visual 3 times in a row; use "stock" 1-3 times when it fits.
+Around the middle one scene must re-hook ("Mas tem um detalhe..." / "Ale jest jeden szczegół..."). The last scene = the question.
+Total script 75-100 words (about 28-35 seconds), short spoken sentences, every sentence adds a new fact.
+"""
+
 TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE", "NOCAUTE", "CINTURÃO"]
 TAGS_PL = ["PILNE", "OFICJALNIE", "HIT", "SKANDAL", "NOKAUT", "WALKA", "GALA", "SENSACJA"]
 
@@ -378,10 +397,11 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
             lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])
         deep = DEEP_PL if g["lang"] == "pl" else DEEP_PT
         js = None
+        prompt += SCENES_SPEC.format(lang_name=g.get("lang_name", g["lang"]))
         for searches in (2, 0):      # сначала с поиском контекста в интернете, если не вышло — по одной статье
             try:
                 from fights.agent import ask
-                js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=1800)
+                js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=3500)
                 if js:
                     break
             except Exception as e:  # без ИИ — запасной вариант ниже
@@ -538,36 +558,55 @@ def _shadowed(img, card, x, y, mask):
 
 
 def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed=None, tmp_keep=None):
-    """Новостной ролик по формуле вирусных спортивных шортсов:
-    0–2.5 с — экран-хук (красная плашка + манчет капсом, удар), дальше смена картинки каждые 2–4 с:
-    скриншот источника, крупная цифра, цитата, факты; субтитры с подсветкой слова; в конце вопрос в комментарии."""
+    """Новостной ролик v2 (см. football/newsvid.py): сцены, много картинок и стоков, смена кадра каждые 2–3 с,
+    переходы, ключевые слова, субтитры по словам, хук в начале и вопрос в конце."""
+    from . import newsvid as NV
     settings = settings or {}
     prog = progress or (lambda *_: None)
     rng = random.Random(seed)
     tmp = tempfile.mkdtemp(prefix="news_")
+    sport = "fights" if GEOS[geo].get("sport") == "fights" else "football"
     try:
         prog("Читаю статью…", 0.05)
         try:
             art = read_article(item["link"])
         except Exception:
-            art = {"title": item["title"], "description": item.get("summary", ""), "image": item.get("image"), "text": ""}
-        prog("Скриншот источника…", 0.12)
+            art = {"title": item["title"], "description": item.get("summary", ""), "image": item.get("image"), "text": "", "html": ""}
+        prog("Скриншот источника…", 0.1)
         shot = os.path.join(tmp, "shot.png")
         has_shot = screenshot(item["link"], shot)
-        photo = None
-        img_url = art.get("image") or item.get("image")
-        if img_url and settings.get("news_photo", True):
+        shot_img = cv2.imread(shot) if has_shot else None
+        has_shot = shot_img is not None
+
+        prog("Собираю фото из статьи и похожих новостей…", 0.14)
+        related = []
+        for link in (item.get("also") or [])[:2]:
             try:
-                photo = cv2.imdecode(np.frombuffer(_get(img_url), np.uint8), cv2.IMREAD_COLOR)
+                related.append((_get(link, timeout=15).decode("utf-8", "replace")[:800000], link))
             except Exception:
-                photo = None
+                pass
+        photos = NV.gather_photos(dict(item, image=art.get("image") or item.get("image")), art.get("html") or "", related,
+                                  limit=8, log=lambda m: prog(m)) if settings.get("news_photo", True) else []
+
         prog("Агент пишет сценарий…", 0.2)
         sc = write_script(item, art, geo, (settings.get("api_key") or "").strip() or None)
+        sc["scenes"] = NV.clean_scenes(sc, has_shot, sport)
         lang = GEOS[geo]["lang"]
+
+        clips = []
+        queries = [s_.get("query") for s_ in sc["scenes"] if s_["visual"] == "stock" and s_.get("query")]
+        if queries:
+            prog("Ищу стоковое видео…", 0.25)
+            cache = os.path.join(settings.get("_data_dir") or tmp, "football", "broll_cache")
+            clips = NV.stock_clips(queries, settings, cache, n=min(4, len(queries)), log=lambda m: prog(m))
+        if not clips:                       # без стоков — эти сцены собираем из фото
+            for s_ in sc["scenes"]:
+                if s_["visual"] == "stock":
+                    s_["visual"] = "photo"
 
         from . import voice as VC
         cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
-        vclip, words, vdur = None, [], 0.0
+        vclip, words = None, []
         if cfg:
             prog("Озвучка…", 0.3)
             try:
@@ -576,230 +615,18 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
                 raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
             vdur = words[-1]["end"] if words else len(vclip) / VC.SR
         if vclip is None:
-            vdur = max(16.0, min(32.0, len(sc["script"].split()) / 2.7))
+            vdur = max(16.0, min(36.0, len(sc["script"].split()) / 2.7))
             words = _est_words(sc["script"], vdur)
         lead = 0.15
-        end_len = 3.2
-        total = lead + vdur + 1.2
-        total = max(total, 12.0)
-
-        # ---------- картинки ----------
-        W, H = 1080, 1920
-        shot_img = cv2.imread(shot) if has_shot else None
-        base = shot_img if shot_img is not None else photo
-        if base is None:
-            base = np.full((1200, 1080, 3), (60, 40, 30), np.uint8)
-        theme = rng.choice(zalip.THEMES)
-        bgb = _fit(base, W, H)
-        bgb = cv2.GaussianBlur(bgb[::4, ::4], (0, 0), 7)
-        bgb = cv2.resize(bgb, (W, H))
-        bgb = cv2.addWeighted((bgb.astype(np.float32) * 0.5).astype(np.uint8), 0.75, np.full_like(bgb, theme["bg1"]), 0.25, 0)
-        bgb = zalip.vignette(bgb)
-        bg_dark = (bgb.astype(np.float32) * 0.72).astype(np.uint8)
-
-        cw = 960
-        cards = {}
-        if shot_img is not None:
-            top = shot_img[: int(shot_img.shape[1] * 1.0)]
-            s_ = cw / top.shape[1]
-            top = cv2.resize(top, (cw, int(top.shape[0] * s_)), interpolation=cv2.INTER_AREA)[:860]
-            cards["shot"] = top
-            # второй ракурс: крупно верхняя часть страницы (заголовок)
-            hh = max(200, int(top.shape[0] * 0.55))
-            crop = top[:hh, 40:cw - 40]
-            cards["shot2"] = cv2.resize(crop, (cw, int(crop.shape[0] * cw / crop.shape[1])), interpolation=cv2.INTER_CUBIC)[:760]
-        if photo is not None:
-            cards["photo"] = _fit(photo, cw, int(cw * 0.75))
-        masks = {k: _round_card(v) for k, v in cards.items()}
-
-        # ---------- сценарий кадров (биты) ----------
-        hook_end = lead + min(3.0, max(2.0, next((w["end"] for i, w in enumerate(words) if i >= min(9, len(words) - 1)), 2.4)))
-        t_end_card = total - end_len
-        beats = []
+        karaoke = _karaoke(words, lead)
+        total, n_shots = NV.render(item, sc, out_path, lang, tmp, photos, shot_img, clips, words, vclip, vdur, settings,
+                                   karaoke, (_sfx_whoosh, _sfx_boom), rng, prog)
         num = (sc.get("number") or {}).get("value") or ""
-        q = (sc.get("quote") or "").strip()
-        order = ["shot"] if "shot" in cards else (["photo"] if "photo" in cards else [])
-        if num:
-            order.append("number")
-        if "photo" in cards and "photo" not in order:
-            order.append("photo")
-        if q:
-            order.append("quote")
-        if "shot2" in cards:
-            order.append("shot2")
-        if sc.get("facts"):
-            order.append("facts")
-        if not order:
-            order = ["facts"]
-        span = t_end_card - hook_end
-        n_beats = max(len(order), int(span / 3.2))
-        vis = [k for k in ("shot", "photo", "shot2") if k in cards] or ["facts"]
-        seq = order + [vis[i % len(vis)] for i in range(max(0, n_beats - len(order)))]
-        for i in range(1, len(seq)):  # не два одинаковых подряд
-            if seq[i] == seq[i - 1] and len(vis) > 1:
-                seq[i] = vis[(vis.index(seq[i]) + 1) % len(vis)] if seq[i] in vis else seq[i]
-        # не ставим подряд одинаковые и не повторяем цифру/цитату чаще одного раза за цикл
-        dur = span / len(seq)
-        t = hook_end
-        for k in seq:
-            beats.append((t, t + dur, k))
-            t += dur
-
-        # ---------- текст (ASS) ----------
-        ts, es = zalip._ts, zalip._esc
-        L = ["[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n",
-             "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-             "Style: Tag,Montserrat Black,54,&H00FFFFFF,&H00FFFFFF,&H001E1ED8,&H001E1ED8,0,0,0,0,100,100,3,0,3,18,0,5,10,10,10,1",
-             "Style: HookBig,Montserrat Black,112,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,5,5,60,60,10,1",
-             "Style: Pill,Montserrat ExtraBold,32,&H00FFFFFF,&H00FFFFFF,&H00141414,&H00141414,0,0,0,0,100,100,1,0,3,12,0,8,60,60,60,1",
-             "Style: Num,Montserrat Black,170,&H0000D7FF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,9,6,5,40,40,10,1",
-             "Style: Lab,Montserrat ExtraBold,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,3,5,80,80,10,1",
-             "Style: Quote,Montserrat Black,72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,5,3,5,90,90,10,1",
-             "Style: QMark,Montserrat Black,260,&H0000D7FF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,10,10,10,1",
-             "Style: Fact,Montserrat ExtraBold,52,&H00101010,&H00FFFFFF,&H0000D7FF,&H0000D7FF,0,0,0,0,100,100,0,0,3,20,0,5,90,90,10,1",
-             "Style: Cap,Montserrat Black,72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,4,2,60,60,300,1",
-             "Style: Ask,Montserrat Black,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,8,5,5,70,70,10,1",
-             "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-
-        def ev(a_, b_, st, txt, layer=0):
-            L.append(f"Dialogue: {layer},{ts(a_)},{ts(b_)},{st},,0,0,0,,{txt}")
-
-        pop = "\\t(0,140,\\fscx118\\fscy118)\\t(140,320,\\fscx100\\fscy100)"
-        # хук
-        ev(0, hook_end, "Tag", f"{{\\pos(540,640){pop}}}{es(sc['tag'])}", 3)
-        hs = 118 if len(sc["hook"]) <= 18 else 100 if len(sc["hook"]) <= 30 else 84
-        ev(0.05, hook_end, "HookBig", f"{{\\pos(540,930)\\fs{hs}{pop}}}{es(sc['hook'])}", 3)
-        # постоянная плашка источника
-        src_w = {"pl": "Źródło", "ru": "Источник", "en": "Source"}.get(lang, "Fonte")
-        ev(hook_end, total, "Pill", f"{{\\pos(540,250)\\fad(150,0)}}{es(sc['tag'])} · {src_w}: {es(item['source'])}", 2)
-        fi = 0
-        facts = sc.get("facts") or []
-        for a_, b_, k in beats:
-            if k == "number":
-                val = num
-                m = re.search(r"\d[\d.,]*", val)
-                if m and len(m.group(0)) <= 6:
-                    raw = m.group(0)
-                    try:
-                        target = float(raw.replace(".", "").replace(",", "."))
-                    except ValueError:
-                        target = None
-                    if target:
-                        steps = 10
-                        for i in range(steps):
-                            v = target * (i + 1) / steps
-                            shown = (f"{v:.0f}" if target >= 10 or float(target).is_integer() else f"{v:.1f}").replace(".", ",")
-                            ev(a_ + i * 0.05, a_ + (i + 1) * 0.05, "Num", f"{{\\pos(540,820)}}{es(val.replace(raw, shown))}", 3)
-                        ev(a_ + steps * 0.05, b_, "Num", f"{{\\pos(540,820)\\t(0,120,\\fscx112\\fscy112)\\t(120,300,\\fscx100\\fscy100)}}{es(val)}", 3)
-                    else:
-                        ev(a_, b_, "Num", f"{{\\pos(540,820){pop}}}{es(val)}", 3)
-                else:
-                    ev(a_, b_, "Num", f"{{\\pos(540,820){pop}}}{es(val)}", 3)
-                lab = (sc.get("number") or {}).get("label") or ""
-                if lab:
-                    ev(a_ + 0.3, b_, "Lab", f"{{\\pos(540,1000)\\fad(150,0)}}{es(lab.upper())}", 3)
-            elif k == "quote":
-                ev(a_, b_, "QMark", f"{{\\pos(200,560)\\fad(120,0)}}“", 3)
-                ev(a_ + 0.1, b_, "Quote", f"{{\\pos(540,820)\\fad(150,0)}}{es(q)}", 3)
-                if sc.get("quote_by"):
-                    ev(a_ + 0.4, b_, "Lab", f"{{\\pos(540,1110)\\fad(150,0)}}— {es(sc['quote_by'])}", 3)
-            elif k == "facts" and facts:
-                n_ = max(1, min(3, len(facts)))
-                per = (b_ - a_) / n_
-                for j in range(n_):
-                    f_ = facts[(fi + j) % len(facts)]
-                    ev(a_ + j * per, a_ + (j + 1) * per - 0.05, "Fact",
-                       f"{{\\move(760,{700 + j * 150},540,{700 + j * 150},0,200)\\fad(80,0)}}{es(f_)}", 3)
-                fi += n_
-        for a_, b_, txt in _karaoke(words, lead):
-            if b_ > t_end_card + 0.2:
-                b_ = max(a_ + 0.05, b_)
-            ev(a_, b_, "Cap", txt, 1)
-        question = (sc.get("question") or {"pl": "Co o tym myślisz?"}.get(lang, "O que você acha?")).upper()
-        ev(t_end_card, total, "Ask", f"{{\\pos(540,820){pop}}}{es(question)}", 4)
-        cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ"}.get(lang, "")
-        ev(t_end_card + 0.4, total, "Tag", f"{{\\pos(540,1080)\\fad(150,0)}}{es(cta)}", 4)
-        zalip.copy_fonts(tmp)
-        with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
-            f.write("\n".join(L) + "\n")
-
-        # ---------- звук: голос + музыка + вуш на каждой смене кадра ----------
-        SR = zalip.SR
-        bed = zalip.synth_audio([], total, rng, [], total + 10, True) * 0.16
-        mix = np.zeros(int((total + 1) * SR), np.float32)
-        mix[:min(len(mix), len(bed))] += bed[:len(mix)]
-
-        def put(t0, sig, g=1.0):
-            i = int(t0 * SR)
-            j = min(len(mix), i + len(sig))
-            if i < j:
-                mix[i:j] += sig[: j - i] * g
-
-        put(0.0, _sfx_boom(SR), 0.9)
-        for i_, (a_, b_, k) in enumerate(beats):
-            put(max(0, a_ - 0.12), _sfx_whoosh(SR, seed=i_), 0.55)
-            if k == "number":
-                put(a_ + 0.55, _sfx_boom(SR, 0.6), 0.5)
-        put(t_end_card - 0.12, _sfx_whoosh(SR, seed=99), 0.6)
-        if vclip is not None:
-            put(lead, vclip, 1.0)
-        mix = mix[: int(total * SR)]
-        mix = mix / (np.max(np.abs(mix)) or 1) * 0.92
-        zalip.write_wav(os.path.join(tmp, "a.wav"), mix)
-
-        # ---------- кадры ----------
-        prog("Монтаж…", 0.4)
-        fps = 30
-        p = zalip._ffmpeg_writer(out_path, tmp, fps, "a.wav", W, H, settings.get("quality", "std"))
-        n = int(total * fps)
-        try:
-            for i in range(n):
-                t = i / fps
-                if t < hook_end:
-                    # экран-хук: размытая страница с резким «наездом» камеры
-                    z = 1.18 - 0.18 * min(1.0, t / 0.35)
-                    img = _ken(bg_dark, z)
-                    ov = img.copy()
-                    cv2.rectangle(ov, (0, 560), (W, 1180), (0, 0, 0), -1)
-                    img = cv2.addWeighted(ov, 0.35, img, 0.65, 0)
-                elif t >= t_end_card:
-                    lt = t - t_end_card
-                    img = _ken(bg_dark, 1.0 + 0.03 * lt)
-                else:
-                    seg = next(bt for bt in beats if bt[0] <= t < bt[1] + 1e-6) if beats else (hook_end, t_end_card, "facts")
-                    a_, b_, k = seg
-                    lt = (t - a_) / max(0.01, b_ - a_)
-                    if k in cards:
-                        img = bgb.copy()
-                        card = _ken(cards[k], 1.0 + 0.07 * lt)
-                        x = (W - card.shape[1]) // 2
-                        y = 360 + max(0, (900 - card.shape[0]) // 2) - 40
-                        _shadowed(img, card, x, y, masks[k])
-                    else:
-                        img = _ken(bg_dark, 1.0 + 0.04 * lt)
-                    if t - a_ < 0.1:  # вспышка на смене кадра
-                        a2 = 1 - (t - a_) / 0.1
-                        cv2.add(img, (int(70 * a2),) * 3 + (0,), img)
-                cv2.rectangle(img, (0, 0), (int(W * t / total), 10), theme["glow"], -1)
-                p.stdin.write(img.tobytes())
-                if i % 30 == 0:
-                    prog(f"Рендер новости: {int(100 * i / n)}%", 0.4 + 0.58 * i / n)
-            p.stdin.close()
-            err = p.stderr.read()
-            p.wait()
-        except BrokenPipeError:
-            err = p.stderr.read()
-            p.wait()
-        except BaseException:
-            p.kill()
-            p.wait()
-            raise
-        if p.returncode != 0:
-            raise RuntimeError("ffmpeg: " + err.decode("utf-8", "replace")[-400:])
         return {"file": out_path, "title": sc.get("title"), "description": sc.get("description"), "hashtags": sc.get("hashtags"),
-                "hook": sc.get("hook"), "tag": sc.get("tag"), "script": sc.get("script"), "facts": facts,
-                "number": num, "quote": q, "question": sc.get("question"), "source": item["source"],
+                "hook": sc.get("hook"), "tag": sc.get("tag"), "script": sc.get("script"), "facts": sc.get("facts") or [],
+                "number": num, "quote": sc.get("quote"), "question": sc.get("question"), "source": item["source"],
                 "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": sc.get("by"),
-                "duration": round(total, 1)}
+                "duration": round(total, 1), "scenes": len(sc["scenes"]), "shots": n_shots, "photos": len(photos),
+                "stock": len(clips)}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
