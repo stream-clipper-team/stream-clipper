@@ -238,7 +238,7 @@ usam frases curtas e informais (jeito brasileiro de falar, sem ser vulgar), têm
 e terminam com uma pergunta que provoca comentários.
 
 REGRAS DE OURO:
-- Use APENAS fatos do texto abaixo. Não invente números, valores, datas, nomes ou citações.
+- Use só fatos do texto abaixo (e da busca na internet, se ela for pedida no fim). Não invente números, valores, datas, nomes ou citações.
 - Cite a fonte uma vez, de forma natural ("segundo o {source}").
 - Nada de clickbait falso: o gancho precisa ser verdade pelo texto.
 
@@ -263,6 +263,24 @@ Texto:
 {text}
 """
 
+DEEP_PT = """
+ANTES DE ESCREVER, faça até 2 buscas na internet para dar PROFUNDIDADE à notícia: o contexto (o que aconteceu antes),
+números que dão peso (valores, gols, sequência, tempo de contrato), o que isso muda (tabela, mercado, seleção) e a reação de
+torcida/imprensa. Pode usar fatos da busca se vierem de fontes confiáveis — nunca invente.
+ESTRUTURA DA NARRAÇÃO: gancho com tensão (conflito, número, mistério) → por que isso importa → o detalhe que pouca gente
+sabe / a virada → o que pode acontecer agora → pergunta que divide opiniões. Cada frase precisa trazer informação nova,
+sem enrolação e sem repetir o título. O título do post deve gerar curiosidade sem mentir.
+"""
+
+DEEP_PL = """
+ZANIM NAPISZESZ, wykonaj do 2 wyszukiwań w internecie, żeby nadać newsowi GŁĘBIĘ: tło (co było wcześniej, poprzednie walki,
+konflikty, wypowiedzi), liczby, które robią wrażenie (bilans, seria, nokauty, czas od ostatniej walki, pas), co to zmienia
+(kto następny, ranking, gala) i reakcje kibiców/zawodników. Fakty z wyszukiwania wolno użyć, jeśli są z wiarygodnych źródeł — nic nie wymyślaj.
+STRUKTURA LEKTORA: hak z napięciem (konflikt, liczba, tajemnica) → dlaczego to ważne → szczegół, o którym mało kto wie / zwrot →
+co może się teraz wydarzyć → pytanie, które dzieli komentujących. Każde zdanie wnosi nową informację, bez lania wody
+i bez powtarzania tytułu. Tytuł posta ma budzić ciekawość, ale nie kłamać.
+"""
+
 TAGS = ["BOMBA", "URGENTE", "OFICIAL", "POLÊMICA", "EXCLUSIVO", "MERCADO", "CRISE", "RECORDE"]
 TAGS_PL = ["PILNE", "OFICJALNIE", "HIT", "SKANDAL", "NOKAUT", "WALKA", "GALA", "SENSACJA"]
 
@@ -271,7 +289,7 @@ Najlepsze filmy w tej niszy zaczynają się od MOCNEGO ZDANIA lub zagadki w pier
 (jak polski komentator, bez wulgaryzmów), zwrot akcji w środku („Ale jest jeden szczegół…”) i kończą się pytaniem do komentarzy.
 
 ZASADY:
-- Używaj TYLKO faktów z tekstu poniżej. Nie wymyślaj liczb, dat, nazwisk ani cytatów.
+- Używaj tylko faktów z tekstu poniżej (i z wyszukiwania, jeśli jest o nie prośba na końcu). Nie wymyślaj liczb, dat, nazwisk ani cytatów.
 - Raz naturalnie podaj źródło („jak podaje {source}”).
 - Żadnego fałszywego clickbaitu: hak musi być prawdziwy według tekstu.
 
@@ -337,20 +355,25 @@ def _find_quote(text):
     return m.group(1).strip() if m else ""
 
 
-def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
+def write_script(item, art, geo="BR", api_key=None, model=None):
     g = GEOS[geo]
     title = art.get("title") or item["title"]
     summary = art.get("description") or item.get("summary") or ""
     text = art.get("text") or ""
     if api_key:
-        try:
-            import anthropic
-            client = anthropic.Anthropic(api_key=api_key)
-            prompt = SCRIPT_PROMPT_FIGHT if g.get("sport") == "fights" else SCRIPT_PROMPT
-            msg = client.messages.create(model=model, max_tokens=1500, messages=[{"role": "user", "content": prompt.format(
-                lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])}])
-            raw = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-            js = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
+        prompt = (SCRIPT_PROMPT_FIGHT if g.get("sport") == "fights" else SCRIPT_PROMPT).format(
+            lang_name=g.get("lang_name", g["lang"]), source=item["source"], title=title, summary=summary, text=text[:4500])
+        deep = DEEP_PL if g["lang"] == "pl" else DEEP_PT
+        js = None
+        for searches in (2, 0):      # сначала с поиском контекста в интернете, если не вышло — по одной статье
+            try:
+                from fights.agent import ask
+                js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=1800)
+                if js:
+                    break
+            except Exception as e:  # без ИИ — запасной вариант ниже
+                print("Сценарий ИИ не получился:", e)
+        if js:
             js["facts"] = [f for f in js.get("facts", []) if f][:3]
             tags_ok = TAGS_PL if g["lang"] == "pl" else TAGS
             js["tag"] = (js.get("tag") or "").upper() if (js.get("tag") or "").upper() in tags_ok else _guess_tag(title, g["lang"])
@@ -358,8 +381,6 @@ def write_script(item, art, geo="BR", api_key=None, model="claude-sonnet-5-5"):
             js.setdefault("number", {})
             js["by"] = "ai"
             return js
-        except Exception as e:  # без ИИ — запасной вариант ниже
-            print("Сценарий ИИ не получился:", e)
     sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", (summary + " " + text).strip()) if x.strip()]
     words, script = 0, []
     for s_ in sents:
