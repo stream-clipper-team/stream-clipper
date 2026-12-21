@@ -2832,22 +2832,34 @@ class Handler(BaseHTTPRequestHandler):
             if not (pk or xk or os.path.isdir((data.get("footage_dir") or "").strip())):
                 return self._json({"error": "Нужен футаж: добавь ключ Pexels или Pixabay в ⚙ Настройках или выбери папку со своими видео"})
             common = {k: data.get(k) for k in ("lang", "model", "music", "footage_dir")}
+            tdir = (data.get("thumbs_dir") or "").strip()
+            thumbs = []
+            if tdir and os.path.isdir(tdir):
+                thumbs = [os.path.join(tdir, f) for f in os.listdir(tdir)
+                          if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+                if thumbs and all(re.match(r"\d+", os.path.basename(f)) for f in thumbs):
+                    thumbs.sort(key=lambda f: int(re.match(r"\d+", os.path.basename(f)).group(0)))
+                else:
+                    thumbs.sort(key=os.path.getmtime)
             reqs, labels = [], []
-            for x in items:
-                r = dict(common, script="")
+            for i, x in enumerate(items):
+                r = dict(common, script="", thumb=thumbs[i] if i < len(thumbs) else "")
                 r.update({k: x.get(k) for k in ("fmt", "topic", "keys", "voice", "badge", "color")})
                 reqs.append(r)
                 labels.append(f"{x.get('channel') or ''} · {'лонг' if x.get('fmt') == 'long' else 'шортс'} · {x.get('topic')}".strip(" ·"))
-            print("Очередь видео для YouTube:", len(reqs))
+            print("Очередь видео для YouTube:", len(reqs), "превью:", len(thumbs))
 
             def job(reqs=reqs, labels=labels, ak=ak, ek=ek, pk=pk, xk=xk):
                 from clipper.ytvideo import make_video
                 files, errs, last_dir = [], [], None
+                if tdir:
+                    _on_log(f"Превью в первых кадрах: {sum(1 for r in reqs if r['thumb'])} из {len(reqs)} роликов")
                 for i, r in enumerate(reqs):
                     utils.check_cancel()
                     with state_lock:
                         state["queue"][i]["status"] = "run"
-                    _on_log(f"Ролик {i + 1} из {len(reqs)}: {labels[i]}", i / len(reqs))
+                    _on_log(f"Ролик {i + 1} из {len(reqs)}: {labels[i]}"
+                            + (f" · превью {os.path.basename(r['thumb'])}" if r["thumb"] else ""), i / len(reqs))
                     try:
                         res = make_video(r, settings["output_dir"], ak, Config().llm_model, ek, pk, xk)
                         files.append(res["file"])
