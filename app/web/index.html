@@ -2331,6 +2331,11 @@ async function ytQGo() {
   }, 2000);
 }
 try { $("ytCh").value = localStorage.getItem("cf_ytch") || ""; $("ytQThumbs").value = localStorage.getItem("cf_ytqt") || ""; } catch (e) {}
+// папки по умолчанию (если поле пустое)
+(() => { const R = "Y:\\Арбитраж\\Исходники\\Завтра\\";
+  if (!$("ytMusic").value.trim()) $("ytMusic").value = R + "Фоновая-музыка";
+  if (!$("ytQThumbs").value.trim()) $("ytQThumbs").value = R + "Превью";
+  if (!$("ytDir").value.trim()) $("ytDir").value = R + "Мои видео"; })();
 // ---------- музыка с YouTube в MP3 ----------
 let MU_FILE = null;
 async function musicGo() {
