@@ -1283,6 +1283,11 @@ def task_job(kind, fn, *args):
             elif kind == "ytvideo":
                 state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «YouTube», рядом «Публикация.txt»"
                 state["out_dir"] = res["dir"]
+            elif kind == "ytqueue":
+                tail = f" (с ошибкой: {res['failed']})" if res["failed"] else ""
+                state["message"] = (f"Готово! Роликов: {len(res['files'])} из {res['total']}{tail} → папка «YouTube», "
+                                    "рядом «Публикация.txt»")
+                state["out_dir"] = res["dir"]
             elif kind == "strip":
                 state["message"] = (f"Готово! Очищено файлов: {len(res['files'])} → папка «Без метаданных»"
                                     if res["files"] else "Ни один файл не удалось очистить")
@@ -2808,6 +2813,69 @@ class Handler(BaseHTTPRequestHandler):
                 state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
                              error=None, out_dir=None, started=time.time(), finished=None, queue=[], task="ytvideo")
             threading.Thread(target=task_job, args=("ytvideo", job), daemon=True).start()
+            return self._json({"ok": True})
+
+        if u.path == "/api/ytqueue":
+            items = [x for x in (data.get("items") or []) if isinstance(x, dict) and (x.get("topic") or "").strip()]
+            if not items:
+                return self._json({"error": "Не нашёл ни одного ролика — вставь строки из «Плана недели»"})
+            ek = (settings.get("eleven_key") or "").strip()
+            if not ek:
+                return self._json({"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"})
+            ak = (settings.get("api_key") or "").strip()
+            if not ak:
+                return self._json({"error": "Нет ключа Claude — добавь его в ⚙ Настройках программы", "need_key": "api_key"})
+            nov = list(dict.fromkeys(str(x.get("channel") or x.get("topic")) for x in items if not (x.get("voice") or "").strip()))
+            if nov:
+                return self._json({"error": "Нет голоса ElevenLabs для: " + ", ".join(nov) + ". Впиши ID голоса в «Каналы для очереди»"})
+            pk, xk = (settings.get("pexels_key") or "").strip(), (settings.get("pixabay_key") or "").strip()
+            if not (pk or xk or os.path.isdir((data.get("footage_dir") or "").strip())):
+                return self._json({"error": "Нужен футаж: добавь ключ Pexels или Pixabay в ⚙ Настройках или выбери папку со своими видео"})
+            common = {k: data.get(k) for k in ("lang", "model", "music", "footage_dir")}
+            reqs, labels = [], []
+            for x in items:
+                r = dict(common, script="")
+                r.update({k: x.get(k) for k in ("fmt", "topic", "keys", "voice", "badge", "color")})
+                reqs.append(r)
+                labels.append(f"{x.get('channel') or ''} · {'лонг' if x.get('fmt') == 'long' else 'шортс'} · {x.get('topic')}".strip(" ·"))
+            print("Очередь видео для YouTube:", len(reqs))
+
+            def job(reqs=reqs, labels=labels, ak=ak, ek=ek, pk=pk, xk=xk):
+                from clipper.ytvideo import make_video
+                files, errs, last_dir = [], [], None
+                for i, r in enumerate(reqs):
+                    utils.check_cancel()
+                    with state_lock:
+                        state["queue"][i]["status"] = "run"
+                    _on_log(f"Ролик {i + 1} из {len(reqs)}: {labels[i]}", i / len(reqs))
+                    try:
+                        res = make_video(r, settings["output_dir"], ak, Config().llm_model, ek, pk, xk)
+                        files.append(res["file"])
+                        last_dir = res["dir"]
+                        with state_lock:
+                            state["queue"][i].update(status="done", source=f"{labels[i]} → {res['title']}")
+                            state["out_dir"] = last_dir
+                    except utils.Cancelled:
+                        with state_lock:
+                            for q in state["queue"]:
+                                if q["status"] in ("run", "wait"):
+                                    q["status"] = "stopped"
+                        raise
+                    except Exception as e:
+                        traceback.print_exc()
+                        errs.append(friendly_error(e))
+                        with state_lock:
+                            state["queue"][i].update(status="error", error=errs[-1])
+                if not files:
+                    raise RuntimeError("Ни один ролик не получился: " + (errs[0] if errs else "неизвестная ошибка"))
+                return {"files": files, "dir": last_dir, "failed": len(errs), "total": len(reqs)}
+            with state_lock:
+                if state["running"]:
+                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
+                state.update(running=True, message="Начинаю очередь роликов…", progress=None, log=[], result=None, clips=[],
+                             error=None, out_dir=None, started=time.time(), finished=None, task="ytvideo",
+                             queue=[{"source": lb, "status": "wait"} for lb in labels])
+            threading.Thread(target=task_job, args=("ytqueue", job), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path in ("/api/previews", "/api/music"):
