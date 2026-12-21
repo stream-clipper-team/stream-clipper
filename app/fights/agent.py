@@ -24,34 +24,54 @@ def _client(key):
     return anthropic.Anthropic(api_key=key)
 
 
+def parse_json(text):
+    """Самый большой JSON-объект в тексте ответа (ответ с поиском бывает с пояснениями до и после)."""
+    dec = json.JSONDecoder()
+    best = None
+    for m in re.finditer(r"\{", text or ""):
+        try:
+            obj, end = dec.raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and (best is None or len(json.dumps(obj)) > len(json.dumps(best))):
+            best = obj
+    return best
+
+
 def ask(key, prompt, searches=4, model=None, max_tokens=2500, log=print, country=None):
-    """Один запрос к Claude с поиском. Возвращает dict из JSON-ответа (или None)."""
+    """Один запрос к Claude с поиском. Возвращает dict из JSON-ответа (или None).
+    Если ответ оборвался или пришёл без JSON — модель коротко просят выдать только JSON (без нового поиска)."""
     cl = _client(key)
     tools = [dict(SEARCH, max_uses=searches)] if searches else []
     if tools and country:
         tools[0]["user_location"] = {"type": "approximate", "country": country}
     msgs = [{"role": "user", "content": prompt}]
-    text = ""
-    for _ in range(3):      # pause_turn — длинный поиск, продолжаем
+    text, r = "", None
+    for _ in range(4):      # pause_turn — длинный поиск, продолжаем
         kw = {"model": model or MODEL, "max_tokens": max_tokens, "messages": msgs}
         if tools:
             kw["tools"] = tools
         r = cl.messages.create(**kw)
         text += "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text")
+        msgs = msgs + [{"role": "assistant", "content": r.content}]
         if r.stop_reason != "pause_turn":
             break
-        msgs = msgs + [{"role": "assistant", "content": r.content}]
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        log("ИИ не вернул данные")
-        return None
-    raw = m.group(0)
-    for cand in (raw, raw[:raw.rfind("}") + 1]):
-        try:
-            return json.loads(cand)
-        except Exception:
-            continue
-    log("ИИ вернул неразборчивый ответ")
+    js = parse_json(text)
+    if js:
+        return js
+    # вторая попытка: только JSON, без поиска, с запасом по длине
+    try:
+        if r is not None and r.stop_reason == "max_tokens":
+            log("Ответ ИИ оборвался — прошу выдать данные заново")
+        follow = msgs + [{"role": "user", "content": "Now output ONLY the final JSON object described in my first message — "
+                                                      "no explanations, no markdown, nothing before or after it."}]
+        r2 = cl.messages.create(model=model or MODEL, max_tokens=max(max_tokens, 6000), messages=follow)
+        js = parse_json("".join(getattr(b, "text", "") for b in r2.content if getattr(b, "type", "") == "text"))
+        if js:
+            return js
+    except Exception as e:
+        log(f"Повторный запрос к ИИ не получился: {e}")
+    log("ИИ не вернул данные в нужном виде")
     return None
 
 
