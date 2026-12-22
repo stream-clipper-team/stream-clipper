@@ -2205,7 +2205,8 @@ def fights_job(prog, req):
     copies, hooks = {0: p}, [(p.get("story") or {}).get("hook")]
 
     def for_channel(i):
-        """Копия i (для другого канала): ИИ переписывает текст озвучки, экран и подпись; без ИИ — другой заголовок и вопрос."""
+        """Копия i (для другого канала): озвучка та же (кредиты ElevenLabs не тратятся заново — она из кэша),
+        ИИ переписывает хук на экране, причины на экране, заголовок и описание; без ИИ — другой заголовок и вопрос."""
         if i in copies:
             return copies[i]
         st = p.get("story") or {}
@@ -2215,7 +2216,7 @@ def fights_job(prog, req):
             prog(f"ИИ переписывает прогноз для канала {i + 1}…")
             try:
                 from fights.agent import rewrite
-                rw = rewrite(key, st, ["hook", "v_intro", "v_analysis", "v_pick", "v_cta", "reasons", "title", "description"],
+                rw = rewrite(key, st, ["hook", "reasons", "title", "description"],
                              FG.get(geo).get("lang_name", "polski"), i + 1, avoid=hooks, log=lambda m: prog(m))
                 if rw:
                     q = dict(p, story=dict(st, **rw))
