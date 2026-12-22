@@ -2017,6 +2017,7 @@ def news_job(prog, req):
     geo = req.get("geo") or "BR"
     items = req.get("items") or []
     copies = max(1, min(10, int(req.get("copies") or 1)))
+    errs = []
     fight_geo = {"PL": "PL", "BRF": "BR"}.get(geo)
     out_dir = _fight_dir("Новости", fight_geo) if fight_geo else _foot_dir("Новости")
     from football import autopilot as AP
@@ -2046,7 +2047,10 @@ def news_job(prog, req):
                     pass
             if "ElevenLabs" in str(e):
                 raise
+            errs.append(str(e))
             prog(f"Новость пропущена: {e}")
+    if not res and errs:            # ничего не получилось — показываем ошибку, а не «Готово» с пустым списком
+        raise RuntimeError("Ролик не собрался: " + errs[-1][:300])
     return {"videos": res, "folder": out_dir}
 
 
