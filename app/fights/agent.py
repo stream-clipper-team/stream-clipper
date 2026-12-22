@@ -104,7 +104,7 @@ Reply ONLY with JSON (all texts in {lang_name}, except summary_ru):
  "v_cta": "question for the comments, max 12 words",
  "title": "post title up to 80 characters, intriguing, no false clickbait",
  "description": "post description, 2-3 sentences with facts, ending with a question",
- "hashtags": ["7-9 hashtags without #: organisation, fighter names, mma, picks in {lang_name}, local fight hashtags"],
+ "hashtags": ["10-12 hashtags without #, most specific first: event (e.g. ksw105), organisation, fighter names, then mma/picks/local fight hashtags in {lang_name}; no fyp/viral"],
  "fight_date": "fight date YYYY-MM-DD if found, else empty",
  "fight_event": "event name if found, else empty",
  "summary_ru": "2 sentences in Russian: why this pick (for the operator of the program)"}}
@@ -197,3 +197,34 @@ def result(f, key, model=None, log=print):
         return None
     return {"winner": w, "method": js.get("method") if js.get("method") in ("ko", "sub", "dec") else None,
             "source": js.get("source")}
+
+
+REWRITE = """You adapt a short-video text so the SAME story can be posted as a separate, unique video on ANOTHER channel.
+All texts stay in {lang_name}. This is version #{k} — it must clearly differ from the original{avoid_note}:
+- a different hook and opening angle, different words in EVERY sentence (no sentence may repeat the original),
+  where it still makes sense a different order of the facts, a different closing question;
+- a different post title and description;
+- keep every fact, number, name and quote exactly true; add NO new facts; keep about the same length.
+Return ONLY a JSON object with exactly these keys: {keys}.{scenes_note}
+ORIGINAL JSON:
+{orig}"""
+
+_SCENES_NOTE = """
+"scenes": keep the SAME number of scenes and for each the same "visual", "query", "value", "label", "items", "by" —
+rewrite only "text" (the spoken part; scene texts joined with spaces form the whole voice-over) and "caption"
+(2-4 words IN CAPITALS). Scene 1 text is the new hook line, the last scene ends with the new question."""
+
+
+def rewrite(key, obj, keys, lang_name, k, model=None, avoid=None, log=print):
+    """Уникальная переписанная версия текста (для ролика на другой канал). Без поиска — дёшево (~1-2 цента).
+    Возвращает dict с ключами keys или None."""
+    keys = [x for x in keys if x in obj]
+    orig = {x: obj[x] for x in keys}
+    av = [a for a in (avoid or []) if a]
+    js = ask(key, REWRITE.format(lang_name=lang_name, k=k, keys=", ".join(f'"{x}"' for x in keys), orig=json.dumps(orig, ensure_ascii=False),
+                                 scenes_note=_SCENES_NOTE if "scenes" in keys else "",
+                                 avoid_note=(" and from these hooks of other versions: " + "; ".join(av)) if av else ""),
+             searches=0, model=model, max_tokens=5000, log=log)
+    if not js:
+        return None
+    return {x: js[x] for x in keys if js.get(x)}

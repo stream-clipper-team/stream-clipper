@@ -282,6 +282,12 @@ def _avatar(img, c, r, col, label, alpha=1.0, glow=False):
 
 
 def _caption_pick(f, p):
+    from football import tags as TG
+    from .geos import lang_of
+    return TG.apply(_caption_pick0(f, p), "fights", lang_of(f))
+
+
+def _caption_pick0(f, p):
     a, b = f["a"]["name"], f["b"]["name"]
     tag = lambda s: "".join(ch for ch in ascii_(s).title() if ch.isalnum())
     org = (f.get("org") or "MMA").lower().replace(" ", "")
@@ -289,7 +295,7 @@ def _caption_pick(f, p):
     if st.get("title") and st.get("description"):
         hs = [re.sub(r"[^\w]", "", str(h).lstrip("#")) for h in (st.get("hashtags") or [])]
         return {"title": st["title"][:95], "description": st["description"],
-                "hashtags": [h for h in hs if h][:9] or [org, "mma", tag(a), tag(b)]}
+                "hashtags": [h for h in hs if h][:12] or [org, "mma", tag(a), tag(b)]}
     T = _T(f)
     return {"title": T["cap_title"].format(a=surname(a), b=surname(b), event=f.get("event") or "").strip(),
             "description": T["cap_desc"].format(pick=pick_text(f, p), basis=T["basis"].get(p["basis"], p["basis"]), a=a, b=b,
@@ -812,5 +818,7 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
     cap = {"title": T["p_cap_title"].format(a=surname(a["name"]), b=surname(b["name"])),
            "description": T["p_cap_desc"].format(d=d_txt, pick=pick_text(f, p), w=f[w]["name"], h=stats_["hits"], t=stats_["total"]),
            "hashtags": [(f.get("org") or "mma").lower().replace(" ", "")] + T["p_tags"]}
+    from football import tags as TG
+    TG.apply(cap, "fights", f.get("lang") or "pl")
     return {"file": out_path, "match": f"{a['name']} vs {b['name']}", "kind": "proof", "score": f[w]["name"],
             "duration": round(total, 1), "voice": bool(clips), "caption": cap}
