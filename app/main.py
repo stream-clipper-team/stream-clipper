@@ -1955,7 +1955,7 @@ def zalip_job(prog, req):
             traceback.print_exc()
         r["caption"] = autopilot.zalip_caption(dict(m, score_home=score[0], score_away=score[1],
                                                     probs=m.get("probs") or {"home": 0, "draw": 0, "away": 0},
-                                                    league=m.get("league") or "bra1"), r, GEOS[geo]["lang"])
+                                                    league=m.get("league") or "bra1"), r, GEOS[geo]["lang"], k=i)
         res.append(r)
     return {"videos": res, "folder": out_dir}
 
@@ -2016,28 +2016,34 @@ def news_job(prog, req):
     from football import news
     geo = req.get("geo") or "BR"
     items = req.get("items") or []
+    copies = max(1, min(10, int(req.get("copies") or 1)))
     fight_geo = {"PL": "PL", "BRF": "BR"}.get(geo)
     out_dir = _fight_dir("Новости", fight_geo) if fight_geo else _foot_dir("Новости")
     from football import autopilot as AP
     res = []
     for i, it in enumerate(items):
-        path = AP.tmp_out(out_dir)
+        tmp0 = AP.tmp_out(out_dir)
+        paths = [tmp0[:-4] + f" {c}.mp4" for c in range(copies)]
         try:
-            r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA,
-                                                         **({"foot_voice": False} if req.get("_no_voice") else {})),
-                                     progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}", (i + (p or 0)) / len(items)))
-            insert_into(path, req, prog)
-            AP.finish_named(r, out_dir, AP.short_name(r.get("hook") or it["title"]))
-            res.append(r)
+            rs = news.make_news_videos(it, paths, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA,
+                                                            **({"foot_voice": False} if req.get("_no_voice") else {})),
+                                       progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}",
+                                                                              (i + (p or 0)) / len(items)))
+            base = AP.short_name(rs[0].get("hook") or it["title"])
+            for r in rs:
+                insert_into(r["file"], req, prog)
+                AP.finish_named(r, out_dir, base + (f" канал {r['copy']}" if copies > 1 else ""))
+                res.append(r)
             from football import made as MD
-            MD.mark(DATA, "news", it.get("link"), "новость", it.get("title", ""))
+            MD.mark(DATA, "news", it.get("link"), "новость" + (f" ×{copies}" if copies > 1 else ""), it.get("title", ""))
         except Exception as e:
             traceback.print_exc()
-            try:
-                if os.path.isfile(path):
-                    os.remove(path)
-            except OSError:
-                pass
+            for p_ in paths:
+                try:
+                    if os.path.isfile(p_):
+                        os.remove(p_)
+                except OSError:
+                    pass
             if "ElevenLabs" in str(e):
                 raise
             prog(f"Новость пропущена: {e}")
@@ -2192,17 +2198,49 @@ def fights_job(prog, req):
     f = _fight_norm(req["fight"], geo)
     p, _ = fight_prediction(f, req, log=lambda m: prog(m))
     kinds = [k for k in (req.get("kinds") or ["pick", "battle"]) if k in ("pick", "battle")] or ["pick"]
-    n = max(1, min(5, int(req.get("variants") or 1)))
+    n = max(1, min(10, int(req.get("variants") or 1)))
     vcfg = VC.voice_cfg(settings, DATA, required=True) if settings.get("foot_voice", True) else None
     out_dir = _fight_dir("Прогнозы", geo)
+    from fights import geos as FG
+    copies, hooks = {0: p}, [(p.get("story") or {}).get("hook")]
+
+    def for_channel(i):
+        """Копия i (для другого канала): ИИ переписывает текст озвучки, экран и подпись; без ИИ — другой заголовок и вопрос."""
+        if i in copies:
+            return copies[i]
+        st = p.get("story") or {}
+        q = None
+        key = (settings.get("api_key") or "").strip()
+        if key and st.get("v_intro"):
+            prog(f"ИИ переписывает прогноз для канала {i + 1}…")
+            try:
+                from fights.agent import rewrite
+                rw = rewrite(key, st, ["hook", "v_intro", "v_analysis", "v_pick", "v_cta", "reasons", "title", "description"],
+                             FG.get(geo).get("lang_name", "polski"), i + 1, avoid=hooks, log=lambda m: prog(m))
+                if rw:
+                    q = dict(p, story=dict(st, **rw))
+                    hooks.append(rw.get("hook"))
+            except Exception as e:
+                prog(f"Переписать прогноз не вышло: {e}")
+        copies[i] = q or p
+        return copies[i]
     jobs = [(k, i) for k in kinds for i in range(n)]
     res = []
     name = f"{FV.surname(f['a']['name'])} vs {FV.surname(f['b']['name'])}"
     for j, (k, i) in enumerate(jobs):
-        path = AP.numbered(out_dir, f"{name} {'прогноз' if k == 'pick' else 'залипалка'}")
+        path = AP.numbered(out_dir, f"{name} {'прогноз' if k == 'pick' else 'залипалка'}" + (f" канал {i + 1}" if n > 1 else ""))
         fn = FV.make_pick_video if k == "pick" else FV.make_battle_video
-        r = fn(f, p, path, voice=vcfg, quality=req.get("quality", "std"),
+        pc = for_channel(i)
+        r = fn(f, pc, path, voice=vcfg, quality=req.get("quality", "std"),
                progress=lambda msg, pp=None, j=j: prog(f"Ролик {j + 1}/{len(jobs)}: {msg}", (j + (pp or 0)) / len(jobs)))
+        if i and pc is p and isinstance(r.get("caption"), dict):     # без ИИ — хотя бы другой заголовок и вопрос
+            from football.news import _ALT
+            a_ = _ALT.get(f.get("lang") or "pl") or _ALT["pl"]
+            c_ = r["caption"]
+            c_["title"] = a_["t"][(i - 1) % len(a_["t"])].format(t=c_.get("title") or "")[:95]
+            c_["description"] = (c_.get("description") or "").rstrip() + " " + a_["q"][(i - 1) % len(a_["q"])]
+        if n > 1:
+            r["copy"] = i + 1
         insert_into(path, req, prog)
         ledger.record(DATA, f, p, path)
         MD.mark(DATA, "fight-" + geo, ledger.key_of(f), "прогноз" if k == "pick" else "залипалка", name)
