@@ -202,7 +202,8 @@ def _last_frames(video, seconds=3.5, fps=30):
     """Последние секунды исходной залипалки (финальная заставка с прогнозом) — кадры BGR."""
     if not video or not os.path.isfile(video):
         return []
-    cap = cv2.VideoCapture(video)
+    from .newsvid import ascii_path
+    cap = cv2.VideoCapture(ascii_path(video))
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     start = max(0, n - int(seconds * fps))
     cap.set(cv2.CAP_PROP_POS_FRAMES, start)

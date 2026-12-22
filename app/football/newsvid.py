@@ -30,6 +30,36 @@ from . import zalip
 
 W, H, FPS = 1080, 1920, 30
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"}
+IMG_HEADERS = dict(UA, **{"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.8"})
+
+
+def imread_u(path, flags=None):
+    """cv2.imread, который понимает русские буквы в пути (на Windows обычный imread их не открывает)."""
+    try:
+        data = np.fromfile(path, np.uint8)
+        return cv2.imdecode(data, cv2.IMREAD_COLOR if flags is None else flags) if data.size else None
+    except Exception:
+        return None
+
+
+def ascii_path(path):
+    """Путь без русских букв для cv2.VideoCapture: если нужно — копия файла во временной папке."""
+    if not path or path.isascii():
+        return path
+    import sys
+    import tempfile
+    d = tempfile.gettempdir()
+    if not d.isascii():
+        d = os.path.join(os.path.splitdrive(os.path.abspath(sys.executable))[0] + os.sep, "cf_tmp")
+    d = os.path.join(d, "contentfarm_clips")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, hashlib.md5(path.encode("utf-8")).hexdigest()[:16] + os.path.splitext(path)[1])
+    try:
+        if not os.path.isfile(out) or os.path.getsize(out) != os.path.getsize(path):
+            shutil.copyfile(path, out)
+        return out
+    except Exception:
+        return path
 VISUALS = ("photo", "stock", "headline", "number", "quote", "list", "versus")
 
 # ---------------------------------------------------------------- сбор картинок
@@ -75,9 +105,9 @@ def image_urls(page_html, base, limit=10):
     return out[:limit * 2]
 
 
-def _download_img(url):
+def _download_img(url, referer=None):
     try:
-        req = urllib.request.Request(url, headers=UA)
+        req = urllib.request.Request(url, headers=dict(IMG_HEADERS, **({"Referer": referer} if referer else {})))
         with urllib.request.urlopen(req, timeout=15) as r:
             data = r.read(8_000_000)
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
@@ -103,8 +133,9 @@ def gather_photos(item, art_html, related_htmls=(), limit=8, log=print):
     urls = list(dict.fromkeys(urls))[:limit * 2]
     if item.get("image") and item["image"] not in urls:
         urls.insert(0, item["image"])
+    ref = item.get("link") or None
     with ThreadPoolExecutor(6) as ex:
-        imgs = list(ex.map(_download_img, urls))
+        imgs = list(ex.map(lambda u: _download_img(u, ref), urls))
     out, hashes = [], []
     for im in imgs:
         if im is None:
@@ -116,7 +147,8 @@ def gather_photos(item, art_html, related_htmls=(), limit=8, log=print):
         out.append(im)
         if len(out) >= limit:
             break
-    log(f"Картинок для ролика: {len(out)}")
+    log(f"Картинок для ролика: {len(out)} (ссылок {len(urls)})")
+    print(f"Новость: фото из статьи {len(out)} из {len(urls)} ссылок")
     return out
 
 
@@ -187,7 +219,7 @@ def _fetch(link, dst):
     return dst
 
 
-def stock_for_scenes(scenes, settings, cache_dir, max_clips=5, max_photos=9, log=print, seed=0):
+def stock_for_scenes(scenes, settings, cache_dir, max_clips=8, max_photos=9, log=print, seed=0):
     """Стоковые видео и фото ПО СМЫСЛУ каждой сцены (запрос сцены от ИИ). Возвращает
     {номер сцены: {"clip": путь, "img": картинка}}. Без ключей Pexels/Pixabay — пусто."""
     pk = (settings.get("pexels_key") or "").strip()
@@ -204,7 +236,7 @@ def stock_for_scenes(scenes, settings, cache_dir, max_clips=5, max_photos=9, log
         k, q = kq
         res = {}
         try:
-            if k % 2 == 1 or scenes[k]["visual"] == "stock":
+            if k > 0 and scenes[k]["visual"] not in ("number", "quote", "versus"):   # живое видео — почти в каждую сцену
                 vids = [v for v in _search_videos(q, pk, xk)[:6]]
                 rng.shuffle(vids)
                 vids.sort(key=lambda x: not x[2])
@@ -235,7 +267,7 @@ def stock_for_scenes(scenes, settings, cache_dir, max_clips=5, max_photos=9, log
                 continue
             ext = ".jpg"
             try:
-                im = cv2.imread(_fetch(link, os.path.join(cache_dir, pid + ext)))
+                im = imread_u(_fetch(link, os.path.join(cache_dir, pid + ext)))
             except Exception:
                 im = None
             if im is not None and min(im.shape[:2]) >= 400:
@@ -246,6 +278,7 @@ def stock_for_scenes(scenes, settings, cache_dir, max_clips=5, max_photos=9, log
         if slot:
             out[k] = slot
     log(f"Сток по сценам: видео {n_clips}, фото {n_ph}")
+    print(f"Новость: сток видео {n_clips}, фото {n_ph}")
     return out
 
 
@@ -254,7 +287,7 @@ class Clip:
 
     def __init__(self, path, seed=0, band=False):
         self.band = band
-        self.cap = cv2.VideoCapture(path)
+        self.cap = cv2.VideoCapture(ascii_path(path))
         n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         if n > 90:
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, random.Random(seed).randint(0, max(0, n - 90)))
@@ -545,9 +578,7 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
         cw = 960
         s_ = cw / top.shape[1]
         shot_card = cv2.resize(top, (cw, int(top.shape[0] * s_)), interpolation=cv2.INTER_AREA)[:1000]
-        if not pool:
-            pool.append(grade(shot_img[: int(shot_img.shape[1] * 1.4)]))
-            kinds_.append("news")
+        # скриншот сайта фоном не ставим — это шапка с логотипом, смотрится плохо
     else:
         shot_card = None
     if not pool:
@@ -604,7 +635,7 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
         own_clip = scene_clip.get(k)
         for j in range(n):
             t0, t1 = a + (b - a) * j / n, a + (b - a) * (j + 1) / n
-            if own_clip is not None and j == 0 and (v == "stock" or k % 2 == 1):
+            if own_clip is not None and j == 0:
                 shots.append((t0, t1, "stock", own_clip, rng.choice(["", "band"]), k))
                 cuse[own_clip] += 1
                 continue
@@ -703,8 +734,16 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
     cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ", "en": "COMMENT & FOLLOW FOR MORE"}.get(lang, "")
     ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)
     zalip.copy_fonts(tmp)
+    ass = "\n".join(L) + "\n"
+    uq = settings.get("_uq") or {}
+    if uq:                                  # копия для другого канала: свои цвета, размер и место текста
+        ass = ass.replace("00D7FF", uq.get("accent", "00D7FF"))
+        ass = ass.replace("Style: Cap,Montserrat Black,74,", f"Style: Cap,{uq.get('cap_font', 'Montserrat Black')},{uq.get('cap_fs', 74)},")
+        ass = ass.replace(",60,60,300,1\n", f",60,60,{uq.get('cap_mv', 300)},1\n", 1)
+        ass = ass.replace("{\\pos(540,900)\\fs", "{\\pos(540,%d)\\fs" % uq.get("hook_y", 900))
+        ass = ass.replace("{\\pos(540,620)", "{\\pos(540,%d)" % (uq.get("hook_y", 900) - 280))
     with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
-        f.write("\n".join(L) + "\n")
+        f.write(ass)
 
     # ---------- звук ----------
     SR = zalip.SR
@@ -734,7 +773,8 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
 
     # ---------- рендер ----------
     prog("Монтаж…", 0.45)
-    p = zalip._ffmpeg_writer(out_path, tmp, FPS, "a.wav", W, H, settings.get("quality", "std"), settings.get("_vf", ""))
+    p = zalip._ffmpeg_writer(out_path, tmp, FPS, "a.wav", W, H, settings.get("quality", "std"), settings.get("_vf", ""),
+                             float((settings.get("_uq") or {}).get("speed", 1.0)))
     n = int(total * FPS)
     sh_i = 0
     try:

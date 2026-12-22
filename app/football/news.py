@@ -452,7 +452,8 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
         deep = DEEP_PL if g["lang"] == "pl" else DEEP_EN if g["lang"] == "en" else DEEP_PT
         js = None
         prompt += SCENES_SPEC.format(lang_name=g.get("lang_name", g["lang"]))
-        for searches in (2, 0):      # сначала с поиском контекста в интернете, если не вышло — по одной статье
+        from fights import agent as _ag
+        for searches in ((0,) if _ag.ECONOMY else (2, 0)):   # экономно — по статье без веб-поиска; иначе сначала с поиском
             try:
                 from fights.agent import ask
                 js = ask(api_key, (prompt + deep) if searches else prompt, searches=searches, model=model, max_tokens=6000)
@@ -657,11 +658,28 @@ def _vary_template(sc, k, lang):
 
 
 def _uniq_vf(rng):
-    """Лёгкая уникализация копии: свой кадр (зум/сдвиг) и своя цветокоррекция."""
-    z = rng.uniform(0.94, 0.985)
-    return (f"crop=trunc(iw*{z:.3f}/2)*2:trunc(ih*{z:.3f}/2)*2:(iw-iw*{z:.3f})*{rng.uniform(0.2, 0.8):.2f}:(ih-ih*{z:.3f})*{rng.uniform(0.2, 0.8):.2f},"
-            f"scale=1080:1920,eq=contrast={rng.uniform(0.96, 1.07):.3f}:brightness={rng.uniform(-0.03, 0.03):.3f}:"
-            f"saturation={rng.uniform(0.92, 1.12):.3f},hue=h={rng.uniform(-6, 6):.1f},")
+    """Уникализация картинки копии (как в «Обработке»): свой кадр (зум/сдвиг, лёгкий поворот), цвет, зерно, виньетка."""
+    z = rng.uniform(0.93, 0.975)
+    rot = rng.choice([0, 0, rng.uniform(-0.9, 0.9)])
+    vf = f"rotate={rot:.2f}*PI/180:c=black," if rot else ""
+    vf += (f"crop=trunc(iw*{z:.3f}/2)*2:trunc(ih*{z:.3f}/2)*2:(iw-iw*{z:.3f})*{rng.uniform(0.3, 0.7):.2f}:(ih-ih*{z:.3f})*{rng.uniform(0.3, 0.7):.2f},"
+           f"scale=1080:1920,eq=contrast={rng.uniform(0.95, 1.08):.3f}:brightness={rng.uniform(-0.035, 0.035):.3f}:"
+           f"saturation={rng.uniform(0.9, 1.15):.3f}:gamma={rng.uniform(0.95, 1.05):.3f},hue=h={rng.uniform(-8, 8):.1f},")
+    if rng.random() < 0.6:
+        vf += f"noise=alls={rng.randint(3, 8)}:allf=t,"
+    if rng.random() < 0.5:
+        vf += f"vignette=angle=PI/{rng.uniform(4.5, 6.5):.2f},"
+    return vf
+
+
+_ACCENTS = ["3CFF78", "FFDC00", "008CFF", "C850FF", "3C3CFF", "00D7FF", "FFB400", "64FFFF", "B4FF00", "FF64B4"]   # ASS: BBGGRR
+
+
+def _uniq_params(rng, k):
+    """Копия k: свой акцентный цвет, размер и высота субтитров, место хука, скорость ролика."""
+    return {"accent": _ACCENTS[(k - 1) % len(_ACCENTS)], "cap_fs": rng.choice([64, 68, 70, 78, 82]),
+            "cap_font": rng.choice(["Montserrat Black", "Montserrat ExtraBold"]), "cap_mv": rng.choice([240, 280, 360, 420, 470]),
+            "hook_y": rng.choice([780, 840, 960, 1020]), "speed": round(rng.choice([rng.uniform(0.95, 0.98), rng.uniform(1.02, 1.06)]), 3)}
 
 
 REWRITE_KEYS = ["hook", "tag", "title", "description", "captions"]   # озвучка общая — меняется только то, что на экране и в посте
@@ -689,7 +707,7 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
         prog("Скриншот источника…", 0.05)
         shot = os.path.join(tmp, "shot.png")
         has_shot = screenshot(item["link"], shot)
-        shot_img = cv2.imread(shot) if has_shot else None
+        shot_img = NV.imread_u(shot) if has_shot else None
         has_shot = shot_img is not None
 
         prog("Собираю фото из статьи и похожих новостей…", 0.07)
@@ -774,7 +792,7 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
                     words = _est_words(sc["script"], vdur)
             lead = 0.15
             karaoke = _karaoke(words, lead)
-            rs = dict(settings, _vf=_uniq_vf(crng)) if n_cp > 1 else settings
+            rs = (dict(settings, _vf=_uniq_vf(crng), **({"_uq": _uniq_params(crng, k)} if k else {})) if n_cp > 1 else settings)
             ctmp = os.path.join(tmp, f"c{k}")
             os.makedirs(ctmp, exist_ok=True)
             total, n_shots = NV.render(item, s_k, out_path, lang, ctmp, ph, shot_img, stock, words, vclip, vdur, rs,

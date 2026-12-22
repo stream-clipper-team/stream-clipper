@@ -667,7 +667,10 @@ def load_logo(url):
                 fh.write(data)
         except Exception:
             return None
-    img = cv2.imread(fn, cv2.IMREAD_UNCHANGED)
+    try:                                     # русские буквы в пути: обычный imread на Windows их не открывает
+        img = cv2.imdecode(np.fromfile(fn, np.uint8), cv2.IMREAD_UNCHANGED)
+    except Exception:
+        img = None
     if img is None:
         return None
     if img.ndim == 2:
@@ -1006,11 +1009,14 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
 # ======================================================================
 #                         СБОРКА РОЛИКА
 # ======================================================================
-def _ffmpeg_writer(path, tmp, fps, audio, w, h, quality, pre_vf=""):
-    """pre_vf — фильтры до текста (уникализация копии: зум, цвет), текст остаётся чётким."""
+def _ffmpeg_writer(path, tmp, fps, audio, w, h, quality, pre_vf="", speed=1.0):
+    """pre_vf — фильтры до текста (уникализация копии: зум, цвет), текст остаётся чётким.
+    speed — скорость всего ролика (картинка и звук вместе, голос без «бурундука»)."""
     crf = "21" if quality == "hq" else "24"
+    sp = abs(speed - 1.0) > 0.005
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps),
-           "-i", "-", "-i", audio, "-vf", (pre_vf or "") + "subtitles=over.ass:fontsdir=fonts" + ("" if w == 1080 else f",scale={w}:{h}"),
+           "-i", "-", "-i", audio, "-vf", (pre_vf or "") + "subtitles=over.ass:fontsdir=fonts" + ("" if w == 1080 else f",scale={w}:{h}")
+           + (f",setpts=PTS/{speed:.3f}" if sp else ""), *(["-af", f"atempo={speed:.3f}", "-r", str(fps)] if sp else []),
            "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
            "-shortest", "-movflags", "+faststart", path]
     try:
