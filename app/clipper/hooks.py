@@ -37,6 +37,13 @@ HOOKS = {
         "Míralo hasta el final", "¿Cuál sería tu reacción?", "No parpadees", "¿Suerte o talento?",
         "El momento que nadie vio", "Esto no es normal…",
     ],
+    "pl": [
+        "Spodziewałeś się tego?", "Poczekaj do końca…", "Nikt w to nie uwierzył", "Zobacz, co się tu stało",
+        "Czy to w ogóle było prawdziwe?", "Nie wiedział, co go czeka", "Zwróć uwagę na szczegóły", "Zrobiłbyś to samo?",
+        "Końcówka jest nierealna", "Jak to się stało?", "Nikt nie był na to gotowy", "To zmieniło wszystko",
+        "Obejrzyj do samego końca", "Jaka byłaby twoja reakcja?", "Nie mrugaj", "Szczęście czy talent?",
+        "Moment, którego nikt nie zauważył", "To nie jest normalne…",
+    ],
 }
 
 ENDS = {
@@ -49,6 +56,8 @@ ENDS = {
            "Send this to a friend", "That was epic", "Rate it 0 to 10", "More coming soon…", "Agree?"],
     "es": ["¿Quieres la parte 2?", "Comenta qué opinas", "Sígueme para más", "¿Harías lo mismo?", "Guárdalo para verlo otra vez",
            "Etiqueta a un amigo", "Eso fue épico", "¿Del 0 al 10?", "Viene más…", "¿Estás de acuerdo?"],
+    "pl": ["Chcesz część 2?", "Napisz, co o tym myślisz", "Obserwuj po więcej", "Zrobiłbyś tak samo?", "Zapisz, żeby obejrzeć znowu",
+           "Wyślij znajomemu", "To było mocne", "Ocena od 0 do 10?", "Wkrótce więcej…", "Zgadzasz się?"],
 }
 
 LANGS = tuple(HOOKS)
@@ -57,6 +66,8 @@ _MARKERS = {
     "pt": {"não", "você", "que", "isso", "uma", "muito", "está", "então", "também", "aqui", "cara", "mano", "né", "pra", "tá"},
     "es": {"que", "no", "el", "los", "una", "muy", "está", "pero", "también", "aquí", "qué", "esto", "pues", "hay", "tío"},
     "en": {"the", "and", "you", "that", "what", "this", "is", "it", "was", "oh", "my", "yeah", "like", "just", "dude"},
+    "pl": {"jest", "nie", "się", "że", "to", "co", "jak", "tak", "już", "też", "bardzo", "ale", "czy", "tylko", "może",
+           "ten", "jestem", "będzie", "kurde", "walka", "wygra", "gala"},
 }
 
 
@@ -67,7 +78,7 @@ def detect_lang(words, fallback="en"):
         return fallback
     if len(re.findall(r"[а-яё]", text)) > len(text) * 0.2:
         return "ru"
-    toks = re.findall(r"[a-zà-ÿ]+", text)
+    toks = re.findall(r"[a-zà-ÿąęłńśźżć]+", text)
     if not toks:
         return fallback
     score = {k: sum(1 for t in toks if t in v) for k, v in _MARKERS.items()}
@@ -76,6 +87,8 @@ def detect_lang(words, fallback="en"):
         score["pt"] += 5
     if re.search(r"ñ|¿|¡", text):
         score["es"] += 5
+    if re.search(r"[ąęłńśźżć]", text):
+        score["pl"] += 5
     best = max(score, key=score.get)
     return best if score[best] > 0 else fallback
 
@@ -94,7 +107,7 @@ PROMPT = """Ты придумываешь тексты для коротких �
 
 Ответь ТОЛЬКО JSON: {{"hooks": ["..."], "ends": ["..."]}}"""
 
-LANG_NAMES = {"pt": "португальский (Бразилия)", "ru": "русский", "en": "английский", "es": "испанский"}
+LANG_NAMES = {"pt": "португальский (Бразилия)", "ru": "русский", "en": "английский", "es": "испанский", "pl": "польский"}
 
 
 def _ai_texts(words, n, lang, model):
