@@ -621,6 +621,8 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
     cuts = [s_[0] for s_ in shots[1:]]
     trans = {c: rng.choice(["flash", "punch", "whip", "glitch", "punch", "whip"]) for c in cuts}
     end_t = max(times[-1][0], lead + vdur - 2.2)       # вопрос на экране — последние ~2 с голоса и хвост
+    # фон финала — последняя КАРТИНКА (у стоковых кадров номер — это номер клипа, а не картинки)
+    end_img = next((s_[3] for s_ in reversed(shots) if s_[2] != "stock" and s_[0] <= end_t and 0 <= s_[3] < len(pool)), hook_i)
 
     # ---------- надписи (ASS) ----------
     ts, es = zalip._ts, zalip._esc
@@ -743,7 +745,7 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
             t0, t1, kind, ai, mode, sk = shots[sh_i]
             lt = min(1.0, max(0.0, (t - t0) / max(0.05, t1 - t0)))
             if t >= end_t:                                 # финал: вопрос
-                img = ken(bigs[ai], min(1, lt * 0.5), "in")
+                img = ken(bigs[end_img], min(1, lt * 0.5), "in")
                 img = (img * 0.45).astype(np.uint8)
             elif kind == "hook":
                 e = min(1.0, t / 0.35)
