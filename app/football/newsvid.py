@@ -229,6 +229,8 @@ def stock_for_scenes(scenes, settings, cache_dir, max_clips=8, max_photos=9, log
     os.makedirs(cache_dir, exist_ok=True)
     rng = random.Random(seed)
     want = [(k, s["query"]) for k, s in enumerate(scenes) if k > 0 and s.get("query")]
+    if not want:
+        print("Сток: у сцен нет запросов —", len(scenes), "сцен")
     used_ids = set()
     out = {}
 
@@ -246,6 +248,7 @@ def stock_for_scenes(scenes, settings, cache_dir, max_clips=8, max_photos=9, log
             res["photos"] = ph
         except Exception as e:
             log(f"Сток «{q}»: {e}")
+            print(f"Сток «{q}»: {e}")
         return k, q, res
     with ThreadPoolExecutor(4) as ex:
         found = list(ex.map(one, want))

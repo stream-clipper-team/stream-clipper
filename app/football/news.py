@@ -440,6 +440,41 @@ def _find_quote(text):
     return m.group(1).strip() if m else ""
 
 
+_TEXT_KEYS = ("text", "voice", "voiceover", "narration", "line", "say", "speech", "tekst", "texto")
+
+
+def _fix_ai_script(js):
+    """Ответ ИИ бывает в чуть другом виде (особенно у дешёвой модели): текст сцены под другим ключом, нет общего
+    «script», сцены внутри другого объекта. Приводим к нужному виду; если текста нет совсем — None (возьмём шаблон)."""
+    if not isinstance(js, dict):
+        return None
+    if not isinstance(js.get("scenes"), list):
+        for v in js.values():
+            if isinstance(v, dict) and isinstance(v.get("scenes"), list):
+                js = dict(v, **{k: x for k, x in js.items() if k != "scenes" and not isinstance(x, dict)})
+                break
+    scenes = []
+    for s_ in js.get("scenes") or []:
+        if isinstance(s_, str):
+            s_ = {"text": s_}
+        if not isinstance(s_, dict):
+            continue
+        t = next((str(s_[k]).strip() for k in _TEXT_KEYS if str(s_.get(k) or "").strip()), "")
+        if t:
+            scenes.append(dict(s_, text=t))
+    js["scenes"] = scenes
+    script = str(js.get("script") or "").strip()
+    if not script and scenes:
+        script = " ".join(x["text"] for x in scenes)
+    if len(script.split()) < 12:
+        print("Сценарий ИИ без текста — беру шаблон. Ключи ответа:", list(js)[:12])
+        return None
+    js["script"] = script
+    if not js.get("hook_line"):
+        js["hook_line"] = scenes[0]["text"] if scenes else re.split(r"(?<=[.!?])\s+", script)[0]
+    return js
+
+
 def write_script(item, art, geo="BR", api_key=None, model=None):
     g = GEOS[geo]
     title = art.get("title") or item["title"]
@@ -461,6 +496,7 @@ def write_script(item, art, geo="BR", api_key=None, model=None):
                     break
             except Exception as e:  # без ИИ — запасной вариант ниже
                 print("Сценарий ИИ не получился:", e)
+        js = _fix_ai_script(js) if js else None
         if js:
             js["facts"] = [f for f in js.get("facts", []) if f][:3]
             tags_ok = TAGS_PL if g["lang"] == "pl" else TAGS_EN if g["lang"] == "en" else TAGS
@@ -723,6 +759,9 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
         prog("Агент пишет сценарий…", 0.1)
         sc = write_script(item, art, geo, key)
         sc["scenes"] = NV.clean_scenes(sc, True, sport)
+        if not sc["scenes"] or not (sc.get("script") or "").strip():      # совсем пусто — шаблон по статье
+            sc = write_script(item, art, geo, None)
+            sc["scenes"] = NV.clean_scenes(sc, True, sport)
         lang = GEOS[geo]["lang"]
         five, yt = TG.build(sc.get("hashtags") or [], sport, lang)
 
