@@ -127,7 +127,21 @@ def _history(data_dir):
         return {"formats": [], "news": []}, p
 
 
-def zalip_caption(m, res, lang="pt"):
+def zalip_caption(m, res, lang="pt", k=0):
+    from . import tags as TG
+    c = _zalip_caption(m, res, lang)
+    if k:                       # копия для другого канала — другой заголовок и вопрос
+        from .news import _ALT
+        a = _ALT.get(lang) or _ALT["pt"]
+        c["title"] = a["t"][(k - 1) % len(a["t"])].format(t=c["title"].replace(" 🔮", ""))[:95]
+        qs = {"en": ["Your prediction?", "Agree with the sim?", "What's your score?", "Who wins it?", "Is the sim right?"],
+              "ru": ["А твой прогноз?", "Согласен?", "Какой счёт у тебя?", "Кто победит?"]}.get(
+            lang, ["Qual é o seu palpite?", "Concorda com a simulação?", "Crava o placar!", "Quem vence?", "A simulação acertou?"])
+        c["description"] = re.sub(r"[^.!?]*\?[^.!?]*$", "", c["description"]).strip() + " " + qs[(k - 1) % len(qs)] + " 👇"
+    return TG.apply(c, "football", lang)
+
+
+def _zalip_caption(m, res, lang="pt"):
     h, a = m["home"], m["away"]
     tag = re.sub(r"[^A-Za-z0-9]", "", h.title()) + "x" + re.sub(r"[^A-Za-z0-9]", "", a.title())
     lg = re.sub(r"[^A-Za-z0-9]", "", LEAGUES[m["league"]]["short"])

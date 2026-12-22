@@ -270,7 +270,7 @@ Responda SOMENTE com JSON:
  "question": "pergunta final para os comentários, até 50 caracteres",
  "title": "título do post (até 80 caracteres)",
  "description": "descrição do post (1-2 frases) terminando com a pergunta",
- "hashtags": ["6 a 8 hashtags sem #, misturando amplas (futebol) e específicas (nomes de clubes/jogadores)"]}}
+ "hashtags": ["10 a 12 hashtags sem #, em ordem de importância: primeiro os MAIS ESPECÍFICOS da notícia (evento/torneio, clube, jogador/lutador, organização), depois os do tema; nada de genéricos tipo fyp/viral"]}}
 
 Fonte: {source}
 Título: {title}
@@ -338,8 +338,8 @@ Rules:
 - script: 70-110 words, starts with hook_line, ends with the question.
 - facts: 2-3 short facts for the screen (max 32 characters each). number: {{"value": "£60M", "label": "transfer fee"}} if there is one, else {{}}.
 - quote: a real short quote from the text if there is one, quote_by: who said it. question: the final question (max 8 words).
-- title: post title up to 80 characters, curiosity without lying. description: 2 sentences + question. hashtags: 6-8, mix of
-  broad (football, premierleague, transfernews) and specific (club and player names), without #.
+- title: post title up to 80 characters, curiosity without lying. description: 2 sentences + question. hashtags: 10-12 without #,
+  most important first: the MOST SPECIFIC to this news (competition, club, player names) first, then topic tags; no fyp/viral.
 Reply ONLY with JSON: {{"tag", "hook", "hook_line", "script", "facts", "number", "quote", "quote_by", "question", "title", "description", "hashtags"}}
 """
 
@@ -375,7 +375,7 @@ Odpowiedz WYŁĄCZNIE JSON-em:
  "question": "pytanie do komentarzy, do 50 znaków",
  "title": "tytuł posta (do 80 znaków)",
  "description": "opis posta (1-2 zdania) kończący się pytaniem",
- "hashtags": ["6-8 hashtagów bez #, ogólne (mma, ksw, ufc) i konkretne (nazwiska zawodników)"]}}
+ "hashtags": ["10-12 hashtagów bez #, od najważniejszych: najpierw NAJBARDZIEJ KONKRETNE dla tego newsa (gala np. ksw105, organizacja ksw/ufc/famemma/oktagon, nazwiska zawodników łącznie np. szpilka, mamedkhalidov), potem tematyczne; bez fyp/viral"]}}
 
 Źródło: {source}
 Tytuł: {title}
@@ -618,27 +618,78 @@ def _shadowed(img, card, x, y, mask):
 
 
 def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed=None, tmp_keep=None):
-    """Новостной ролик v2 (см. football/newsvid.py): сцены, много картинок и стоков, смена кадра каждые 2–3 с,
-    переходы, ключевые слова, субтитры по словам, хук в начале и вопрос в конце."""
-    from . import newsvid as NV
+    """Один новостной ролик (см. make_news_videos)."""
+    return make_news_videos(item, [out_path], geo, settings, progress, seed)[0]
+
+
+# запасные формулировки, если ИИ нет (тексты копий отличаются хотя бы хуком, вопросом и заголовком)
+_ALT = {
+    "pl": {"hook": ["UWAGA: {h}", "{h}?!", "TO JUŻ PEWNE", "NIKT SIĘ NIE SPODZIEWAŁ", "MAMY NEWSA", "GORĄCO: {h}", "{h}!", "HIT DNIA", "SZOK: {h}"],
+           "q": ["A ty co o tym sądzisz?", "Dobra decyzja?", "Kto ma rację?", "Jak to się skończy?", "Twoim zdaniem to dobrze?",
+                 "Spodziewałeś się tego?", "Piszcie w komentarzach!", "Za czy przeciw?", "Co dalej?"],
+           "t": ["🔥 {t}", "{t} 😳", "⚡ {t}", "{t} — co dalej?", "‼️ {t}", "{t} 👊", "Mamy to: {t}", "{t} 🤯", "Pilne: {t}"]},
+    "en": {"hook": ["BREAKING: {h}", "{h}?!", "IT'S OFFICIAL", "NOBODY SAW THIS", "HUGE NEWS", "{h}!", "WOW: {h}", "BIG ONE", "LATEST: {h}"],
+           "q": ["What do you make of it?", "Right call?", "Who's right here?", "How does this end?", "Good or bad move?",
+                 "Did you see this coming?", "Thoughts below!", "Yes or no?", "What happens next?"],
+           "t": ["🔥 {t}", "{t} 😳", "⚡ {t}", "{t} — what next?", "‼️ {t}", "{t} 👀", "Confirmed: {t}", "{t} 🤯", "Breaking: {t}"]},
+    "pt": {"hook": ["URGENTE: {h}", "{h}?!", "É OFICIAL", "NINGUÉM ESPERAVA", "BOMBA", "{h}!", "OLHA ISSO: {h}", "AGORA É SÉRIO", "PLANTÃO: {h}"],
+           "q": ["E aí, o que você acha?", "Foi a decisão certa?", "Quem tem razão?", "Como isso termina?", "Bom ou ruim?",
+                 "Você esperava isso?", "Comenta aí!", "Concorda ou não?", "E agora?"],
+           "t": ["🔥 {t}", "{t} 😳", "⚡ {t}", "{t} — e agora?", "‼️ {t}", "{t} 👀", "Confirmado: {t}", "{t} 🤯", "Urgente: {t}"]},
+}
+
+
+def _vary_template(sc, k, lang):
+    """Версия k (1..) без ИИ: другой хук, вопрос, заголовок, подписи сцен в другом порядке."""
+    import copy as _c
+    a = _ALT.get(lang) or _ALT["pt"]
+    v = _c.deepcopy(sc)
+    h = (sc.get("hook") or "").strip()
+    v["hook"] = a["hook"][(k - 1) % len(a["hook"])].format(h=h).upper()[:40]
+    v["question"] = a["q"][(k - 1) % len(a["q"])]
+    v["title"] = a["t"][(k - 1) % len(a["t"])].format(t=(sc.get("title") or "").strip())[:95]
+    d = (sc.get("description") or "").strip()
+    v["description"] = (re.sub(r"[^.!?]*\?\s*$", "", d).strip() + " " + v["question"]).strip()
+    return v
+
+
+def _uniq_vf(rng):
+    """Лёгкая уникализация копии: свой кадр (зум/сдвиг) и своя цветокоррекция."""
+    z = rng.uniform(0.94, 0.985)
+    return (f"crop=trunc(iw*{z:.3f}/2)*2:trunc(ih*{z:.3f}/2)*2:(iw-iw*{z:.3f})*{rng.uniform(0.2, 0.8):.2f}:(ih-ih*{z:.3f})*{rng.uniform(0.2, 0.8):.2f},"
+            f"scale=1080:1920,eq=contrast={rng.uniform(0.96, 1.07):.3f}:brightness={rng.uniform(-0.03, 0.03):.3f}:"
+            f"saturation={rng.uniform(0.92, 1.12):.3f},hue=h={rng.uniform(-6, 6):.1f},")
+
+
+REWRITE_KEYS = ["hook", "question", "title", "description", "scenes"]
+
+
+def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, seed=None):
+    """Новостные ролики v2 (см. football/newsvid.py): сцены, много картинок и стоков, смена кадра каждые 2–3 с,
+    переходы, ключевые слова, субтитры по словам, хук в начале и вопрос в конце.
+    out_paths — по пути на каждую копию: одна новость → N уникальных роликов для N каналов (свой текст, хук, заголовок,
+    описание, озвучка, сток, монтаж и цвет; хэштеги одинаковые)."""
+    from . import newsvid as NV, tags as TG
     settings = settings or {}
     prog = progress or (lambda *_: None)
     rng = random.Random(seed)
     tmp = tempfile.mkdtemp(prefix="news_")
     sport = "fights" if GEOS[geo].get("sport") == "fights" else "football"
+    n_cp = len(out_paths)
+    key = (settings.get("api_key") or "").strip() or None
     try:
-        prog("Читаю статью…", 0.05)
+        prog("Читаю статью…", 0.03)
         try:
             art = read_article(item["link"])
         except Exception:
             art = {"title": item["title"], "description": item.get("summary", ""), "image": item.get("image"), "text": "", "html": ""}
-        prog("Скриншот источника…", 0.1)
+        prog("Скриншот источника…", 0.05)
         shot = os.path.join(tmp, "shot.png")
         has_shot = screenshot(item["link"], shot)
         shot_img = cv2.imread(shot) if has_shot else None
         has_shot = shot_img is not None
 
-        prog("Собираю фото из статьи и похожих новостей…", 0.14)
+        prog("Собираю фото из статьи и похожих новостей…", 0.07)
         related = []
         for link in (item.get("also") or [])[:2]:
             try:
@@ -648,47 +699,85 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         photos = NV.gather_photos(dict(item, image=art.get("image") or item.get("image")), art.get("html") or "", related,
                                   limit=8, log=lambda m: prog(m)) if settings.get("news_photo", True) else []
 
-        prog("Агент пишет сценарий…", 0.2)
-        sc = write_script(item, art, geo, (settings.get("api_key") or "").strip() or None)
+        prog("Агент пишет сценарий…", 0.1)
+        sc = write_script(item, art, geo, key)
         sc["scenes"] = NV.clean_scenes(sc, True, sport)
         lang = GEOS[geo]["lang"]
+        five, yt = TG.build(sc.get("hashtags") or [], sport, lang)
 
-        stock = {}
-        if (settings.get("pexels_key") or settings.get("pixabay_key")):
-            prog("Подбираю видео и фото к каждой сцене (сток)…", 0.25)
-            cache = os.path.join(settings.get("_data_dir") or tmp, "football", "broll_cache")
-            try:
-                stock = NV.stock_for_scenes(sc["scenes"], settings, cache, log=lambda m: prog(m), seed=rng.randint(0, 10 ** 6))
-            except Exception as e:
-                prog(f"Сток не подобрался: {e}")
-        if not any(v_.get("clip") for v_ in stock.values()):
-            for s_ in sc["scenes"]:
-                if s_["visual"] == "stock":
-                    s_["visual"] = "photo"
         from . import voice as VC
         cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
-        vclip, words = None, []
-        if cfg:
-            prog("Озвучка…", 0.3)
-            try:
-                vclip, words = VC.say(sc["script"], cfg, lang, speed=1.08)
-            except Exception as e:
-                raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
-            vdur = words[-1]["end"] if words else len(vclip) / VC.SR
-        if vclip is None:
-            vdur = max(16.0, min(36.0, len(sc["script"].split()) / 2.7))
-            words = _est_words(sc["script"], vdur)
-        lead = 0.15
-        karaoke = _karaoke(words, lead)
-        total, n_shots = NV.render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip, vdur, settings,
-                                   karaoke, (_sfx_whoosh, _sfx_boom), rng, prog)
-        num = (sc.get("number") or {}).get("value") or ""
-        return {"file": out_path, "title": sc.get("title"), "description": sc.get("description"), "hashtags": sc.get("hashtags"),
-                "hook": sc.get("hook"), "tag": sc.get("tag"), "script": sc.get("script"), "facts": sc.get("facts") or [],
-                "number": num, "quote": sc.get("quote"), "question": sc.get("question"), "source": item["source"],
-                "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": sc.get("by"),
-                "duration": round(total, 1), "scenes": len(sc["scenes"]), "shots": n_shots, "photos": len(photos),
-                "stock_video": sum(1 for v_ in stock.values() if v_.get("clip")),
-                "stock_photo": sum(1 for v_ in stock.values() if v_.get("img") is not None)}
+        results, hooks = [], [sc.get("hook")]
+        for k, out_path in enumerate(out_paths):
+            p0, span = k / n_cp, 1 / n_cp
+            cp = lambda m, p=None, p0=p0, span=span: prog((f"Копия {k + 1}/{n_cp}: " if n_cp > 1 else "") + m,
+                                                          p0 + span * (0.12 + 0.88 * (p or 0)) if n_cp > 1 else (p if p is not None else None))
+            crng = random.Random(rng.randrange(1 << 30))
+            if k == 0:
+                s_k = sc
+            else:
+                s_k = None
+                if key and sc.get("by") == "ai":
+                    cp("ИИ переписывает текст для этого канала…", 0.02)
+                    try:
+                        from fights.agent import rewrite
+                        rw = rewrite(key, sc, REWRITE_KEYS, GEOS[geo].get("lang_name", lang), k + 1, avoid=hooks, log=lambda m: cp(m))
+                        if rw and isinstance(rw.get("scenes"), list) and len(rw["scenes"]) >= 4:
+                            import copy as _c
+                            s_k = _c.deepcopy(sc)
+                            s_k.update(rw)
+                            s_k["hook"] = str(s_k.get("hook") or sc["hook"]).upper()[:40]
+                            s_k["scenes"] = NV.clean_scenes(s_k, True, sport)
+                            s_k["by"] = "ai"
+                    except Exception as e:
+                        cp(f"Переписать текст не вышло ({e}) — делаю свой вариант")
+                if s_k is None:
+                    s_k = _vary_template(sc, k, lang)
+                hooks.append(s_k.get("hook"))
+            s_k["hashtags"] = list(five)
+
+            stock = {}
+            if (settings.get("pexels_key") or settings.get("pixabay_key")):
+                cp("Подбираю видео и фото к каждой сцене (сток)…", 0.05)
+                cache = os.path.join(settings.get("_data_dir") or tmp, "football", "broll_cache")
+                try:
+                    stock = NV.stock_for_scenes(s_k["scenes"], settings, cache, log=lambda m: cp(m), seed=crng.randint(0, 10 ** 6))
+                except Exception as e:
+                    cp(f"Сток не подобрался: {e}")
+            if not any(v_.get("clip") for v_ in stock.values()):
+                for s_ in s_k["scenes"]:
+                    if s_["visual"] == "stock":
+                        s_["visual"] = "photo"
+            ph = list(photos)
+            if k:
+                crng.shuffle(ph)
+            vclip, words = None, []
+            if cfg:
+                cp("Озвучка…", 0.1)
+                try:
+                    vclip, words = VC.say(s_k["script"], cfg, lang, speed=1.08 if n_cp == 1 else crng.uniform(1.04, 1.12))
+                except Exception as e:
+                    raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
+                vdur = words[-1]["end"] if words else len(vclip) / VC.SR
+            if vclip is None:
+                vdur = max(16.0, min(36.0, len(s_k["script"].split()) / 2.7))
+                words = _est_words(s_k["script"], vdur)
+            lead = 0.15
+            karaoke = _karaoke(words, lead)
+            rs = dict(settings, _vf=_uniq_vf(crng)) if n_cp > 1 else settings
+            ctmp = os.path.join(tmp, f"c{k}")
+            os.makedirs(ctmp, exist_ok=True)
+            total, n_shots = NV.render(item, s_k, out_path, lang, ctmp, ph, shot_img, stock, words, vclip, vdur, rs,
+                                       karaoke, (_sfx_whoosh, _sfx_boom), crng, cp)
+            num = (s_k.get("number") or {}).get("value") or ""
+            results.append({"file": out_path, "title": s_k.get("title"), "description": s_k.get("description"),
+                            "hashtags": list(five), "hashtags_yt": list(yt), "copy": k + 1, "copies": n_cp,
+                            "hook": s_k.get("hook"), "tag": s_k.get("tag"), "script": s_k.get("script"), "facts": s_k.get("facts") or [],
+                            "number": num, "quote": s_k.get("quote"), "question": s_k.get("question"), "source": item["source"],
+                            "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": s_k.get("by"),
+                            "duration": round(total, 1), "scenes": len(s_k["scenes"]), "shots": n_shots, "photos": len(photos),
+                            "stock_video": sum(1 for v_ in stock.values() if v_.get("clip")),
+                            "stock_photo": sum(1 for v_ in stock.values() if v_.get("img") is not None)})
+        return results
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

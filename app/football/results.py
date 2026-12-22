@@ -361,6 +361,8 @@ def make_proof_video(it, all_items, out_path, settings=None, data_dir=None, prog
                "description": (f"On {d_txt} our simulation said {h} {ph}-{pa} {a}. Real result: {h} {rh}-{ra} {a}. "
                                f"That's {st['hits']} correct out of {st['total']} predictions. Follow for the next one!"),
                "hashtags": ["football", "premierleague", "prediction", "calledit", "fyp"]}
+    from . import tags as TG
+    TG.apply(cap, "football", lang)
     return {"file": out_path, "match": f"{h} x {a}", "score": f"{rh}-{ra}", "status": it["status"],
             "duration": round(total, 1), "voice": bool(narr), "caption": cap}
 
@@ -592,5 +594,7 @@ def make_mass_proof_video(g, out_path, settings=None, data_dir=None, progress=No
                      for r in rows)
     cap = {"title": T["title"].format(h=hits, n=n), "description": T["desc"].format(d=d_txt, h=hits, n=n, lines=lines),
            "hashtags": T["tags"]}
+    from . import tags as TG
+    TG.apply(cap, "football", lang)
     return {"file": out_path, "match": f"{T['top']} {hits}/{n}", "score": f"{hits}/{n}", "status": g["status"],
             "duration": round(total, 1), "voice": bool(narr), "caption": cap}

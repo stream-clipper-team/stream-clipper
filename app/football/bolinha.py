@@ -1069,6 +1069,11 @@ def info_lg(matches, subtitle):
 
 
 def caption(matches, scores, subtitle="", lang="pt"):
+    from . import tags as TG
+    return TG.apply(_caption0(matches, scores, subtitle, lang), "football", lang)
+
+
+def _caption0(matches, scores, subtitle="", lang="pt"):
     """Заголовок, описание и хэштеги для публикации."""
     import re
     res = ", ".join(f"{m['home']} {h}x{a} {m['away']}" for m, (h, a) in zip(matches, scores))

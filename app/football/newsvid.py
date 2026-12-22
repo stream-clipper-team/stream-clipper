@@ -732,7 +732,7 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
 
     # ---------- рендер ----------
     prog("Монтаж…", 0.45)
-    p = zalip._ffmpeg_writer(out_path, tmp, FPS, "a.wav", W, H, settings.get("quality", "std"))
+    p = zalip._ffmpeg_writer(out_path, tmp, FPS, "a.wav", W, H, settings.get("quality", "std"), settings.get("_vf", ""))
     n = int(total * FPS)
     sh_i = 0
     try:

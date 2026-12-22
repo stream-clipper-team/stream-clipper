@@ -1006,10 +1006,11 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
 # ======================================================================
 #                         СБОРКА РОЛИКА
 # ======================================================================
-def _ffmpeg_writer(path, tmp, fps, audio, w, h, quality):
+def _ffmpeg_writer(path, tmp, fps, audio, w, h, quality, pre_vf=""):
+    """pre_vf — фильтры до текста (уникализация копии: зум, цвет), текст остаётся чётким."""
     crf = "21" if quality == "hq" else "24"
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps),
-           "-i", "-", "-i", audio, "-vf", "subtitles=over.ass:fontsdir=fonts" + ("" if w == 1080 else f",scale={w}:{h}"),
+           "-i", "-", "-i", audio, "-vf", (pre_vf or "") + "subtitles=over.ass:fontsdir=fonts" + ("" if w == 1080 else f",scale={w}:{h}"),
            "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
            "-shortest", "-movflags", "+faststart", path]
     try:
