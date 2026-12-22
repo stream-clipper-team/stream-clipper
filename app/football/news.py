@@ -646,10 +646,13 @@ def _vary_template(sc, k, lang):
     v = _c.deepcopy(sc)
     h = (sc.get("hook") or "").strip()
     v["hook"] = a["hook"][(k - 1) % len(a["hook"])].format(h=h).upper()[:40]
-    v["question"] = a["q"][(k - 1) % len(a["q"])]
     v["title"] = a["t"][(k - 1) % len(a["t"])].format(t=(sc.get("title") or "").strip())[:95]
     d = (sc.get("description") or "").strip()
-    v["description"] = (re.sub(r"[^.!?]*\?\s*$", "", d).strip() + " " + v["question"]).strip()
+    v["description"] = (re.sub(r"[^.!?]*\?\s*$", "", d).strip() + " " + a["q"][(k - 1) % len(a["q"])]).strip()
+    caps = [s_.get("caption") or "" for s_ in v.get("scenes") or []]
+    for s_, c_ in zip(v.get("scenes") or [], caps[1:] + caps[:1] if k % 2 else caps[::-1]):   # подписи сцен — в другом порядке
+        if s_.get("visual") not in ("number", "quote", "list", "versus"):
+            s_["caption"] = c_
     return v
 
 
@@ -661,7 +664,7 @@ def _uniq_vf(rng):
             f"saturation={rng.uniform(0.92, 1.12):.3f},hue=h={rng.uniform(-6, 6):.1f},")
 
 
-REWRITE_KEYS = ["hook", "question", "title", "description", "scenes"]
+REWRITE_KEYS = ["hook", "tag", "title", "description", "captions"]   # озвучка общая — меняется только то, что на экране и в посте
 
 
 def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, seed=None):
@@ -721,18 +724,24 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
                     cp("ИИ переписывает текст для этого канала…", 0.02)
                     try:
                         from fights.agent import rewrite
-                        rw = rewrite(key, sc, REWRITE_KEYS, GEOS[geo].get("lang_name", lang), k + 1, avoid=hooks, log=lambda m: cp(m))
-                        if rw and isinstance(rw.get("scenes"), list) and len(rw["scenes"]) >= 4:
+                        src = dict(sc, captions=[s_.get("caption") or "" for s_ in sc["scenes"]])
+                        rw = rewrite(key, src, REWRITE_KEYS, GEOS[geo].get("lang_name", lang), k + 1, avoid=hooks, log=lambda m: cp(m))
+                        if rw and rw.get("hook"):
                             import copy as _c
                             s_k = _c.deepcopy(sc)
+                            caps = rw.pop("captions", None)
                             s_k.update(rw)
                             s_k["hook"] = str(s_k.get("hook") or sc["hook"]).upper()[:40]
-                            s_k["scenes"] = NV.clean_scenes(s_k, True, sport)
+                            if isinstance(caps, list) and len(caps) == len(s_k["scenes"]):
+                                for s_, c_ in zip(s_k["scenes"], caps):
+                                    if s_.get("caption"):
+                                        s_["caption"] = str(c_ or s_["caption"]).upper()[:28]
                             s_k["by"] = "ai"
                     except Exception as e:
                         cp(f"Переписать текст не вышло ({e}) — делаю свой вариант")
                 if s_k is None:
                     s_k = _vary_template(sc, k, lang)
+                s_k["script"], s_k["question"] = sc["script"], sc.get("question")     # голос один на все копии
                 hooks.append(s_k.get("hook"))
             s_k["hashtags"] = list(five)
 
@@ -751,17 +760,18 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
             ph = list(photos)
             if k:
                 crng.shuffle(ph)
-            vclip, words = None, []
-            if cfg:
-                cp("Озвучка…", 0.1)
-                try:
-                    vclip, words = VC.say(s_k["script"], cfg, lang, speed=1.08 if n_cp == 1 else crng.uniform(1.04, 1.12))
-                except Exception as e:
-                    raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
-                vdur = words[-1]["end"] if words else len(vclip) / VC.SR
-            if vclip is None:
-                vdur = max(16.0, min(36.0, len(s_k["script"].split()) / 2.7))
-                words = _est_words(s_k["script"], vdur)
+            if k == 0:                 # озвучка одна на все копии — кредиты ElevenLabs тратятся один раз
+                vclip, words = None, []
+                if cfg:
+                    cp("Озвучка…", 0.1)
+                    try:
+                        vclip, words = VC.say(sc["script"], cfg, lang, speed=1.08)
+                    except Exception as e:
+                        raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
+                    vdur = words[-1]["end"] if words else len(vclip) / VC.SR
+                if vclip is None:
+                    vdur = max(16.0, min(36.0, len(sc["script"].split()) / 2.7))
+                    words = _est_words(sc["script"], vdur)
             lead = 0.15
             karaoke = _karaoke(words, lead)
             rs = dict(settings, _vf=_uniq_vf(crng)) if n_cp > 1 else settings
