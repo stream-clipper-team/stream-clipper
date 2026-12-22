@@ -125,6 +125,7 @@ DEFAULTS = {
     "news_photo": True,      # футбол: брать фото из статьи
     "foot_voice": True,      # футбол: ролики с голосом (диктор в залипалках, озвучка новостей)
     "foot_voice_quality": "eco",  # eco — Flash v2.5 (дёшево) | hq — Multilingual v2
+    "ai_economy": True,                   # экономный режим: Haiku 5.5 и меньше веб-поиска (в 10–20 раз дешевле)
     "claude_model": "claude-sonnet-5-5",  # модель Claude для всех ИИ-задач (тексты, прогнозы, перевод, отбор моментов)
     "fight_geo": "PL",       # бои: выбранная страна
     "ask_no_ai": True,       # спрашивать «сделать без ключа Claude?» перед роликами
@@ -157,10 +158,12 @@ def set_thumb_dir(s):
 
 def apply_env(s):
     """Ключ и модель Claude — в переменные окружения (их читают модули нарезки, перевода и ИИ-агентов)."""
-    os.environ["LLM_MODEL"] = s.get("claude_model") or "claude-sonnet-5-5"
+    eco = bool(s.get("ai_economy", True))
+    os.environ["LLM_MODEL"] = "claude-haiku-5-5" if eco else (s.get("claude_model") or "claude-sonnet-5-5")
     try:
         from fights import agent as _ag
         _ag.MODEL = os.environ["LLM_MODEL"]
+        _ag.ECONOMY = eco
     except Exception:
         pass
 
