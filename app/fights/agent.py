@@ -15,6 +15,8 @@ import json
 import re
 
 MODEL = "claude-sonnet-5-5"
+MODEL_FAST = "claude-haiku-5-5"     # дешёвая модель для простых задач (переписать текст под другой канал)
+ECONOMY = True                      # экономный режим: меньше веб-поиска (каждый поиск — 1 цент + много входного текста)
 SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 4,
       }
 
@@ -133,6 +135,7 @@ def analyze(f, key, model=None, log=print):
                                  weight=f.get("weight") or f.get("weight_pl") or "?", rounds=f.get("rounds") or 3,
                                  slot=f.get("slot") or "", ra=f["a"].get("record") or "?", rb=f["b"].get("record") or "?",
                                  odds=_odds_txt(f), note=f.get("note") or "—"), model=model, log=log,
+             searches=2 if ECONOMY else 4,
              country={"Poland": "PL", "Brazil": "BR"}.get(g["country"]))
     if not js or js.get("winner") not in ("a", "b"):
         return None
@@ -181,7 +184,7 @@ def to_pred(f, a):
 
 def result(f, key, model=None, log=print):
     js = ask(key, RESULT.format(today=dt.date.today().isoformat(), a=f["a"]["name"], b=f["b"]["name"], event=f.get("event") or "",
-                                org=f.get("org") or "", date=(f.get("date") or "")[:10]), searches=3, model=model,
+                                org=f.get("org") or "", date=(f.get("date") or "")[:10]), searches=1 if ECONOMY else 3, model=model,
              max_tokens=800, log=log)
     if not js:
         return None
@@ -224,7 +227,7 @@ def rewrite(key, obj, keys, lang_name, k, model=None, avoid=None, log=print):
     js = ask(key, REWRITE.format(lang_name=lang_name, k=k, keys=", ".join(f'"{x}"' for x in keys), orig=json.dumps(orig, ensure_ascii=False),
                                  scenes_note=_SCENES_NOTE if "scenes" in keys else "",
                                  avoid_note=(" and from these hooks of other versions: " + "; ".join(av)) if av else ""),
-             searches=0, model=model, max_tokens=5000, log=log)
+             searches=0, model=model or MODEL_FAST, max_tokens=5000, log=log)
     if not js:
         return None
     return {x: js[x] for x in keys if js.get(x)}
