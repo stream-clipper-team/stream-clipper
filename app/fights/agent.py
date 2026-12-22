@@ -201,11 +201,11 @@ def result(f, key, model=None, log=print):
 
 REWRITE = """You adapt a short-video text so the SAME story can be posted as a separate, unique video on ANOTHER channel.
 All texts stay in {lang_name}. This is version #{k} — it must clearly differ from the original{avoid_note}:
-- a different hook and opening angle, different words in EVERY sentence (no sentence may repeat the original),
-  where it still makes sense a different order of the facts, a different closing question;
-- a different post title and description;
+- a different hook and opening angle, different words in EVERY text (no text may repeat the original);
+- a different post title and description (the description may end with a different question);
+- lists (e.g. "captions", "reasons") keep the same number of items and the same order of meaning, short on-screen texts;
 - keep every fact, number, name and quote exactly true; add NO new facts; keep about the same length.
-Return ONLY a JSON object with exactly these keys: {keys}.{scenes_note}
+Return ONLY a JSON object with exactly these keys: {keys}. Keep IN CAPITALS what is in capitals.{scenes_note}
 ORIGINAL JSON:
 {orig}"""
 
