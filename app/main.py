@@ -1270,6 +1270,7 @@ def task_job(kind, fn, *args):
     utils.add_log_listener(_on_log)
     try:
         res = fn(*args)
+        save_captions(res)
         with state_lock:
             state["result"] = {"kind": kind, "data": res}
             if kind == "recut":
@@ -1605,12 +1606,66 @@ def _duration_cached(path, mtime):
     return d
 
 
+CAP_FILE = os.path.join(DATA, "captions.json")
+_cap_lock = threading.Lock()
+
+
+def _cap_load():
+    try:
+        with open(CAP_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_captions(res):
+    """Подписи готовых роликов (заголовок, описание, хэштеги) — в data/captions.json, чтобы они остались в Библиотеке
+    после ухода со страницы и перезапуска программы."""
+    found = []
+
+    def walk(o, depth=0):
+        if depth > 6:
+            return
+        if isinstance(o, dict):
+            f = o.get("file")
+            c = o.get("caption") if isinstance(o.get("caption"), dict) else o
+            if isinstance(f, str) and f.lower().endswith(VIDEO_EXT) and (c.get("title") or c.get("description") or c.get("hashtags")):
+                e = {k: c.get(k) for k in ("title", "description", "hashtags", "hashtags_yt") if c.get(k)}
+                for k in ("copy", "copies", "source", "link"):
+                    if o.get(k):
+                        e[k] = o[k]
+                found.append((f, e))
+            for v in o.values():
+                if isinstance(v, (dict, list)):
+                    walk(v, depth + 1)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, depth + 1)
+    try:
+        walk(res)
+        if not found:
+            return
+        with _cap_lock:
+            store = _cap_load()
+            for f, e in found:
+                e["saved"] = time.strftime("%Y-%m-%d %H:%M")
+                store[os.path.normcase(os.path.abspath(f))] = e
+            tmp = CAP_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(store, fh, ensure_ascii=False)
+            os.replace(tmp, CAP_FILE)
+    except Exception:
+        traceback.print_exc()
+
+
 def library():
     """Все видео в папке клипов с понятными названиями и типами."""
     base = settings["output_dir"]
     items, known = [], {}
     if not os.path.isdir(base):
         return items
+    caps = _cap_load()
+    caps_by_name = {os.path.basename(k): v for k, v in caps.items()}
     # что известно из отчётов нарезок
     for name in os.listdir(base):
         d = os.path.join(base, name)
@@ -1672,6 +1727,18 @@ def library():
                 thumb = os.path.splitext(fp)[0] + ".jpg"   # старые ролики: картинка рядом с видео
             info.update(file=fp, name=fn, size=st.st_size, mtime=st.st_mtime,
                         thumb=thumb if os.path.isfile(thumb) else None)
+            top = rel.replace("\\", "/").split("/")[0] if rel != "." else ""
+            info["section"] = "fights" if top == "Бои" else "football" if top == "Футбол" else "other"
+            if info["section"] != "other" and info.get("kind") == "other":
+                parts = rel.replace("\\", "/").split("/")
+                sub = parts[3] if len(parts) > 3 else parts[-1]
+                info["kind"] = {"Новости": "news", "Прогнозы": "pred", "Массовый прогноз": "pred", "Залипалки": "pred",
+                                "Подтверждения": "proof"}.get(sub, "other")
+                if len(parts) > 1:
+                    info["group"] = parts[1] + (" · " + sub if len(parts) > 3 else "")
+            cap = caps.get(os.path.normcase(os.path.abspath(fp))) or caps_by_name.get(os.path.normcase(fn))
+            if cap:
+                info["cap"] = cap
             if not info.get("duration"):
                 info["duration"] = _duration_cached(fp, st.st_mtime)
             items.append(info)
@@ -1876,6 +1943,7 @@ def _football_job(kind, fn, *args):
 
     try:
         res = fn(prog, *args)
+        save_captions(res)
         with state_lock:
             state["result"] = {"kind": kind, "data": res}
             state["message"] = "Готово!"
