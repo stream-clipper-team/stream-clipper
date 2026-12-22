@@ -1515,6 +1515,7 @@
     <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <span class="hint" id="nNote" style="margin:0"></span>
       <div class="inline" style="gap:10px"><button class="btn small" onclick="footNews()">↻ Обновить</button>
+      <label class="hint" style="margin:0;display:flex;align-items:center;gap:6px" title="Сколько разных роликов сделать под каждую выбранную новость — по одному на канал. У каждого свой текст, хук, заголовок, описание, озвучка, кадры и цвет; хэштеги одинаковые.">Роликов на новость (каналов): <select id="nCopies" style="height:34px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 8px" onchange="try{localStorage.setItem('nCopies',this.value)}catch(e){}"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
       <button class="btn primary" id="nGo" onclick="footNewsMake()">📰 Сделать ролики</button></div></div>
     <div id="nList" class="hint">—</div>
     <div class="insSlot" data-p="n"></div>
@@ -1608,7 +1609,7 @@
       <div class="field"><label>Как</label><select id="fxMethod"><option value="auto">Решает агент</option><option value="ko">Нокаут (KO/TKO)</option><option value="sub">Поддание</option><option value="dec">Решение судей</option></select></div>
       <div class="field"><label>Раунд финиша (для KO / поддания)</label><select id="fxRound"><option value="">Решает агент</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
       <div class="field"><label>Что сделать</label><select id="fxKinds"><option value="pick,battle">Прогноз + залипалку-бой</option><option value="pick">Только прогноз (карточки бойцов)</option><option value="battle">Только залипалку-бой</option></select></div>
-      <div class="field"><label>Сколько вариантов каждого</label><input id="fxN" type="number" min="1" max="5" value="1"></div>
+      <div class="field"><label title="Каждый вариант — для своего канала: с ключом Claude ИИ переписывает текст озвучки, экран и подпись">Сколько вариантов (каналов), до 10</label><input id="fxN" type="number" min="1" max="10" value="1"></div>
       <div class="field"><label>Качество видео</label><select id="fxQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
     </div>
     <div class="hint" id="fxPrev" style="margin-top:10px"></div>
@@ -1633,6 +1634,7 @@
     <div class="inline" style="gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <span class="hint" id="fnNote" style="margin:0"></span>
       <div class="inline" style="gap:10px"><button class="btn small" onclick="fightNews()">↻ Обновить</button>
+      <label class="hint" style="margin:0;display:flex;align-items:center;gap:6px" title="Сколько разных роликов сделать под каждую выбранную новость — по одному на канал. У каждого свой текст, хук, заголовок, описание, озвучка, кадры и цвет; хэштеги одинаковые.">Роликов на новость (каналов): <select id="fnCopies" style="height:34px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 8px" onchange="try{localStorage.setItem('fnCopies',this.value)}catch(e){}"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
       <button class="btn primary" id="fnGo" onclick="fightNewsMake()">🗞 Сделать ролики</button></div></div>
     <div id="fnList" class="hint">—</div>
     <div class="insSlot" data-p="fn"></div>
@@ -2606,38 +2608,40 @@ function capBlock(v) {
   const row = (lab, txt, toast) => txt ? `<div class="capf"><div class="capl"><span>${lab}</span>
     <button class="btn small" onclick='navigator.clipboard.writeText(${JSON.stringify(txt)}).then(()=>footToast(${JSON.stringify(toast)}))'>📋 Скопировать</button></div>
     <div class="cap">${esc(txt).replace(/\n/g, "<br>")}</div></div>` : "";
-  return row("Заголовок", c.title, "Заголовок скопирован") + row("Описание", c.desc, "Описание скопировано");
+  const src = v.caption || v;
+  const yt = (src.hashtags_yt || []).map(h => "#" + String(h).replace(/^#/, "")).join(" ");
+  return (v.copies > 1 ? `<div class="hint" style="margin:4px 0 0">📺 Канал ${v.copy} из ${v.copies}</div>` : v.copy ? `<div class="hint" style="margin:4px 0 0">📺 Канал ${v.copy}</div>` : "") +
+    row("Заголовок", c.title, "Заголовок скопирован") + row("Описание (5 хэштегов — лимит TikTok и Instagram)", c.desc, "Описание скопировано") +
+    row("Хэштеги для YouTube Shorts (до 15)", yt, "Хэштеги для YouTube скопированы");
 }
 // --- общий блок «Вставка» для генерации роликов
 function insHTML(p) {
   return `<details class="insbox" id="ins_${p}"><summary>📎 Вставка в ролик <span class="hint" style="margin:0" id="ins_${p}_s">— не добавлена</span></summary>
-    <div class="hint" style="margin:6px 0 8px">В выбранный момент ролик остановится, поверх проиграется вставка (видео или картинка), потом ролик продолжится. Зелёный или синий фон у вставки можно убрать.</div>
+    <div class="hint" style="margin:6px 0 8px">В выбранный момент ролик остановится, поверх целиком проиграется вставка (видео — полностью, картинка — 3 секунды), потом ролик продолжится. Зелёный или синий фон у вставки можно убрать.</div>
     <div class="lgrid">
       <div class="field full"><label>Файл вставки (видео или картинка)</label><div class="inline" style="gap:8px">
         <input type="text" id="ins_${p}_path" placeholder="Путь к файлу" oninput="insSum('${p}')" style="flex:1">
         <button class="btn small" onclick="insPick('${p}')">📂 Выбрать…</button>
         <button class="btn small" onclick="$('ins_${p}_path').value='';insSum('${p}')">✕</button></div></div>
       <div class="field"><label>Когда показать</label><select id="ins_${p}_at" onchange="insSum('${p}')">
-        <option value="middle">В середине ролика</option><option value="start">В самом начале</option><option value="end">В конце</option><option value="sec">На секунде…</option></select></div>
-      <div class="field"><label>Секунда (если «На секунде…»)</label><input type="number" id="ins_${p}_sec" min="0" step="0.5" value="5" oninput="insSum('${p}')"></div>
+        <option value="middle">В середине ролика</option><option value="start">В самом начале</option><option value="end">В конце</option></select></div>
       <div class="field"><label>Размер вставки</label><select id="ins_${p}_size"><option value="1">Во всю ширину</option><option value="0.8" selected>80%</option><option value="0.6">60%</option><option value="0.4">40%</option></select></div>
       <div class="field"><label>Где на экране</label><select id="ins_${p}_pos"><option value="center">По центру</option><option value="top">Сверху</option><option value="bottom">Снизу</option></select></div>
-      <div class="field"><label>Сколько показывать картинку, с</label><input type="number" id="ins_${p}_dur" min="1" max="30" value="3"></div>
       <label class="opt"><input type="checkbox" class="cb" id="ins_${p}_chroma" onchange="insSum('${p}')"><span class="sw"></span> 🟩 Убрать зелёный/синий фон (хромакей)</label>
     </div></details>`;
 }
 async function insPick(p) { const r = await api("/api/pick", { kind: "file" }); if (r.path) { $("ins_" + p + "_path").value = r.path; insSum(p); } }
 function insSum(p) {
   const f = $("ins_" + p + "_path").value.trim(), at = $("ins_" + p + "_at").value;
-  $("ins_" + p + "_s").textContent = f ? `— ${fileName(f)}, ${at === "sec" ? "на " + $("ins_" + p + "_sec").value + " с" : { middle: "в середине", start: "в начале", end: "в конце" }[at]}${$("ins_" + p + "_chroma").checked ? ", без зелёного фона" : ""}` : "— не добавлена";
+  $("ins_" + p + "_s").textContent = f ? `— ${fileName(f)}, ${{ middle: "в середине", start: "в начале", end: "в конце" }[at] || "в середине"}${$("ins_" + p + "_chroma").checked ? ", без зелёного фона" : ""}` : "— не добавлена";
 }
 function getIns(p) {
   if (!$("ins_" + p + "_path")) return null;
   const f = $("ins_" + p + "_path").value.trim();
   if (!f) return null;
   const at = $("ins_" + p + "_at").value;
-  return { path: f, at: at === "sec" ? +$("ins_" + p + "_sec").value || 0 : at, chroma: $("ins_" + p + "_chroma").checked,
-    size: +$("ins_" + p + "_size").value, pos: $("ins_" + p + "_pos").value, dur: +$("ins_" + p + "_dur").value || 3 };
+  return { path: f, at, chroma: $("ins_" + p + "_chroma").checked,
+    size: +$("ins_" + p + "_size").value, pos: $("ins_" + p + "_pos").value, dur: 3 };
 }
 function madeBadge(x) {
   return x && x.made ? `<span class="made" title="Ролик уже сделан — чтобы не наделать копий">✅ сделано ${esc(x.made.date)}${x.made.what && x.made.what.length ? " · " + esc(x.made.what.join(", ")) : ""}</span>` : "";
@@ -2904,7 +2908,7 @@ async function fightNewsMake() {
   const items = [...document.querySelectorAll(".fnChk:checked")].map(c => FNW[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
   const gx = await genGate({ ai: true }); if (!gx) return;
-  const r = await api("/api/football/news_make", { ...gx, geo: xNewsGeo(), items, quality: $("fnQ").value, insert: getIns("fn") });
+  const r = await api("/api/football/news_make", { ...gx, geo: xNewsGeo(), items, quality: $("fnQ").value, insert: getIns("fn"), copies: +$("fnCopies").value });
   if (r.error) return vNeed(r); $("fnRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 const FRST = { pending: "⏳ ждём бой", hit: "✅ угадали победителя", exact: "✅ победитель и способ", miss: "❌ мимо", void: "— отменён" };
@@ -3141,7 +3145,7 @@ async function footNewsMake() {
   const items = [...document.querySelectorAll(".nChk:checked")].map(c => FNEWS[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
   const gx = await genGate({ ai: true }); if (!gx) return;
-  const r = await api("/api/football/news_make", { ...gx, geo: FGEO, items, quality: $("nQ").value, insert: getIns("n") });
+  const r = await api("/api/football/news_make", { ...gx, geo: FGEO, items, quality: $("nQ").value, insert: getIns("n"), copies: +$("nCopies").value });
   if (r.error) return vNeed(r); $("nRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 // --- ручной прогноз и аналитика
@@ -4260,6 +4264,7 @@ document.addEventListener("visibilitychange", () => {
   let pg = "main"; try { pg = localStorage.getItem("cf_page") || "main"; } catch (e) {}
   showPage(pg);
 })();
+["nCopies", "fnCopies"].forEach(id => { try { const v = localStorage.getItem(id); if (v && $(id)) $(id).value = v; } catch (e) {} });
 </script>
 </body>
 </html>
