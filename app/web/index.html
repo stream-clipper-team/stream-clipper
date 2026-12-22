@@ -576,6 +576,19 @@
     font-size: 12.5px; color: var(--tint); }
   .kchip.on { border-color: rgba(var(--acc2-rgb), .6); background: rgba(var(--acc-rgb), .16); color: #fff; }
   .kchip b { font-weight: 600; opacity: .7; margin-left: 4px; }
+  .lsecs { display: flex; gap: 8px; margin: 2px 0 10px; flex-wrap: wrap; }
+  .lsec { height: 38px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line2); background: rgba(255,255,255,.03); cursor: pointer;
+    color: var(--text); font: inherit; font-weight: 600; font-size: 14px; }
+  .lsec.on { border-color: rgba(var(--acc2-rgb), .7); background: rgba(var(--acc-rgb), .22); color: #fff; }
+  .lsec b { font-weight: 600; opacity: .65; margin-left: 6px; }
+  .lcap { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: rgba(var(--deep-rgb), .35); }
+  .lcap > summary { cursor: pointer; padding: 6px 10px; font-size: 12.5px; font-weight: 600; list-style: none; }
+  .lcap > summary::-webkit-details-marker { display: none; }
+  .lcap[open] > summary { border-bottom: 1px solid var(--line); }
+  .lcapr { padding: 6px 10px 8px; }
+  .lcapr .capl { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; opacity: .8; }
+  .lcapr .capl .btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
+  .lcapr .captx { font-size: 12.5px; line-height: 1.4; margin-top: 3px; white-space: pre-wrap; word-break: break-word; user-select: text; }
   .libsum { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
   .dayh { margin: 22px 0 10px; font-weight: 700; font-size: 14px; color: var(--tint); display: flex; align-items: center; gap: 10px; }
   .dayh::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -1181,6 +1194,7 @@
       <button class="btn small" onclick="loadLib()" title="Обновить">↻</button>
       <button class="btn small" onclick="openFolder()">📁 Открыть папку</button>
     </div>
+    <div class="lsecs" id="libSecs"></div>
     <div class="kinds" id="libKinds"></div>
     <div class="libsum" id="libSum"></div>
   </div>
@@ -2473,9 +2487,12 @@ function clipCard(c, vertical) {
 }
 
 // ---------- библиотека ----------
-let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
-const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
-const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
+let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60, LSEC = "all";
+try { LSEC = localStorage.getItem("libSec") || "all"; } catch (e) {}
+const LSECS = { all: "Все", fights: "🥊 Бои", football: "⚽ Футбол", other: "🎬 Остальное" };
+function setSec(k) { LSEC = k; LKIND = "all"; libLimit = 60; try { localStorage.setItem("libSec", k); } catch (e) {} drawLib(); }
+const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", news: "Новости", pred: "Прогнозы", proof: "Подтверждения", other: "Другое" };
+const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", news: "📰", pred: "🔮", proof: "✅", other: "🎞" };
 const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fnews: "pageFnews", fcheck: "pageFcheck", settings: "pageSettings", fight: "pageFight", fightauto: "pageFightauto", fightnews: "pageFightnews", fightres: "pageFightres", meta: "pageMeta", thumb: "pageThumb", music: "pageMusic", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
@@ -3301,11 +3318,15 @@ function dayLabel(ts) {
 }
 function drawLib() {
   const q = $("libQ").value.trim().toLowerCase();
-  const counts = {}; LIB.forEach(x => { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+  const scnt = { all: LIB.length }; LIB.forEach(x => { const s_ = x.section || "other"; scnt[s_] = (scnt[s_] || 0) + 1; });
+  $("libSecs").innerHTML = Object.entries(LSECS).filter(([k]) => k === "all" || scnt[k])
+    .map(([k, v]) => `<button class="lsec ${LSEC === k ? "on" : ""}" onclick="setSec('${k}')">${v}<b>${scnt[k] || 0}</b></button>`).join("");
+  const inSec = x => LSEC === "all" || (x.section || "other") === LSEC;
+  const counts = {}; LIB.filter(inSec).forEach(x => { counts[x.kind] = (counts[x.kind] || 0) + 1; });
   $("libKinds").innerHTML = Object.entries(KINDS).filter(([k]) => k === "all" || counts[k])
-    .map(([k, v]) => `<button class="kchip ${LKIND === k ? "on" : ""}" onclick="LKIND='${k}';libLimit=60;drawLib()">${k === "all" ? "" : KICON[k] + " "}${v}<b>${k === "all" ? LIB.length : counts[k]}</b></button>`).join("");
-  let items = LIB.filter(x => (LKIND === "all" || x.kind === LKIND) &&
-    (!q || [x.title, x.group, x.name, x.hook].join(" ").toLowerCase().includes(q)));
+    .map(([k, v]) => `<button class="kchip ${LKIND === k ? "on" : ""}" onclick="LKIND='${k}';libLimit=60;drawLib()">${k === "all" ? "" : KICON[k] + " "}${v}<b>${k === "all" ? LIB.filter(inSec).length : counts[k]}</b></button>`).join("");
+  let items = LIB.filter(x => inSec(x) && (LKIND === "all" || x.kind === LKIND) &&
+    (!q || [x.title, x.group, x.name, x.hook, x.cap && x.cap.title, x.cap && x.cap.description].join(" ").toLowerCase().includes(q)));
   const so = $("libSort").value;
   const cmp = { new: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime, long: (a, b) => (b.duration || 0) - (a.duration || 0),
                 short: (a, b) => (a.duration || 0) - (b.duration || 0), big: (a, b) => b.size - a.size }[so];
@@ -3341,6 +3362,7 @@ function libCard(x, i) {
       <div class="lt" title="${esc(x.title)}">${x.rank ? "#" + x.rank + " " : ""}${esc(x.title)}</div>
       <div class="lg" title="${esc(x.group || "")}">${esc(x.group || x.name)}</div>
       <div class="lg">${new Date(x.mtime * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${fmtSize(x.size)}</div>
+      ${libCap(x)}
       <div class="lacts">
         <a class="btn small dl" href="/media?token=${TOKEN}&dl=1&path=${encodeURIComponent(x.file)}" download="${esc(x.name)}" title="Скачать в «Загрузки»">⬇ Скачать</a>
         <button class="btn small" data-a="rev" title="Показать в папке">📂</button>
@@ -3349,7 +3371,31 @@ function libCard(x, i) {
       </div>
     </div></div>`;
 }
+function libCapParts(c) {
+  const tg = a => (a || []).map(h => "#" + String(h).replace(/^#/, "")).join(" ");
+  const out = [];
+  if (c.title) out.push(["Заголовок", c.title]);
+  const desc = [c.description || "", tg(c.hashtags)].filter(Boolean).join("\n\n");
+  if (desc) out.push(["Описание + 5 хэштегов (TikTok, Instagram)", desc]);
+  if ((c.hashtags_yt || []).length) out.push(["Хэштеги для YouTube Shorts", tg(c.hashtags_yt)]);
+  return out;
+}
+function libCap(x) {
+  const c = x.cap; if (!c) return "";
+  const rows = libCapParts(c);
+  if (!rows.length) return "";
+  return `<details class="lcap"><summary>📝 Подпись к посту${c.copies > 1 ? ` · канал ${c.copy} из ${c.copies}` : ""}</summary>
+    ${rows.map(([l, t], j) => `<div class="lcapr"><div class="capl"><span>${l}</span><button class="btn small" data-cp="${j}">📋 Скопировать</button></div>
+      <div class="captx">${esc(t)}</div></div>`).join("")}
+    ${rows.length > 1 ? `<div class="lcapr"><button class="btn small" data-cp="all" style="width:100%">📋 Скопировать всё</button></div>` : ""}</details>`;
+}
 function wireLib(el, x) {
+  el.querySelectorAll("[data-cp]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const rows = libCapParts(x.cap || {});
+    const t = b.dataset.cp === "all" ? rows.map(r => r[1]).join("\n\n") : rows[+b.dataset.cp][1];
+    navigator.clipboard.writeText(t).then(() => { const o = b.textContent; b.textContent = "✓ Скопировано"; setTimeout(() => b.textContent = o, 1300); });
+  });
   el.querySelector(".lsel").onclick = () => { LSEL.has(x.file) ? LSEL.delete(x.file) : LSEL.add(x.file); el.classList.toggle("sel"); el.querySelector(".lsel").textContent = LSEL.has(x.file) ? "✓" : ""; updBulk(); };
   el.querySelector(".lthumb").onclick = function () {
     if (this.querySelector("video")) return;
