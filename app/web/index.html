@@ -1560,8 +1560,9 @@
         <option value="claude-sonnet-5-5">Sonnet 5.5 — лучший баланс (рекомендую)</option>
         <option value="claude-haiku-5-5">Haiku 5.5 — самый дешёвый, тексты проще</option>
         <option value="claude-opus-5-5">Opus 5.5 — самый умный, в 2 раза дороже Sonnet</option></select></div>
-      <div class="field"><label>Примерная цена (Sonnet)</label><div class="hint" style="margin:6px 0 0">Новость с поиском контекста ≈ 4–5 ¢ · прогноз на бой ≈ 8–10 ¢ · проверка результата ≈ 3 ¢</div></div>
+      <div class="field"><label>Примерная цена</label><div class="hint" style="margin:6px 0 0" id="setPrice"></div></div>
     </div>
+    <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="setEco" onchange="setSave()"><span class="sw"></span> 💰 Экономный режим — все тексты пишет Haiku 5.5 (в ~20 раз дешевле Sonnet), новости — по самой статье без веб-поиска, прогнозам на бои — 2 поиска вместо 4. Выбор модели выше работает, когда режим выключен.</label>
     <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="setAsk" onchange="setSave()"><span class="sw"></span> Спрашивать перед роликами, если ключа Claude нет («сделать без ключа?»)</label>
   </div>
   <div class="card"><h3 style="margin:0 0 8px">📁 Папка для готовых роликов</h3>
@@ -2724,11 +2725,21 @@ async function setLoad() {
   const st = (S && S.settings) || {};
   $("setModel").value = st.claude_model || "claude-sonnet-5-5";
   $("setAsk").checked = st.ask_no_ai !== false;
+  $("setEco").checked = st.ai_economy !== false; setPriceHint();
   $("setOut").value = st.output_dir || "";
   setDrawKeys();
 }
+function setPriceHint() {
+  const eco = $("setEco").checked;
+  $("setModel").disabled = eco;
+  $("setPrice").textContent = eco ? "Экономно: новость ≈ 0,2–0,5 ¢ · копия под другой канал ≈ 0,1 ¢ · прогноз на бой ≈ 2–3 ¢ (почти всё — веб-поиск)"
+    : { "claude-haiku-5-5": "Haiku: новость с поиском ≈ 2–3 ¢ · прогноз на бой ≈ 4–5 ¢",
+        "claude-opus-5-5": "Opus: новость с поиском ≈ 15–25 ¢ · прогноз на бой ≈ 25–40 ¢" }[$("setModel").value]
+      || "Sonnet: новость с поиском ≈ 8–15 ¢ · прогноз на бой ≈ 12–20 ¢ · проверка результата ≈ 3–5 ¢";
+}
 async function setSave() {
-  await api("/api/settings", { claude_model: $("setModel").value, ask_no_ai: $("setAsk").checked });
+  await api("/api/settings", { claude_model: $("setModel").value, ask_no_ai: $("setAsk").checked, ai_economy: $("setEco").checked });
+  setPriceHint();
   if ($("setAsk").checked) { try { Object.keys(localStorage).filter(k => k.startsWith("cf_noask_")).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
   footToast("Сохранено");
 }
