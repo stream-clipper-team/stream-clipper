@@ -643,6 +643,15 @@ SUBS_RU = {"off": "без субтитров", "classic": "классика", "t
 ROT_RU = {"hflip": "отражение ⇋", "vflip": "отражение ⇵", "cw": "поворот ↻", "ccw": "поворот ↺", "180": "поворот 180°"}
 
 
+def _lang_from_path(req):
+    """Видео, сделанное самой программой, лежит в папке страны — её язык и берём для хуков (надёжнее, чем угадывать по речи)."""
+    p_ = (req.get("path") or (OWN.get("info") or {}).get("path") or "").replace("\\", "/").lower()
+    for k, lg in (("/польша/", "pl"), ("/бразилия/", "pt"), ("/англия/", "en"), ("/испания/", "es")):
+        if k in p_:
+            return lg
+    return None
+
+
 def fill_texts(variants, words, req):
     """Случайные вариации: каждой свой хук-вопрос в начале и своя надпись в конце."""
     want_h, want_e = bool(req.get("rand_hooks")), bool(req.get("rand_ends"))
@@ -652,7 +661,7 @@ def fill_texts(variants, words, req):
     key = (settings.get("api_key") or "").strip()
     if key:
         os.environ["ANTHROPIC_API_KEY"] = key
-    lang, hooks, ends = make_texts(words, len(variants), req.get("hook_lang") or "auto",
+    lang, hooks, ends = make_texts(words, len(variants), req.get("hook_lang") or _lang_from_path(req) or "auto",
                                    use_ai=bool(key) and bool(req.get("ai_texts", True)), model=Config().llm_model,
                                    fallback_lang=settings.get("language") or "en", avoid=req.get("_used"))
     if isinstance(req.get("_used"), set):
