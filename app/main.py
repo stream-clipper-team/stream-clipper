@@ -2652,7 +2652,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "forbidden"}, 403)
         if u.path == "/api/br/config":
             from brshorts import api as br
-            return self._json(br.info(DATA))
+            return self._json(br.info(DATA, settings["output_dir"]))
         if u.path == "/api/br/auto":
             return self._json(br_auto().view())
         if u.path == "/api/state":
@@ -2986,7 +2986,7 @@ class Handler(BaseHTTPRequestHandler):
 
             def job(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
                 from clipper.ytvideo import make_video
-                return make_video(req, settings["output_dir"], ak, Config().llm_model, ek, pk, xk)
+                return make_video(req, settings["output_dir"], ak, Config().llm_model, ek, pk, xk, (settings.get("openai_key") or "").strip())
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
@@ -2998,7 +2998,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/br/config":
             from brshorts import api as br, make as br_make
             br_make.set_config(DATA, data)
-            return self._json(br.info(DATA))
+            return self._json(br.info(DATA, settings["output_dir"]))
 
         if u.path == "/api/br/auto":
             from brshorts import api as br
@@ -3009,7 +3009,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/br/make":
             from brshorts import api as br
-            err, job = br.job(data, DATA, settings, Config().llm_model)
+            err, job = br.job(data, DATA, settings, Config().llm_model, br_auto())
             if err:
                 return self._json(err)
             if not br_start("brshort", job):
