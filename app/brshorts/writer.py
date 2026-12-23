@@ -26,12 +26,13 @@ Regras:
 - cover: 2–3 linhas curtas, SEM números e SEM valores; question: até 24 letras; pin: até 34 letras, só o que um comentário fixado pode mesmo trazer;
 - title até 70 letras com a palavra-chave; description 2–3 frases, com a linha «Conteúdo informativo. Proibido para menores de 18 anos.»; hashtags 3–5; tags separadas por vírgula; pinned: texto pronto do comentário fixado, sem links;
 - cover_image: em inglês, 1–2 frases: a cena da capa do vídeo (um assunto claro, sem texto, sem números, sem marcas, sem pessoas reais);
-- footage: 2 buscas curtas em inglês para vídeo de fundo.
+- footage: 3 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos: coisas concretas que se veem e ligam direto ao assunto (ex.: slot machine casino, brazilian congress, man smartphone night); nada abstrato, nada de desenho;
+- bg_image: em inglês, 1–2 frases: o lugar ou objeto real do fundo do vídeo, no Brasil quando fizer sentido, sem texto e sem rostos reconhecíveis; diferente da capa.
 {avoid}
 Exemplo do MESMO formato (copie a estrutura, não o conteúdo):
 {example}
 
-Responda só com JSON: {{"lines": [...], "slots": {{...}}, "question": "", "pin": "", "cover": "", "title": "", "description": "", "hashtags": "", "tags": "", "pinned": "", "cover_image": "", "footage": ["", ""]}}"""
+Responda só com JSON: {{"lines": [...], "slots": {{...}}, "question": "", "pin": "", "cover": "", "title": "", "description": "", "hashtags": "", "tags": "", "pinned": "", "cover_image": "", "bg_image": "", "footage": ["", "", ""]}}"""
 
 
 JUNK = re.compile(r"navegador|cookies?\b|assine|newsletter|WhatsApp|Compartilhe|todos os direitos|política de privacidade|Leia também|clique aqui", re.I)

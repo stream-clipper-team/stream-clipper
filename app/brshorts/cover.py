@@ -13,7 +13,7 @@ KNOWN = ("gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst", "gpt-image-2")   # 
 PROMPT = """{kind} for a Brazilian channel about betting and casino safety news. Photorealistic, cinematic, dramatic light, one clear subject, strong contrast, accent color {accent}.
 Scene: {scene}
 Huge bold sans-serif headline, perfectly readable on a phone, written EXACTLY like this in Brazilian Portuguese, with all accents: "{text}"
-Keep the headline and the subject inside the central area, away from the edges.
+The WHOLE headline must fit inside the frame: every line at most 80% of the image width, empty margin of at least 10% on the left and right. Break it into more lines rather than make it wider. Keep the subject inside the central area.
 Strictly no other text anywhere: no digits, no currency signs or amounts, no logos, no brand names, no watermarks. People must be generic and not resemble anyone real."""
 
 
@@ -61,7 +61,7 @@ def _seen(png, api_key, model):
         import anthropic
         r = anthropic.Anthropic(api_key=api_key).messages.create(model=model, max_tokens=1500, messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(png).decode()}},
-            {"type": "text", "text": "Copie todo o texto visível nesta imagem, letra por letra, em uma linha. Se não houver, responda VAZIO. Só o texto."}]}])
+            {"type": "text", "text": "Copie todo o texto visível nesta imagem, letra por letra, em uma linha. Se não houver, responda VAZIO. Se alguma letra encosta na borda da imagem ou está cortada por ela, acrescente no fim a palavra CORTADO. Só o texto."}]}])
         return "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
     except Exception:
         return None
@@ -71,40 +71,80 @@ def _letters(s):
     return re.sub(r"[^a-zà-ü0-9$]", "", s.lower())
 
 
+def fit(src, out, size=(1080, 1920)):
+    """Картинка целиком в кадре. Другие пропорции не обрезаем: края дополняет размытое продолжение той же картинки."""
+    w, h = size
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex",
+         f"[0:v]split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=45,eq=brightness=-0.06[bg];"
+         f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2", "-frames:v", "1", "-q:v", "2", out])
+
+
+def _paint(key, prompt, tall, out, size, only=None, quality="high"):
+    """Одна картинка от новейшей доступной модели, сразу в пропорциях ролика. Возвращает имя модели."""
+    err = "не получилось"
+    for m in [only] if only else models(key):
+        for sz in ("1008x1792", "1024x1536") if tall else ("1792x1008", "1536x1024"):
+            try:
+                d = _api("images/generations", key, {"model": m, "prompt": prompt, "size": sz, "quality": "medium" if m == "gpt-image-2" else quality, "n": 1})
+            except RuntimeError as e:
+                err = str(e)
+                if re.search(r"\bsize\b|resolution|dimension", err, re.I):
+                    continue        # модель не знает этот размер — берём стандартный
+                if re.search(r"model|not found|does not exist|access", err, re.I):
+                    break
+                raise
+            with open(out + ".png", "wb") as f:
+                f.write(base64.b64decode(d["data"][0]["b64_json"]))
+            fit(out + ".png", out, size)
+            os.remove(out + ".png")
+            return m
+    raise RuntimeError(err)
+
+
 def draw(text, scene, accent, out, key, api_key="", model="", size=(1080, 1920)):
-    """Рисует превью в out (jpg). Проверяет надпись: ошибка в слове или цифры — рисует ещё раз."""
+    """Рисует превью в out (jpg). Проверяет надпись: ошибка в слове, цифры или обрезанный край — рисует ещё раз."""
     text = re.sub(r"-\s*\n\s*", "", text).replace("\n", " ").strip()
-    tall = size[1] > size[0]
+    tall, used = size[1] > size[0], None
     prompt = PROMPT.format(kind="Vertical 9:16 YouTube Shorts cover" if tall else "Horizontal 16:9 YouTube thumbnail", accent=accent, scene=scene, text=text)
     err = "не получилось"
     for n in range(2):
-        d = None
-        for m in models(key) if n == 0 else [used]:
-            try:
-                d = _api("images/generations", key, {"model": m, "prompt": prompt, "size": "1024x1536" if tall else "1536x1024", "quality": "medium" if m == "gpt-image-2" else "high", "n": 1})
-                used = m
-                break
-            except RuntimeError as e:
-                err = str(e)
-                if not re.search(r"model|not found|does not exist|access", err, re.I):
-                    raise
-        if not d:
-            raise RuntimeError(err)
-        with open(out + ".png", "wb") as f:
-            f.write(base64.b64decode(d["data"][0]["b64_json"]))
-        w, h = size
-        run(["ffmpeg", "-v", "error", "-y", "-i", out + ".png", "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "-frames:v", "1", "-q:v", "2", out])
-        os.remove(out + ".png")
+        used = _paint(key, prompt, tall, out, size, used)
         if not api_key:
             return out
         with open(out, "rb") as f:
             seen = _seen(f.read(), api_key, model)
-        if seen is None or (_letters(text) in _letters(seen) and not re.search(r"\d|\$", seen)):
+        if seen is None or (_letters(text) in _letters(seen) and not re.search(r"\d|\$|CORTADO", seen)):
             return out
         err = f"надпись вышла с ошибкой: «{seen[:60]}»"
         log(f"Превью, попытка {n + 1}: {err}")
     os.remove(out)
     raise RuntimeError(err)
+
+
+def backdrop(scene, out, key):
+    """Фон ролика, когда подходящего видео не нашлось: спокойная картинка по теме, без надписей."""
+    _paint(key, f"""Vertical 9:16 photorealistic background photo for a Brazilian news Short. Real documentary look, natural materials, moody low light, cinematic depth, wide enough to read as a place, one clear subject in the middle.
+Scene: {scene}
+Strictly no text, letters, digits, logos, brand names, flags of other countries or watermarks. Not a cartoon, not 3D render, not an illustration. People only from behind or out of focus.""", True, out, (1080, 1920), quality="medium")
+    return out
+
+
+def choose(cands, about, api_key, model):
+    """Смотрит на кадры видео глазами Claude. → id подходящих, лучшие первыми. cands: [(id, байты jpg)]."""
+    import anthropic
+    body = []
+    for i, (_, jpg) in enumerate(cands):
+        body += [{"type": "text", "text": f"Imagem {i}:"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
+    body.append({"type": "text", "text": f"""São quadros de vídeos de banco de imagens. Escolha os que servem de fundo para este Short brasileiro:
+{about}
+
+Serve só se for filmagem real e tiver ligação clara com o assunto para quem vê sem som. Recuse: desenho, 3D, brinquedo, animação, tela com texto ou logotipo, bandeira, uniforme, dinheiro ou placa claramente de outro país, clima alegre em assunto sério, tema genérico sem relação. Seja exigente: se nenhum servir, lista vazia.
+Responda só com JSON: {{"ok": [números, do melhor para o pior]}}"""})
+    r = anthropic.Anthropic(api_key=api_key).messages.create(model=model, max_tokens=3000, messages=[{"role": "user", "content": body}])
+    m = re.search(r'"ok"\s*:\s*\[([\d,\s]*)\]', "".join(b.text for b in r.content if getattr(b, "type", "") == "text"))
+    if not m:
+        raise RuntimeError("нет ответа")
+    return [cands[int(i)][0] for i in re.findall(r"\d+", m[1]) if int(i) < len(cands)]
 
 
 def simple(text, bg, accent, work, out, size=(1080, 1920)):

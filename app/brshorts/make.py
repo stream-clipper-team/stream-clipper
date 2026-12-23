@@ -84,49 +84,96 @@ def _fresh(options, used, rng):
 
 # ---------------------------------------------------------------- фон
 def _pixabay(q, key):
-    req = urllib.request.Request("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": key, "q": q[:100], "per_page": 30, "safesearch": "true"}),
+    req = urllib.request.Request("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": key, "q": q[:100], "per_page": 30, "safesearch": "true", "video_type": "film"}),
                                  headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=40) as r:
         d = json.loads(r.read().decode())
     tall, wide = [], []
     for h in d.get("hits") or []:
-        vs = [v for v in (h.get("videos") or {}).values() if v.get("url") and max(v.get("width") or 0, v.get("height") or 0) >= 1280 and (v.get("size") or 0) < 60_000_000]
+        all_ = h.get("videos") or {}
+        vs = [v for v in all_.values() if v.get("url") and max(v.get("width") or 0, v.get("height") or 0) >= 1280 and (v.get("size") or 0) < 60_000_000]
         if vs and (h.get("duration") or 0) >= 5:
             v = min(vs, key=lambda x: abs(max(x["width"], x["height"]) - 1920))
-            (tall if v["height"] > v["width"] else wide).append((f"pixabay:{h['id']}", v["url"]))
+            pic = next((all_[k]["thumbnail"] for k in ("small", "tiny", "medium", "large") if (all_.get(k) or {}).get("thumbnail")), "")
+            (tall if v["height"] > v["width"] else wide).append((f"pixabay:{h['id']}", v["url"], pic))
     return tall + wide      # вертикальные вперёд, у остальных берём середину кадра
 
 
-def find_bg(queries, folder, key, cache, used, rng):
-    """→ (id, путь к видео или картинке). Сначала Pixabay по теме, потом своя папка."""
-    if key:
-        for q in queries:
+def _load_url(url, limit=0):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=180 if not limit else 25) as r:
+        return r.read(limit) if limit else r.read()
+
+
+def find_video(queries, key, cache, used, rng, about="", api_key="", ai_model=""):
+    """→ (id, путь) или ("", None). Кадры вариантов сначала смотрит ИИ и отбрасывает всё, что не по теме."""
+    pool = {}
+    for q in queries:
+        try:
+            for c in _pixabay(q, key)[:6]:
+                pool.setdefault(c[0], c)
+        except Exception as e:
+            log(f"Pixabay не ответил ({type(e).__name__} {getattr(e, 'code', '')})")      # без адреса: в нём ключ
+            break
+    if not pool:
+        return "", None
+    ids = list(pool)
+    if api_key:
+        pics = []
+        for i in ids[:16]:
             try:
-                cand = _pixabay(q, key)
-            except Exception as e:
-                log(f"Pixabay не ответил ({type(e).__name__} {getattr(e, 'code', '')})")      # без адреса: в нём ключ
-                break
-            if cand:
-                top = cand[:12]
-                pid = _fresh([c[0] for c in top], used, rng)
-                path = os.path.join(cache, pid.replace(":", "_") + ".mp4")
-                if not os.path.isfile(path):
-                    os.makedirs(cache, exist_ok=True)
-                    req = urllib.request.Request(dict(top)[pid], headers={"User-Agent": "Mozilla/5.0"})
-                    try:
-                        with urllib.request.urlopen(req, timeout=180) as r, open(path + ".part", "wb") as f:
-                            shutil.copyfileobj(r, f)
-                        os.replace(path + ".part", path)
-                    except Exception as e:
-                        log(f"Фон не скачался ({type(e).__name__})")
-                        continue
-                return pid, path
+                pics.append((i, _load_url(pool[i][2], 3_000_000)))
+            except Exception:
+                continue
+        try:
+            ids = cover.choose(pics, about, api_key, ai_model) if pics else []
+        except Exception as e:
+            check_cancel()
+            log(f"Фон проверить не вышло ({type(e).__name__})")
+            ids = []
+        log(f"Фон: по теме подошло видео {len(ids)} из {len(pics)}")
+    top = ids[:4]
+    while top:
+        pid = _fresh(top, used, rng) if any(t in used for t in top) else top[0]
+        top.remove(pid)
+        path = os.path.join(cache, pid.replace(":", "_") + ".mp4")
+        try:
+            if not os.path.isfile(path):
+                os.makedirs(cache, exist_ok=True)
+                with open(path + ".part", "wb") as f:
+                    f.write(_load_url(pool[pid][1]))
+                os.replace(path + ".part", path)
+            return pid, path
+        except Exception as e:
+            log(f"Фон не скачался ({type(e).__name__})")
+    return "", None
+
+
+def own_bg(folder, used, rng):
     if folder and os.path.isdir(folder):
         fs = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".jpg", ".jpeg", ".png", ".webp"))]
         if fs:
             p = _fresh(fs, used, rng)
             return p, p
     return "", None
+
+
+def find_bg(sc, t, topic, cfg, keys, ai_model, cache, work, used, rng):
+    """Фон по теме: видео Pixabay, которое одобрил ИИ → картинка OpenAI под сюжет → своя папка."""
+    qs = [q for q in (sc.get("footage") or []) if isinstance(q, str) and q.strip()] + [t["footage"]]
+    about = f"Título: {sc.get('title') or topic}\nFala: {' '.join(sc['lines'])[:600]}"
+    if keys.get("pixabay_key"):
+        i, p = find_video(qs, keys["pixabay_key"], cache, used, rng, about, keys.get("api_key") or "", ai_model)
+        if p:
+            return i, p
+    if keys.get("openai_key"):
+        log("Подходящего видео нет, рисую фон под тему…")
+        try:
+            out = cover.backdrop(str(sc.get("bg_image") or sc.get("cover_image") or "").strip() or f"{t['footage']}, documentary, night", os.path.join(work, "bgpic.jpg"), keys["openai_key"])
+            return "openai", out
+        except Exception as e:
+            check_cancel()
+            log(f"⚠ Фон от OpenAI не вышел ({str(e)[:120]})")
+    return own_bg(cfg["footage_dir"], used, rng)
 
 
 def make_bg(path, work, dur, start=0.0):
@@ -175,7 +222,7 @@ def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None, thumb=
     data = {k: sc.get(k) for k in ("slots", "question", "pin", "cover")}
     data.update(L=lines, D=dur, accent=look["accent"], dim=look.get("dim"), sub=look.get("sub", 0), badge=look.get("badge") or "")
     if thumb:
-        run(["ffmpeg", "-v", "error", "-y", "-i", thumb, "-frames:v", "1", "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-q:v", "2", os.path.join(work, "thumb.jpg")])
+        cover.fit(thumb, os.path.join(work, "thumb.jpg"))
         data["thumb"] = True
     page = shot.Page(build_page(tpl, data, work))
     try:
@@ -248,10 +295,9 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     os.makedirs(work, exist_ok=True)
     try:
         log("Ищу фон…", .35)
-        qs = [q for q in (sc.get("footage") or []) if isinstance(q, str) and q.strip()] + [t["footage"]]
-        bg_id, bg = req.get("bg") and ("file", req["bg"]) or find_bg(qs, cfg["footage_dir"], keys.get("pixabay_key"), os.path.join(out_root, "_work", "brshorts", "footage"), used("bg"), rng)
+        bg_id, bg = req.get("bg") and ("file", req["bg"]) or find_bg(sc, t, topic, cfg, keys, ai_model, os.path.join(out_root, "_work", "brshorts", "footage"), work, used("bg"), rng)
         if not bg:
-            log("Фон не найден: добавь ключ Pixabay в ⚙ Настройках или папку с видео. Пока делаю на тёмном фоне")
+            log("Фон не найден: добавь ключ Pixabay или OpenAI в ⚙ Настройках либо папку с видео. Пока делаю на тёмном фоне")
         look = {"badge": ch["name"], "accent": _fresh(ch["colors"], used("accent"), rng), "sub": _fresh(range(3), used("sub"), rng),
                 "music": _fresh(range(len(sound.PRESETS)), used("music"), rng), "dim": _fresh(DIMS, used("dim"), rng)}
         look.update(req.get("look") or {})
