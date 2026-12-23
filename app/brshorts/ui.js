@@ -9,7 +9,7 @@
   document.head.append(st);
 
   $("pageBrauto").innerHTML = `
-  <div class="phead"><div class="pi">🤖</div><div><h1>Автовыпуск · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автовыпуск · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в три дня. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
   <div class="card">
     <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автовыпуск включён</b></label>
       <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
@@ -21,8 +21,8 @@
   <div class="card" id="baTg"></div>
   <div class="sect"><h2>Google Таблица</h2></div>
   <div class="card" id="baSh"></div>
-  <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small" id="baDraft">📅 Составить на 7 дней</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
-  <div class="card"><div id="baPlan"></div></div>
+  <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small" id="baDraft">📅 Составить на 3 дня</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
+  <div class="card"><div class="hint" id="baCap" style="margin-bottom:8px"></div><div id="baPlan"></div></div>
   <div class="sect"><h2>Новости, которые видит программа</h2></div>
   <div class="card" id="baNews"></div>
   <details><summary class="sect" style="cursor:pointer"><h2>Каналы, голоса и время</h2></summary>
@@ -85,20 +85,21 @@
       const w = A.plan.filter(x => !x.ok && !x.status && !x.off).length;
       $("baOk").disabled = !w; $("baOk").textContent = w ? `✅ Утвердить план (${w})` : "✅ План утверждён";
       if (!A.plan.length) $("baOk").textContent = "✅ Утвердить план";
+      $("baCap").textContent = A.plan.length ? `Тем впереди: ${A.used} из ${A.cap}, это 3 дня. Больше не добавится: чтобы вписать свою, убери лишнюю или впиши поверх неё. Ролики по новостям идут сверх этого, их программа выбирает сама.` : "";
       const dis = x => x.status ? "disabled" : "";
       $("baPlan").innerHTML = A.plan.length ? A.plan.map(x => `<div class="br-p" data-id="${x.id}">
         <div class="d">${esc(x.when)} ${x.slot === "day" ? "☀️ день" : "🌙 вечер"}<br><b>${esc(x.channel)}</b></div>
-        <div class="w"><input data-k="topic" type="text" placeholder="Новая тема подбирается…" title="${esc(x.topic)}" value="${esc(x.topic)}" ${dis(x)}>
+        <div class="w"><input data-k="topic" type="text" placeholder="Свободно: впиши свою тему или программа подберёт сама перед выпуском" title="${esc(x.topic)}" value="${esc(x.topic)}" ${dis(x)}>
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
         <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
-        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">🔄 Другая тема</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}<button class="btn small danger" data-cut="${x.id}">✖ Отменить</button>`}</div>`}</div>`).join("")
-        : `<div class="hint">Плана ещё нет. Нажми «Составить на 7 дней»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
+        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
+        : `<div class="hint">Плана ещё нет. Нажми «Составить на 3 дня»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
-    $("baNews").innerHTML = A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
+    $("baNews").innerHTML = (A.news_note ? `<div class="hint br-warn" style="margin-bottom:8px">⚠ ${esc(A.news_note)}</div>` : "") + (A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
       <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : ""}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск.</div>`
-      : `<div class="hint">Появятся после включения автовыпуска: программа проверяет сайты раз в час</div>`;
+      : `<div class="hint">Появятся после включения автовыпуска: программа проверяет сайты раз в час</div>`);
   }
   const rows = () => [...document.querySelectorAll("#baPlan [data-id]")].map(r => { const o = { id: r.dataset.id }; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); return o; });
   const setA = async o => { const r = await post({ action: "set", ...o }); if (!fail(r)) { A = r; drawAuto(); } else loadAuto(); };
@@ -117,7 +118,7 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
-    else if (d.cut) { if (confirm("Убрать эту тему? Следующие темы канала сдвинутся на одно место вперёд, а в конец плана программа добавит новую.")) await act({ action: "cancel", id: d.cut }); }
+    else if (d.cut) { if (confirm("Убрать эту тему? Следующие темы канала сдвинутся на одно место вперёд, последнее место освободится: туда можно вписать свою тему.")) await act({ action: "cancel", id: d.cut }); }
     else if (d.back) await act({ action: "restore", id: d.back });
     else if (d.redo) { if (busy()) return; const r = await post({ action: "redo", ids: [d.redo] }); if (!fail(r)) follow("baHint"); }
     else if (d.pick) { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { $(d.pick).value = r.path; save(); } }

@@ -130,23 +130,39 @@ Notícias:
 Responda só com JSON: [{{"i": 0, "imp": 0, "kind": "", "template": "", "ru": "", "key": "", "same": null}}]"""
 
 
-def judge(items, done, api_key, model, keys, log=print):
-    """Дописывает к новостям оценку редактора. Без ответа ИИ оценка не ставится — новость подождёт следующей проверки."""
+def objects(text):
+    """Объекты из ответа ИИ. Если ответ оборвался на середине, целые объекты не пропадают."""
+    out = []
+    for m in re.finditer(r"\{[^{}]*\}", text or ""):
+        try:
+            out.append(json.loads(m.group(0), strict=False))
+        except ValueError:
+            continue
+    return out
+
+
+def judge(items, done, api_key, model, keys, log=print, step=12):
+    """Дописывает к новостям оценку редактора, порциями. Неоценённая новость подождёт следующей проверки. Возвращает, сколько оценено."""
     import anthropic
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=-3))).strftime("%d/%m/%Y %H:%M")
-    txt = "\n".join(f"{i}. [{n['source']}, há {age_h(n):.0f} h, {n['copies']} sites] {n['title']} — {n['summary'][:260]}" for i, n in enumerate(items))
-    r = anthropic.Anthropic(api_key=api_key).messages.create(model=model, max_tokens=6000, messages=[{"role": "user", "content": EDITOR.format(
-        now=now, keys=keys, done=" | ".join(done[:25]) or "—", items=txt)}])
-    m = re.search(r"\[.*\]", "".join(b.text for b in r.content if getattr(b, "type", "") == "text"), re.S)
-    if not m:
-        log("Редактор новостей не ответил, повторю при следующей проверке")
-        return
-    for x in json.loads(m.group(0), strict=False):
-        try:
-            n = items[int(x["i"])]
-            n.update(imp=max(0, min(10, int(x["imp"]))), kind=x.get("kind") if x.get("kind") in ("oficial", "declaracao", "rumor") else "declaracao",
-                     template="cifra" if x.get("template") == "cifra" else "urgente", ru=str(x.get("ru") or n["title"])[:140], key=re.sub(r"\s*\(.*?\)", "", str(x.get("key") or "")))
-            if x.get("same") not in (None, "", x["i"]) and int(x["same"]) < int(x["i"]):
-                n["imp"] = 0
-        except (KeyError, IndexError, TypeError, ValueError):
-            continue
+    cl, got = anthropic.Anthropic(api_key=api_key), 0
+    for k in range(0, len(items), step):
+        part = items[k:k + step]
+        txt = "\n".join(f"{i}. [{n['source']}, há {age_h(n):.0f} h, {n['copies']} sites] {n['title']} — {n['summary'][:260]}" for i, n in enumerate(part))
+        seen = done + [n["ru"] for n in items[:k] if n.get("imp", 0) >= 5]       # чтобы повтор из прошлой порции тоже был заметен
+        r = cl.messages.create(model=model, max_tokens=8000, messages=[{"role": "user", "content": EDITOR.format(
+            now=now, keys=keys, done=" | ".join(seen[:40]) or "—", items=txt)}])
+        L = objects("".join(b.text for b in r.content if getattr(b, "type", "") == "text"))
+        if not L:
+            raise RuntimeError(f"ИИ прислал пустой ответ ({getattr(r, 'stop_reason', '')})")
+        for x in L:
+            try:
+                n = part[int(x["i"])]
+                n.update(imp=max(0, min(10, int(x["imp"]))), kind=x.get("kind") if x.get("kind") in ("oficial", "declaracao", "rumor") else "declaracao",
+                         template="cifra" if x.get("template") == "cifra" else "urgente", ru=str(x.get("ru") or n["title"])[:140], key=re.sub(r"\s*\(.*?\)", "", str(x.get("key") or "")))
+                got += 1
+                if x.get("same") not in (None, "", x["i"]) and int(x["same"]) < int(x["i"]):
+                    n["imp"] = 0
+            except (KeyError, IndexError, TypeError, ValueError):
+                continue
+    return got

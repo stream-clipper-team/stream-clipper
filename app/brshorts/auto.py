@@ -1,7 +1,7 @@
 """Автовыпуск: новости и расписание. Работает, пока открыта программа.
 
 Новостной канал (все его шаблоны требуют источник) берёт темы из свежих новостей сам, утверждать ничего не нужно.
-Остальные каналы идут по плану на неделю, который утверждает пользователь (в программе или кнопкой в Telegram).
+Остальные каналы идут по плану на три дня, который утверждает пользователь (в программе или кнопкой в Telegram).
 Важная новость превращается в ролик сразу, вне расписания.
 """
 import datetime as dt
@@ -24,7 +24,9 @@ SLOTS = {"day": "дневной", "evening": "вечерний"}
 PUB = {"day": ["12:00", "12:30", "13:00"], "evening": ["18:00", "19:00", "20:00"]}   # когда публиковать, время Бразилиа
 DEF = {"enabled": False, "day": "11:00", "evening": "15:00", "lead": 90, "breaking": True, "breaking_max": 2, "radar": 60, "tg_token": "", "tg_chat": "", "tg_name": "", "tg_code": "", "sheet": "", "sheet_url": ""}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+DAYS = 3        # на столько дней вперёд держим план: больше не висит
 LOCK = threading.RLock()
+order = lambda p: (p[0], p[1] != "day")     # (дата, выпуск) по порядку
 
 
 def quiet(s, *_):
@@ -58,7 +60,7 @@ class Auto:
         self.data, self.settings, self.model, self.start = data_dir, settings, model, start
         self.dir = os.path.join(data_dir, "brshorts")
         self.offset, self.next_radar, self.next_tg, self.note = 0, 0, 0, ""
-        self.next_sheet, self.sheet_at, self.sheet_hash, self.sheet_note = 0, 0, "", ""
+        self.next_sheet, self.sheet_at, self.sheet_hash, self.sheet_note, self.news_note = 0, 0, "", "", ""
 
     # ---------------------------------------------------------------- хранение
     def _p(self, n):
@@ -107,10 +109,12 @@ class Auto:
         keep = got + [o for i, o in old.items() if o.get("used") and i not in {n["id"] for n in got} and news.age_h(o) < 24 * 30]
         fresh = [n for n in got if "imp" not in n][:40]
         if fresh and self.keys()["api_key"]:
+            self.news_note = ""
             try:
                 news.judge(fresh, [n.get("ru") or n["title"] for n in keep if n.get("used")], self.keys()["api_key"], self.model(), KEYS_NEWS, log)
             except Exception as e:
-                log(f"Оценка новостей не удалась: {str(e)[:120]}")
+                self.news_note = f"ИИ не оценил новости: {str(e)[:160]}. Повторю при следующей проверке"
+                log(self.news_note)
         with LOCK:
             cur = {n["id"]: n for n in self._get("news.json", [])}      # пока ждали ИИ, новость могли использовать
             for n in keep:
@@ -156,7 +160,7 @@ class Auto:
         r.update(link=n["link"], source=n["source"], ru=n["ru"], keys=n.get("key") or "")
         return r
 
-    # ---------------------------------------------------------------- план на неделю
+    # ---------------------------------------------------------------- план на три дня
     def plan(self):
         return self._get("plan.json", [])
 
@@ -174,8 +178,9 @@ class Auto:
                       f"Уже было, не повторять: {' | '.join(list(avoid)[-80:]) or '—'}\n\nОтветь только JSON: [{{\"i\":0,\"topic\":\"\",\"title\":\"\",\"keys\":\"\"}}]")
             try:
                 r = anthropic.Anthropic(api_key=key).messages.create(model=self.model(), max_tokens=12000, messages=[{"role": "user", "content": prompt}])
-                m = re.search(r"\[.*\]", "".join(b.text for b in r.content if getattr(b, "type", "") == "text"), re.S)
-                for x in json.loads(m.group(0), strict=False):
+                for x in news.objects("".join(b.text for b in r.content if getattr(b, "type", "") == "text")):
+                    if not str(x.get("i", "")).isdigit() or int(x["i"]) >= len(slots):
+                        continue
                     t = str(x.get("topic") or "").strip()[:140]
                     if t and (t not in seen or slots[int(x["i"])]["template"] == "poker"):
                         out[int(x["i"])] = (t, re.sub(r"\s*\(.*?\)", "", str(x.get("keys") or "")), str(x.get("title") or "").strip()[:95])
@@ -191,32 +196,64 @@ class Auto:
                 seen.add(out[i][0])
         return out
 
-    def draft(self, days=7):
-        """Черновик на 7 дней после последнего запланированного дня."""
+    def ahead(self):
+        """Ближайшие выпуски, которые ещё не начали сниматься: на три дня вперёд, не больше."""
+        out, d = [], now().date()
+        while len(out) < DAYS * len(SLOTS):
+            out += [(d.isoformat(), s) for s in SLOTS if self.open_slot(d.isoformat(), s)]
+            d += dt.timedelta(days=1)
+        return out[:DAYS * len(SLOTS)]
+
+    def static(self):
+        return [c for c in self.channels() if not is_news(c)]
+
+    def trim(self):
+        """Всё, что дальше трёх дней, уходит в запас. Из него темы вернутся, когда подойдёт их день."""
+        last = max(self.ahead(), key=order)
         with LOCK:
-            P, today = self.plan(), now().date()
-            last = max([dt.date.fromisoformat(x["date"]) for x in P] + [today - dt.timedelta(days=1 if now() < at(today, self.cfg()["day"]) - dt.timedelta(hours=2) else 0)])
-            first, pid, new = max(last + dt.timedelta(days=1), today), secrets.token_hex(3), []
-            for ch in self.channels():
-                if is_news(ch):
-                    continue
+            P = self.plan()
+            far = [x for x in P if not x["status"] and order((x["date"], x["slot"])) > order(last)]
+            if far:
+                self._put("reserve.json", [x for x in far if x["topic"] and not x.get("off")] + self._get("reserve.json", []))
+                ids = {x["id"] for x in far}
+                self._put("plan.json", [x for x in P if x["id"] not in ids])
+
+    def draft(self):
+        """Дополняет план до трёх дней: сначала из запаса, остальное придумывает ИИ."""
+        with LOCK:
+            self.trim()
+            P, res, pid, new = self.plan(), self._get("reserve.json", []), secrets.token_hex(3), []
+            have = {(x["date"], x["slot"], x["channel"]) for x in P}
+            for ch in self.static():
                 tp = [t for t in ch["templates"] if not TEMPLATES[t]["need_source"]]
-                for d in range(days):
-                    for k, sl in enumerate(SLOTS):
-                        new.append({"id": secrets.token_hex(4), "plan": pid, "date": (first + dt.timedelta(days=d)).isoformat(), "slot": sl, "channel": ch["name"],
-                                    "template": tp[(d * 2 + k + (d // max(1, len(tp) // 2) if len(tp) % 2 == 0 else 0)) % len(tp)], "ok": False, "status": ""})
-        if not new:
+                for day, sl in self.ahead():
+                    if (day, sl, ch["name"]) in have:
+                        continue
+                    d = dt.date.fromisoformat(day).toordinal()
+                    x = {"id": secrets.token_hex(4), "plan": pid, "date": day, "slot": sl, "channel": ch["name"], "topic": "", "title": "", "keys": "",
+                         "template": tp[(d * 2 + (sl != "day") + (d // max(1, len(tp) // 2) if len(tp) % 2 == 0 else 0)) % len(tp)], "ok": False, "status": ""}
+                    old = next((r for r in res if r["channel"] == ch["name"] and r["template"] in tp), None)
+                    if old:
+                        res.remove(old)
+                        x.update({k: old.get(k) or "" for k in ("topic", "title", "keys", "template")}, ok=bool(old["ok"]))
+                        if (old["date"], old["slot"]) == (day, sl):
+                            x["id"] = old["id"]         # та же строка таблицы
+                    new.append(x)
+            self._put("reserve.json", res[:60])
+        if not self.static():
             raise RuntimeError("Постоянных каналов нет: план нужен только каналам с шаблонами без новостей")
-        log("Составляю план на неделю…", .3)
-        avoid = [x["topic"] for x in P] + self._get("dropped.json", []) + [h.get("topic") or "" for h in self._get("history.json", [])[:80]]
-        for x, (t, k, h) in zip(new, self.ask_topics(new, avoid)):
+        if not new:
+            raise RuntimeError(f"План уже полный, на {DAYS} дня. Чтобы добавить свою тему, убери лишнюю или впиши свою вместо неё")
+        log(f"Составляю план на {DAYS} дня…", .3)
+        avoid = [x["topic"] for x in P + new] + self._get("dropped.json", []) + [h.get("topic") or "" for h in self._get("history.json", [])[:80]]
+        blank = [x for x in new if not x["topic"]]
+        for x, (t, k, h) in zip(blank, self.ask_topics(blank, avoid)):
             x.update(topic=t, keys=k, title=h)
-        new.sort(key=lambda x: (x["date"], x["slot"] != "day"))
         with LOCK:
             old = (now().date() - dt.timedelta(days=21)).isoformat()
-            self._put("plan.json", [x for x in self.plan() if x["date"] >= old] + new)
+            self._put("plan.json", sorted([x for x in self.plan() if x["date"] >= old] + new, key=lambda x: order((x["date"], x["slot"]))))
         self.offer(pid)
-        return {"message": f"План на {days} дней готов, проверь и утверди", "dir": None}
+        return {"message": f"План на {DAYS} дня готов, проверь и утверди", "dir": None}
 
     def offer(self, pid):
         L = [x for x in self.plan() if x["plan"] == pid and not x.get("off")]
@@ -274,7 +311,7 @@ class Auto:
         return {"message": "Темы заменены", "dir": None}
 
     def cancel(self, iid, off=True):
-        """Убрать тему: следующие темы канала подтягиваются на место вперёд, последнее место программа заполнит сама.
+        """Убрать тему: следующие темы канала подтягиваются на место вперёд, последнее место остаётся свободным.
         Если выпуск уже начал сниматься, двигать нечего: ролик просто помечается отменённым (off=False возвращает его)."""
         with LOCK:
             P = self.plan()
@@ -284,8 +321,8 @@ class Auto:
             if not off or not self.open_slot(x["date"], x["slot"]):
                 x["off"] = bool(off)
             else:
-                order = lambda q: (q["date"], q["slot"] != "day")
-                row = sorted((q for q in P if q["channel"] == x["channel"] and not q["status"] and not q.get("off") and order(q) >= order(x)), key=order)
+                at_ = lambda q: order((q["date"], q["slot"]))
+                row = sorted((q for q in P if q["channel"] == x["channel"] and not q["status"] and not q.get("off") and at_(q) >= at_(x)), key=at_)
                 body, was = ("topic", "title", "keys", "template", "ok"), {k: x.get(k) for k in ("template", "ok", "topic")}
                 if was["topic"]:
                     self._put("dropped.json", [was["topic"]] + self._get("dropped.json", [])[:99])
@@ -296,7 +333,9 @@ class Auto:
             self._put("plan.json", P)
 
     def gaps(self):
-        return [x for x in self.plan() if not x["topic"] and not x["status"] and not x.get("off") and x["date"] >= now().date().isoformat()]
+        """Свободные места, которые пора заполнить самой программе: до съёмки меньше 12 часов."""
+        t = now() + dt.timedelta(hours=12)
+        return [x for x in self.plan() if not x["topic"] and not x["status"] and not x.get("off") and x["date"] >= now().date().isoformat() and self.window(x["slot"], x["date"])[0] <= t]
 
     def fill(self):
         """Новые темы на пустые места. Утверждение сохраняется: место уже было утверждено."""
@@ -312,7 +351,7 @@ class Auto:
                         done.append(x)
                 self._put("plan.json", P)
             if done:
-                self.tell("➕ В план добавлены новые темы вместо отменённых:\n" + "\n".join(f"{x['date'][8:]}.{x['date'][5:7]} {'☀️' if x['slot'] == 'day' else '🌙'} {x['channel']}: {x['topic']}" for x in done))
+                self.tell("➕ Свободные места в плане заполнены:\n" + "\n".join(f"{x['date'][8:]}.{x['date'][5:7]} {'☀️' if x['slot'] == 'day' else '🌙'} {x['channel']}: {x['topic']}" for x in done))
         return {"message": "Пустые места плана заполнены", "dir": None}
 
     def open_slot(self, day, slot):
@@ -521,6 +560,8 @@ class Auto:
             for i in reversed(drop):        # с конца: иначе сдвиг увёл бы темы из-под следующих отмен
                 self.cancel(i)
         want = self.rows()
+        now_ids = {r["id"] for r in want}       # строки, которых в плане больше нет, помечаем пропущенными
+        want += [dict(r, status="пропущен") for i, r in snap.items() if i in cur and i not in now_ids and r["status"] in ("черновик", "утверждён")]
         new = [r for r in want if r["id"] not in cur or r["date"] != snap.get(r["id"], r).get("date") or any(r[f] != cur[r["id"]][f] for f in sheet.FIELDS if f not in ("date", "id"))]
         if new:
             sheet.call(c["sheet"], "write", rows=new)
@@ -571,6 +612,7 @@ class Auto:
         if c["tg_token"] and time.time() >= self.next_tg:
             self.next_tg = time.time() + 15
             self.poll()
+        self.trim()
         if c["sheet"]:
             h = json.dumps(self.rows(), ensure_ascii=False)
             if time.time() >= self.next_sheet or (h != self.sheet_hash and time.time() - self.sheet_at > 30):
@@ -600,8 +642,8 @@ class Auto:
         static = [x for x in self.channels() if not is_news(x)]
         P = self.plan()
         if static and time.time() - self._get("draft.json", {"t": 0})["t"] > 6 * 3600:
-            last = max([x["date"] for x in P] or ["2000-01-01"])
-            if last <= (now().date() + dt.timedelta(days=1)).isoformat() and self.start("brauto", self.draft):
+            have = {(x["date"], x["slot"]) for x in P}
+            if not any(p in have for p in self.ahead()) and self.start("brauto", self.draft):     # план кончился — предлагаем следующие три дня
                 self._put("draft.json", {"t": time.time()})
 
     def poll(self):
@@ -619,7 +661,7 @@ class Auto:
             m, q = u.get("message") or {}, u.get("callback_query")
             if m and not c["tg_chat"] and c["tg_code"] and (m.get("text") or "").strip() == f"/start {c['tg_code']}":
                 c = self.save_cfg(tg_chat=str(m["chat"]["id"]), tg_code="")
-                self.tell("✅ Подключено. Сюда будут приходить только уведомления: ролики готовы, важная новость, план на неделю. Сами ролики ложатся в папку на компьютере.")
+                self.tell("✅ Подключено. Сюда будут приходить только уведомления: ролики готовы, важная новость, план на три дня. Сами ролики ложатся в папку на компьютере.")
             if m and c["tg_chat"] and str(m["chat"]["id"]) == str(c["tg_chat"]) and re.match(r"/?(план|plan)\b", (m.get("text") or "").strip().lower()):
                 t = now().date()
                 L = [x for x in self.plan() if t.isoformat() <= x["date"] <= (t + dt.timedelta(days=1)).isoformat()]
@@ -685,7 +727,7 @@ class Auto:
         nw = [{**{q: n.get(q) for q in ("ru", "title", "link", "source", "imp", "kind", "used", "copies")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < 72]
         nw.sort(key=lambda n: (-(n["imp"] or 0), n["age"]))
         return {"cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),
-                "tg_link": f"https://t.me/{c['tg_name']}?start={c['tg_code']}" if c["tg_token"] and not c["tg_chat"] else "", "tg_note": self.note, "sheet": bool(c["sheet"]), "sheet_url": c["sheet_url"], "sheet_note": self.sheet_note, "need": need, "next": nxt, "plan": P,
+                "tg_link": f"https://t.me/{c['tg_name']}?start={c['tg_code']}" if c["tg_token"] and not c["tg_chat"] else "", "tg_note": self.note, "sheet": bool(c["sheet"]), "sheet_url": c["sheet_url"], "sheet_note": self.sheet_note, "news_note": self.news_note, "cap": DAYS * len(SLOTS) * len(self.static()), "used": sum(1 for x in P if not x["status"] and x["topic"] and not x.get("off") and self.open_slot(x["date"], x["slot"])), "need": need, "next": nxt, "plan": P,
                 "news": nw[:12], "static_templates": [{"id": q, "name": v["name"]} for q, v in TEMPLATES.items() if not v["need_source"]]}
 
     def set(self, d):
