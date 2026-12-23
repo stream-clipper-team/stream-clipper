@@ -2561,7 +2561,7 @@ _BR = []
 
 
 def br_auto():
-    """Автопилот раздела «Ставки · Бразилия» (один на программу)."""
+    """Автовыпуск раздела «Ставки · Бразилия» (один на программу)."""
     if not _BR:
         from brshorts.auto import Auto
         _BR.append(Auto(DATA, lambda: settings, lambda: Config().llm_model, br_start))
