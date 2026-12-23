@@ -53,6 +53,8 @@ def auto(a, d):
             a.cancel(str(d.get("id") or ""), act == "cancel")
             if a.gaps():
                 a.start("brauto", a.fill)       # занято — заполнит фоновая проверка
+        elif act in ("news_add", "news_del", "news_up"):
+            {"news_add": a.queue_add, "news_del": a.queue_del, "news_up": a.queue_up}[act](str(d.get("id") or ""))
         elif act == "move":
             a.move(str(d.get("id") or ""), str(d.get("date") or ""), str(d.get("slot") or ""))
         elif act == "approve":

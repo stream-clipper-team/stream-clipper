@@ -121,13 +121,14 @@ Avalie cada notícia para um Short informativo. Critérios de imp (0–10):
 kind: oficial (ato ou dado oficial), declaracao (alguém disse/defendeu/propôs), rumor (fonte não confirmada).
 template: cifra se o centro da notícia é uma DATA ou PRAZO com dois desfechos possíveis; senão urgente.
 ru: manchete em RUSSO, até 90 letras, fiel ao fato. key: a melhor palavra-chave desta lista: {keys}.
+pessoa: true se a notícia acusa, investiga, denuncia, processa, prende ou liga a crime ou escândalo uma pessoa conhecida ou identificável (político, influenciador, artista, atleta, empresário, advogado, autoridade), mesmo sem o nome no título; false se trata só de empresas, sites, grupos sem nomes, órgãos ou leis. Na dúvida, true.
 same: índice de outra notícia da lista que conta a mesma história, ou null.
 Já publicados (não repetir a mesma história): {done}
 
 Notícias:
 {items}
 
-Responda só com JSON: [{{"i": 0, "imp": 0, "kind": "", "template": "", "ru": "", "key": "", "same": null}}]"""
+Responda só com JSON: [{{"i": 0, "imp": 0, "kind": "", "template": "", "ru": "", "key": "", "pessoa": false, "same": null}}]"""
 
 
 def objects(text):
@@ -160,6 +161,7 @@ def judge(items, done, api_key, model, keys, log=print, step=12):
                 n = part[int(x["i"])]
                 n.update(imp=max(0, min(10, int(x["imp"]))), kind=x.get("kind") if x.get("kind") in ("oficial", "declaracao", "rumor") else "declaracao",
                          template="cifra" if x.get("template") == "cifra" else "urgente", ru=str(x.get("ru") or n["title"])[:140], key=re.sub(r"\s*\(.*?\)", "", str(x.get("key") or "")))
+                n["person"] = x.get("pessoa") is not False      # нет ясного ответа — считаем, что обвинение есть, и пропускаем
                 got += 1
                 if x.get("same") not in (None, "", x["i"]) and int(x["same"]) < int(x["i"]):
                     n["imp"] = 0

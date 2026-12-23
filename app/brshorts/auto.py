@@ -25,6 +25,7 @@ PUB = {"day": ["12:00", "12:30", "13:00"], "evening": ["18:00", "19:00", "20:00"
 DEF = {"enabled": False, "day": "11:00", "evening": "15:00", "lead": 90, "breaking": True, "breaking_max": 2, "radar": 60, "tg_token": "", "tg_chat": "", "tg_name": "", "tg_code": "", "sheet": "", "sheet_url": ""}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 DAYS = 3        # на столько дней вперёд держим план: больше не висит
+NEWS_DAY = 3    # новостных роликов в день, вместе с важными
 LOCK = threading.RLock()
 order = lambda p: (p[0], p[1] != "day")     # (дата, выпуск) по порядку
 
@@ -105,9 +106,9 @@ class Auto:
             if n["id"] in old:
                 o = old[n["id"]]
                 o["copies"], o["sources"] = max(o.get("copies", 1), n["copies"]), n["sources"]
-                n.update({k: v for k, v in o.items() if k in ("imp", "kind", "template", "ru", "key", "used", "bad")})
+                n.update({k: v for k, v in o.items() if k in ("imp", "kind", "template", "ru", "key", "used", "bad", "person", "skip")})
         keep = got + [o for i, o in old.items() if o.get("used") and i not in {n["id"] for n in got} and news.age_h(o) < 24 * 30]
-        fresh = [n for n in got if "imp" not in n][:40]
+        fresh = [n for n in got if "imp" not in n or "person" not in n and not n.get("used")][:40]
         if fresh and self.keys()["api_key"]:
             self.news_note = ""
             try:
@@ -131,9 +132,75 @@ class Auto:
                     n.update(kw)
             self._put("news.json", L)
 
+    # очередь новостей: что закрепил пользователь, идёт первым; пусто — программа выбирает сама
+    def queue(self):
+        return self._get("queue.json", [])
+
+    def queue_add(self, nid):
+        with LOCK:
+            Q = self.queue()
+            n = next((n for n in self._get("news.json", []) if n["id"] == nid), None)
+            if not n or n.get("used"):
+                raise RuntimeError("Этой новости уже нет в списке или ролик по ней сделан")
+            if any(q["id"] == nid for q in Q):
+                return
+            if len(Q) >= NEWS_DAY:
+                raise RuntimeError(f"В очереди уже {NEWS_DAY} новости, больше в день не выходит. Убери одну и добавь эту")
+            self._put("queue.json", Q + [n])
+            self._mark(nid, skip=False)
+
+    def queue_del(self, nid, skip=True):
+        """Убрать новость из ближайших. skip — и саму программу просим её не брать."""
+        with LOCK:
+            self._put("queue.json", [q for q in self.queue() if q["id"] != nid])
+            if skip:
+                self._mark(nid, skip=True)
+
+    def queue_up(self, nid):
+        with LOCK:
+            Q = self.queue()
+            i = next((i for i, q in enumerate(Q) if q["id"] == nid), 0)
+            if i:
+                Q[i - 1], Q[i] = Q[i], Q[i - 1]
+                self._put("queue.json", Q)
+
+    def news_today(self, day=None):
+        ch = {c["name"] for c in self.channels() if is_news(c)}
+        day = day or now().date().isoformat()
+        return sum(1 for x in self._get("made.json", []) if x["date"] == day and x["channel"] in ch and x["slot"] != "вручную")
+
+    def news_slots(self, days=2):
+        """Ближайшие обычные выпуски новостного канала, которые ещё не сняты: [(день, выпуск)]."""
+        ch = next((c["name"] for c in self.channels() if is_news(c)), None)
+        runs, t, out = self._get("runs.json", {}), now(), []
+        for d in range(days if ch else 0):
+            day = (t.date() + dt.timedelta(days=d)).isoformat()
+            out += [(day, s) for s in SLOTS if t < self.window(s, day)[1] and ch not in runs.get(f"{day} {s}", {}).get("done", [])]
+        return out
+
+    def lineup(self):
+        """Что и когда выйдет на новостном канале: закреплённое пользователем, на остальные места — выбор программы."""
+        Q, out, cnt = list(self.queue()), [], {}
+        auto = [n for n in self.pick_news(self._get("news.json", []))]
+        for day, s in self.news_slots(3):
+            if len(out) >= max(2, len(self.queue())):
+                break
+            cnt.setdefault(day, self.news_today(day))
+            for extra in range(NEWS_DAY if s == "evening" else 1):
+                if cnt[day] >= NEWS_DAY or (extra and not Q):
+                    break
+                n, mine = (Q.pop(0), True) if Q else (auto.pop(0) if auto else None, False)
+                cnt[day] += 1
+                out.append({"day": day, "slot": s, "mine": mine, "id": n["id"] if n else "", "ru": (n.get("ru") or n["title"]) if n else "", "link": n["link"] if n else "", "imp": n.get("imp") if n else None})
+        for x in out:
+            d = dt.date.fromisoformat(x["day"])
+            x["when"] = f"{WD[d.weekday()]} {d:%d.%m}"
+        return out
+
     def pick_news(self, items, max_h=72):
         used = [n["title"] for n in items if n.get("used")]
-        ok = [n for n in items if n.get("imp", 0) >= 5 and not n.get("used") and not n.get("bad") and news.age_h(n) <= max_h and not any(news.alike(n["title"], u) for u in used)]
+        inq = {q["id"] for q in self.queue()}
+        ok = [n for n in items if n["id"] not in inq and not n.get("skip") and n.get("imp", 0) >= 5 and n.get("person") is False and not n.get("used") and not n.get("bad") and news.age_h(n) <= max_h and not any(news.alike(n["title"], u) for u in used)]
         return sorted(ok, key=lambda n: -(n["imp"] + min(n.get("copies", 1), 6) * .25 - news.age_h(n) / 24))
 
     def make_news(self, ch, n):
@@ -152,7 +219,7 @@ class Auto:
             raise RuntimeError(f"Не удалось прочитать статью «{n['title'][:60]}»")
         w = dt.datetime.fromisoformat(n["when"]).astimezone(BR)
         kind = {"oficial": "ato ou dado oficial", "declaracao": "declaração ou proposta, NÃO é decisão", "rumor": "RUMOR, sem confirmação oficial"}[n["kind"]]
-        src = f"Fonte: {n['source']}\nPublicado: {w:%d/%m/%Y %H:%M} (há {news.age_h(n):.0f} h)\nTipo: {kind}\nTítulo: {n['title']}\n{body}"
+        src = f"REGRA DO EDITOR: não cite nomes de pessoas investigadas, acusadas ou suspeitas e não afirme culpa de ninguém.\nFonte: {n['source']}\nPublicado: {w:%d/%m/%Y %H:%M} (há {news.age_h(n):.0f} h)\nTipo: {kind}\nTítulo: {n['title']}\n{body}"
         tpl = n["template"] if n["template"] in ch["templates"] else ""
         r = make.make_short({"channel": ch["name"], "template": tpl, "topic": n["title"], "keys": n.get("key") or "", "source": src, "news": {"age_h": news.age_h(n), "kind": n["kind"]}},
                             self.data, self.settings()["output_dir"], self.keys(), self.model())
@@ -409,16 +476,21 @@ class Auto:
             try:
                 if is_news(ch):
                     r, err = None, "Нет подходящей свежей новости"
-                    for n in (self.pick_news(items) or self.pick_news(items, 168))[:3]:
+                    Q = self.queue()
+                    for n in Q + (self.pick_news(items) or self.pick_news(items, 168))[:3]:
                         try:
                             r = self.make_news(ch, n)
+                            self.queue_del(n["id"], False)
                             break
                         except Cancelled:
                             raise
                         except Exception as e:
                             err = str(e)
                             log(f"⚠ {err}")
-                            if re.search(r"ElevenLabs|ключ|голос", err, re.I):
+                            if n in Q and "прочитать статью" in err:
+                                self.queue_del(n["id"])
+                                self.tell(f"⚠ Новость из очереди не открылась, беру следующую: {n.get('ru') or n['title']}")
+                            if re.search(r"ElevenLabs|ключ|голос|Браузер", err, re.I):
                                 break
                     if not r:
                         raise RuntimeError(err)
@@ -454,6 +526,25 @@ class Auto:
             if it:
                 self._status(it["id"], "готов" if ch["name"] in st["done"] else "")
             self._save_run(rid, st)
+        ch = next((c for c in chs if is_news(c)), None)
+        while slot == "evening" and ch and ch["name"] in st["done"] and self.queue() and self.news_today(day) < NEWS_DAY:     # третья новость из очереди
+            n = self.queue()[0]
+            log(f"Ещё одна новость из очереди: {n.get('ru') or n['title']}")
+            try:
+                r = self.make_news(ch, n)
+            except Cancelled:
+                raise
+            except Exception as e:
+                bad.append(f"{ch['name']}: {str(e)[:200]}")
+                log(f"⚠ {bad[-1]}")
+                if "прочитать статью" in str(e):
+                    self.queue_del(n["id"])
+                    continue
+                break
+            self.queue_del(n["id"], False)
+            t = at(day, "21:00")
+            made.append((r, f"{t:%H:%M} Бразилиа, {local(t)} у вас"))
+            self.record(r, day, slot)
         if made:
             self.tell("\n\n".join([f"🎬 {SLOTS[slot].capitalize()} выпуск: готово роликов {len(made)}"] + [self.brief(r, w) for r, w in made] + ["Папка: " + os.path.dirname(made[0][0]["dir"])]))
         if wait and not st.get("warned"):
@@ -637,7 +728,8 @@ class Auto:
                 today = [x for x in self._get("breaking.json", []) if x[0] == now().date().isoformat()]
                 tried = {x[1] for x in self._get("breaking.json", [])}
                 hot = [n for n in self.pick_news(items, 8) if n["imp"] >= 8 and n["kind"] != "rumor" and n["id"] not in tried]
-                if hot and len(today) < int(c["breaking_max"]) and not self.start("brauto", lambda: self.run_breaking(hot[0])):
+                room = NEWS_DAY - self.news_today() - max(sum(d == now().date().isoformat() for d, _ in self.news_slots(1)), len(self.queue()))
+                if hot and room > 0 and len(today) < int(c["breaking_max"]) and not self.start("brauto", lambda: self.run_breaking(hot[0])):
                     self.next_radar = time.time() + 120     # программа занята — попробуем через две минуты
         static = [x for x in self.channels() if not is_news(x)]
         P = self.plan()
@@ -724,11 +816,11 @@ class Auto:
         for x in P:
             d = dt.date.fromisoformat(x["date"])
             x["when"], x["open"] = f"{WD[d.weekday()]} {d:%d.%m}", self.open_slot(x["date"], x["slot"])
-        nw = [{**{q: n.get(q) for q in ("ru", "title", "link", "source", "imp", "kind", "used", "copies")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < 72]
-        nw.sort(key=lambda n: (-(n["imp"] or 0), n["age"]))
+        nw = [{**{q: n.get(q) for q in ("id", "ru", "title", "link", "source", "imp", "kind", "used", "copies", "person", "skip")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < 72]
+        nw.sort(key=lambda n: (bool(n["person"] or n["skip"]), -(n["imp"] or 0), n["age"]))
         return {"cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),
                 "tg_link": f"https://t.me/{c['tg_name']}?start={c['tg_code']}" if c["tg_token"] and not c["tg_chat"] else "", "tg_note": self.note, "sheet": bool(c["sheet"]), "sheet_url": c["sheet_url"], "sheet_note": self.sheet_note, "news_note": self.news_note, "cap": DAYS * len(SLOTS) * len(self.static()), "used": sum(1 for x in P if not x["status"] and x["topic"] and not x.get("off") and self.open_slot(x["date"], x["slot"])), "need": need, "next": nxt, "plan": P,
-                "news": nw[:12], "static_templates": [{"id": q, "name": v["name"]} for q, v in TEMPLATES.items() if not v["need_source"]]}
+                "news": nw[:12], "lineup": self.lineup(), "queue": [q["id"] for q in self.queue()], "static_templates": [{"id": q, "name": v["name"]} for q, v in TEMPLATES.items() if not v["need_source"]]}
 
     def set(self, d):
         up = {}

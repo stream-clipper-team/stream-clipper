@@ -23,6 +23,8 @@
   <div class="card" id="baSh"></div>
   <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small" id="baDraft">📅 Составить на 3 дня</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
   <div class="card"><div class="hint" id="baCap" style="margin-bottom:8px"></div><div id="baPlan"></div></div>
+  <div class="sect"><h2>Ближайшие новостные ролики</h2></div>
+  <div class="card" id="baQ"></div>
   <div class="sect"><h2>Новости, которые видит программа</h2></div>
   <div class="card" id="baNews"></div>
   <details><summary class="sect" style="cursor:pointer"><h2>Каналы, голоса и время</h2></summary>
@@ -97,8 +99,12 @@
         : `<div class="hint">Плана ещё нет. Нажми «Составить на 3 дня»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
+    $("baQ").innerHTML = `<div class="hint" style="margin-bottom:8px">Ничего не трогать — программа выберет сама, её выбор может смениться, если появится новость важнее. Чтобы поставить свою новость, нажми «➕ В очередь» в списке ниже. В день выходит не больше трёх новостных роликов: днём один, остальные вечером.</div>` + (A.lineup.length ? `<table class="br-t">${A.lineup.map((x, i) => `<tr><td class="d">${esc(x.when)} ${x.slot === "day" ? "☀️ день" : "🌙 вечер"}</td>
+      <td>${x.id ? `<a href="${esc(x.link)}" target="_blank" rel="noreferrer">${esc(x.ru)}</a>` : `<span style="opacity:.6">подходящей новости пока нет, программа ищет</span>`}</td>
+      <td class="d">${!x.id ? "" : x.mine ? `<span class="br-ok">📌 поставили вы</span>` : `🤖 выбор программы`}</td>
+      <td class="d" style="text-align:right">${x.mine && i ? `<button class="btn small" data-nup="${esc(x.id)}" title="Раньше">▲</button> ` : ""}${x.id && !x.mine ? `<button class="btn small" data-nadd="${esc(x.id)}">📌 Закрепить</button> ` : ""}${x.id ? `<button class="btn small danger" data-ndel="${esc(x.id)}">✖ Убрать</button>` : ""}</td></tr>`).join("")}</table>` : `<div class="hint">Нет канала, который ведёт новости</div>`);
     $("baNews").innerHTML = (A.news_note ? `<div class="hint br-warn" style="margin-bottom:8px">⚠ ${esc(A.news_note)}</div>` : "") + (A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
-      <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : ""}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск.</div>`
+      <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : n.person ? `<span class="br-warn">пропуск: обвинение</span>` : A.queue.includes(n.id) ? `<span class="br-ok">📌 в очереди</span>` : `<button class="btn small" data-nadd="${esc(n.id)}">➕ В очередь</button>${n.skip ? " <span style='opacity:.6'>вы убрали</span>" : ""}`}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск. Новости с обвинениями против известных людей программа пропускает.</div>`
       : `<div class="hint">Появятся после включения автовыпуска: программа проверяет сайты раз в час</div>`);
   }
   const rows = () => [...document.querySelectorAll("#baPlan [data-id]")].map(r => { const o = { id: r.dataset.id }; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); return o; });
@@ -118,6 +124,9 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
+    else if (d.nadd) await act({ action: "news_add", id: d.nadd });
+    else if (d.ndel) await act({ action: "news_del", id: d.ndel });
+    else if (d.nup) await act({ action: "news_up", id: d.nup });
     else if (d.cut) { if (confirm("Убрать эту тему? Следующие темы канала сдвинутся на одно место вперёд, последнее место освободится: туда можно вписать свою тему.")) await act({ action: "cancel", id: d.cut }); }
     else if (d.back) await act({ action: "restore", id: d.back });
     else if (d.redo) { if (busy()) return; const r = await post({ action: "redo", ids: [d.redo] }); if (!fail(r)) follow("baHint"); }
