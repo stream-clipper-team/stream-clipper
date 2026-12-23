@@ -1,0 +1,15 @@
+@font-face{font-family:AB;src:url(ab.woff2)}@font-face{font-family:BW;font-weight:600;src:url(bw.woff2)}
+*{box-sizing:border-box;margin:0}html,body{width:1080px;height:1920px;overflow:hidden;background:#0f1216}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;background:#0f1216;font-family:BW;font-weight:600;color:#fff}
+#bg{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover}#dim{position:absolute;inset:0;background:var(--dim,#0a0c10);opacity:.3}
+.s{position:absolute;inset:0;opacity:0}.ab{font-family:AB;font-weight:400;letter-spacing:-2px}.abs{position:absolute}
+#badge{position:absolute;left:60px;top:90px;background:var(--a);color:#101214;font-size:38px;padding:10px 24px;white-space:nowrap}
+.stamp{position:absolute;font-family:AB;color:#d3322b;border:18px solid #d3322b;padding:6px 48px 14px;background:#f6f3ea;opacity:0;white-space:nowrap;line-height:1.15}
+#end{position:absolute;left:60px;right:60px;top:420px;opacity:0}#q{font-family:AB;font-size:98px;line-height:1.06;letter-spacing:-1px;text-shadow:0 6px 30px rgba(0,0,0,.45)}
+#pin{margin-top:60px;background:rgba(10,12,14,.94);border-top:12px solid var(--a);padding:40px 44px;display:flex;gap:34px;align-items:center;font-size:44px}#pin svg{width:100px;height:100px;flex:none}#pin b{display:block;font-family:AB;font-weight:400;font-size:52px;color:var(--a)}
+.ph{position:absolute;left:60px;right:60px;top:1330px;background:#0c0e11;padding:22px 26px 28px;text-align:center;font-size:74px;line-height:1.14;opacity:0;text-wrap:balance}
+.ph span{display:inline-block}.sub2 .ph span{padding:0 7px;margin:0 -2px}.sub1 .ph span{padding:0 10px;margin:0 -6px}
+#cover{position:absolute;inset:0;opacity:0;background:#0f1216;overflow:hidden}#cover>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#cover .sh{position:absolute;inset:0;background:rgba(8,10,14,.42)}
+#cover .c1{position:absolute;left:60px;top:300px;max-width:960px;font-family:AB;font-size:176px;line-height:1.03;letter-spacing:-3px;color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6)}
+.card{position:absolute;background:#fff;border-radius:20px;box-shadow:0 16px 34px rgba(0,0,0,.5);color:#14171b}.card.r{color:#d3221c}.card b{position:absolute;left:9%;top:3%;font-family:AB;font-weight:400;line-height:1;letter-spacing:-.06em}.card svg{position:absolute;right:9%;bottom:6%;width:58%}
+.hl{position:absolute;left:0;background:#d3221c;font-family:AB;font-size:104px;line-height:1.04;letter-spacing:-3px;padding:26px 50px 32px 60px}.wt{background:#f6f3ea;color:#14171b}
