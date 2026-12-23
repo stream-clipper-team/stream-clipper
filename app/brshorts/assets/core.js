@@ -22,6 +22,7 @@ const card=(id,v,s,x,y,W,p='')=>`<div class="card ${s=='s'||s=='c'?'':'r'}" id="
 const OKX={ok:c=>`<svg viewBox="0 0 100 100" width="150"><path d="M8 54L38 84L94 18" fill="none" stroke="${c}" stroke-width="15"/></svg>`,no:c=>`<svg viewBox="0 0 100 100" width="150"><path d="M12 12L88 88M88 12L12 88" fill="none" stroke="${c}" stroke-width="15"/></svg>`};
 function finish(){const n=L.length-1,R=$('#root');
  R.insertAdjacentHTML('beforeend',`<div id="end"><div id="q">${T(X.question)}</div><div id="pin"><svg viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3h6l-1 7 4 4H6l4-4z M12 14v7"/></svg><div><b>COMENTÁRIO FIXADO</b><span id="pt">${T(X.pin)}</span></div></div></div>${X.badge?`<div id="badge">${T(X.badge)}</div>`:''}<div id="subs" class="sub${X.sub||0}"></div>`);
+ if(X.thumb){$('#cover')?.remove();R.insertAdjacentHTML('beforeend','<div id="cover"><img src="thumb.jpg"></div>')}
  if(!$('#cover'))R.insertAdjacentHTML('beforeend',`<div id="cover"><img src="cover.jpg"><div class="sh"></div><div class="c1" id="c1">${T(X.cover)}</div></div>`);
  R.append($('#cover'));if($('#c1'))fit('#c1',960,900,70);if($('#badge'))fit('#badge',X.tag?600:940,80,24);fit('#q',960,460,56);fit('#pt',700,120,28);
  F('#end',{opacity:0,scale:1.12},{opacity:1,scale:1,duration:.22,ease:'power3.out'},A[n]);cut(A[n]);
