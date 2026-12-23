@@ -8,12 +8,12 @@ import tempfile
 import time
 import urllib.request
 
-from clipper.utils import check_cancel, popen
+from clipper.utils import check_cancel, log, popen
 
 FPS = 30
 
 
-def find_browser():
+def find_browsers():
     cands = []
     for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         base = os.environ.get(env)
@@ -23,7 +23,18 @@ def find_browser():
     for n in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
         if shutil.which(n):
             cands.append(shutil.which(n))
-    return next((c for c in cands if os.path.isfile(c)), None)
+    return list(dict.fromkeys(c for c in cands if os.path.isfile(c)))
+
+
+# Способы запуска по очереди. Первый подходит почти всем; без видеокарты — если мешает драйвер; окно за краем экрана — если запрещён режим без окна.
+MODES = (["--headless=new"], ["--headless=new", "--disable-gpu"],
+         ["--window-position=-32000,-32000", "--disable-gpu", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"])
+GOOD = []       # что сработало в прошлый раз: (браузер, способ)
+
+
+def ways():
+    w = [(b, m) for m in range(len(MODES)) for b in find_browsers()]
+    return GOOD + [x for x in w if x not in GOOD]
 
 
 class Page:
@@ -31,27 +42,9 @@ class Page:
 
     def __init__(self, url, size=(1080, 1920)):
         import websocket
-        br = find_browser()
-        if not br:
-            raise RuntimeError("Для шаблонов нужен Google Chrome или Microsoft Edge — установи любой из них")
-        self.prof = tempfile.mkdtemp(prefix="brs_")
-        args = [br, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={self.prof}",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
-                "--force-device-scale-factor=1", f"--window-size={size[0]},{size[1]}", "--allow-file-access-from-files", "about:blank"]
-        if os.name != "nt" and os.geteuid() == 0:
-            args.insert(1, "--no-sandbox")
-        self.proc = popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.ws, self.n = None, 0
+        self.ws, self.n, self.proc, self.prof = None, 0, None, None
+        port = self.launch(size)
         try:
-            pf, t0 = os.path.join(self.prof, "DevToolsActivePort"), time.time()
-            while True:
-                try:
-                    port = open(pf).read().split()[0]
-                    break
-                except (OSError, IndexError):
-                    if time.time() - t0 > 40 or self.proc.poll() is not None:
-                        raise RuntimeError("Браузер не запустился для рендера")
-                    time.sleep(.1)
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             tabs = json.loads(opener.open(f"http://127.0.0.1:{port}/json", timeout=15).read())
             tab = next(t for t in tabs if t.get("type") == "page")
@@ -70,6 +63,53 @@ class Page:
         except BaseException:
             self.close()
             raise
+
+    def launch(self, size):
+        """Запускает браузер и возвращает порт управления. Не вышло одним способом — пробует следующий."""
+        W, errs = ways(), []
+        if not W:
+            raise RuntimeError("Для шаблонов нужен Google Chrome или Microsoft Edge — установи любой из них")
+        for br, mode in W:
+            check_cancel()
+            self.prof = tempfile.mkdtemp(prefix="brs_")
+            # --do-not-de-elevate: если программа открыта от администратора, браузер иначе перезапускает себя, и первый процесс сразу завершается
+            args = [br, *MODES[mode], "--do-not-de-elevate", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={self.prof}",
+                    "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
+                    "--force-device-scale-factor=1", f"--window-size={size[0]},{size[1]}", "--allow-file-access-from-files", "about:blank"]
+            if os.name != "nt" and os.geteuid() == 0:
+                args.insert(1, "--no-sandbox")
+            why = ""
+            try:
+                self.proc = popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                pf, t0, gone = os.path.join(self.prof, "DevToolsActivePort"), time.time(), None
+                while not why:
+                    try:
+                        with open(pf) as f:
+                            port = int(f.read().split()[0])
+                        GOOD[:] = [(br, mode)]
+                        return port
+                    except (OSError, IndexError, ValueError):
+                        pass
+                    code = self.proc.poll()
+                    if code is not None and gone is None:
+                        gone = time.time()
+                    if code:
+                        why = f"код {code & 0xffffffff:#x}"
+                    elif gone and time.time() - gone > 20:      # код 0: браузер мог передать работу новому процессу, ждём его
+                        why = "закрылся сразу"
+                    elif time.time() - t0 > 60:
+                        why = "не ответил за минуту"
+                    check_cancel()
+                    time.sleep(.1)
+            except OSError as e:
+                why = str(e)[:80]
+            except BaseException:
+                self.close()
+                raise
+            self.close()
+            errs.append(f"{os.path.basename(br)} {mode + 1}: {why}")
+            log(f"Браузер не запустился ({errs[-1]}), пробую по-другому")
+        raise RuntimeError("Браузер не запустился для рендера: " + "; ".join(errs))
 
     def cmd(self, method, **params):
         self.n += 1
@@ -94,15 +134,32 @@ class Page:
     def close(self):
         try:
             if self.ws:
+                self.ws.send(json.dumps({"id": 0, "method": "Browser.close"}))      # закрывает и тот процесс, который браузер запустил сам
                 self.ws.close()
         except Exception:
             pass
+        self.ws = None
         try:
-            self.proc.kill()
-            self.proc.wait(10)
+            try:
+                self.proc.wait(3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(10)
         except Exception:
             pass
-        shutil.rmtree(self.prof, ignore_errors=True)
+        if self.prof:
+            shutil.rmtree(self.prof, ignore_errors=True)
+
+
+def probe():
+    """Проверка до платных шагов: если браузер не работает, незачем тратить сценарий и озвучку."""
+    if not GOOD:
+        p = Page.__new__(Page)
+        p.ws, p.n, p.proc, p.prof = None, 0, None, None
+        try:
+            p.launch((400, 400))
+        finally:
+            p.close()
 
 
 def bg_name(i, count):

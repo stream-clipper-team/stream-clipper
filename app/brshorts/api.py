@@ -19,7 +19,7 @@ def info(data_dir, out_root=""):
 
 def job(req, data_dir, settings, ai_model, a):
     """→ (ошибка или None, функция задачи)."""
-    s = {k: (settings.get(k) or "").strip() for k in ("api_key", "eleven_key", "pexels_key", "openai_key")}
+    s = {k: (settings.get(k) or "").strip() for k in ("api_key", "eleven_key", "pixabay_key", "openai_key")}
     if not s["eleven_key"]:
         return {"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"}, None
     if not s["api_key"]:
@@ -51,6 +51,8 @@ def auto(a, d):
             a.edit(d.get("items") or [])
         elif act in ("cancel", "restore"):
             a.cancel(str(d.get("id") or ""), act == "cancel")
+            if a.gaps():
+                a.start("brauto", a.fill)       # занято — заполнит фоновая проверка
         elif act == "move":
             a.move(str(d.get("id") or ""), str(d.get("date") or ""), str(d.get("slot") or ""))
         elif act == "approve":

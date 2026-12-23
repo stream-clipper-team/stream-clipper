@@ -37,7 +37,7 @@
     <div class="field" style="margin-top:14px"><label>Куда складывать готовые ролики</label><div class="inline"><input id="brOut" type="text"><button class="btn small" data-pick="brOut">Выбрать…</button></div></div>
     <div class="egrid" style="margin-top:14px">
       <div class="field"><label>Папка с музыкой (пусто — своя мелодия программы)</label><div class="inline"><input id="brMusic" type="text"><button class="btn small" data-pick="brMusic">Выбрать…</button></div></div>
-      <div class="field"><label>Папка с фоновыми видео (если нет ключа Pexels)</label><div class="inline"><input id="brDir" type="text"><button class="btn small" data-pick="brDir">Выбрать…</button></div></div>
+      <div class="field"><label>Папка с фоновыми видео (если нет ключа Pixabay)</label><div class="inline"><input id="brDir" type="text"><button class="btn small" data-pick="brDir">Выбрать…</button></div></div>
     </div>
     <div class="mfoot" style="margin-top:14px"><button class="btn small" id="brAdd">+ Канал</button> <button class="btn primary" id="brSave">Сохранить</button><span class="hint" id="brSaved" style="margin-left:10px"></span></div>
   </div></details>`;
@@ -88,7 +88,7 @@
       const dis = x => x.status ? "disabled" : "";
       $("baPlan").innerHTML = A.plan.length ? A.plan.map(x => `<div class="br-p" data-id="${x.id}">
         <div class="d">${esc(x.when)} ${x.slot === "day" ? "☀️ день" : "🌙 вечер"}<br><b>${esc(x.channel)}</b></div>
-        <div class="w"><input data-k="topic" type="text" title="${esc(x.topic)}" value="${esc(x.topic)}" ${dis(x)}>
+        <div class="w"><input data-k="topic" type="text" placeholder="Новая тема подбирается…" title="${esc(x.topic)}" value="${esc(x.topic)}" ${dis(x)}>
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
         <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
@@ -117,7 +117,7 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
-    else if (d.cut) await act({ action: "cancel", id: d.cut });
+    else if (d.cut) { if (confirm("Убрать эту тему? Следующие темы канала сдвинутся на одно место вперёд, а в конец плана программа добавит новую.")) await act({ action: "cancel", id: d.cut }); }
     else if (d.back) await act({ action: "restore", id: d.back });
     else if (d.redo) { if (busy()) return; const r = await post({ action: "redo", ids: [d.redo] }); if (!fail(r)) follow("baHint"); }
     else if (d.pick) { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { $(d.pick).value = r.path; save(); } }

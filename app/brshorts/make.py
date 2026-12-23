@@ -83,27 +83,28 @@ def _fresh(options, used, rng):
 
 
 # ---------------------------------------------------------------- фон
-def _pexels(q, key):
-    req = urllib.request.Request("https://api.pexels.com/videos/search?" + urllib.parse.urlencode(
-        {"query": q, "orientation": "portrait", "size": "medium", "per_page": 20}), headers={"Authorization": key, "User-Agent": "Mozilla/5.0"})
+def _pixabay(q, key):
+    req = urllib.request.Request("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": key, "q": q[:100], "per_page": 30, "safesearch": "true"}),
+                                 headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=40) as r:
         d = json.loads(r.read().decode())
-    out = []
-    for v in d.get("videos") or []:
-        f = [x for x in v.get("video_files") or [] if (x.get("height") or 0) >= 1280 and (x.get("height") or 0) > (x.get("width") or 0)]
-        if f and (v.get("duration") or 0) >= 5:
-            out.append((f"pexels:{v['id']}", min(f, key=lambda x: abs(x["height"] - 1920))["link"]))
-    return out
+    tall, wide = [], []
+    for h in d.get("hits") or []:
+        vs = [v for v in (h.get("videos") or {}).values() if v.get("url") and max(v.get("width") or 0, v.get("height") or 0) >= 1280 and (v.get("size") or 0) < 60_000_000]
+        if vs and (h.get("duration") or 0) >= 5:
+            v = min(vs, key=lambda x: abs(max(x["width"], x["height"]) - 1920))
+            (tall if v["height"] > v["width"] else wide).append((f"pixabay:{h['id']}", v["url"]))
+    return tall + wide      # вертикальные вперёд, у остальных берём середину кадра
 
 
-def find_bg(queries, folder, pexels_key, cache, used, rng):
-    """→ (id, путь к видео или картинке). Сначала Pexels по теме, потом своя папка."""
-    if pexels_key:
+def find_bg(queries, folder, key, cache, used, rng):
+    """→ (id, путь к видео или картинке). Сначала Pixabay по теме, потом своя папка."""
+    if key:
         for q in queries:
             try:
-                cand = _pexels(q, pexels_key)
+                cand = _pixabay(q, key)
             except Exception as e:
-                log(f"Pexels не ответил ({e})")
+                log(f"Pixabay не ответил ({type(e).__name__} {getattr(e, 'code', '')})")      # без адреса: в нём ключ
                 break
             if cand:
                 top = cand[:12]
@@ -112,9 +113,13 @@ def find_bg(queries, folder, pexels_key, cache, used, rng):
                 if not os.path.isfile(path):
                     os.makedirs(cache, exist_ok=True)
                     req = urllib.request.Request(dict(top)[pid], headers={"User-Agent": "Mozilla/5.0"})
-                    with urllib.request.urlopen(req, timeout=180) as r, open(path + ".part", "wb") as f:
-                        shutil.copyfileobj(r, f)
-                    os.replace(path + ".part", path)
+                    try:
+                        with urllib.request.urlopen(req, timeout=180) as r, open(path + ".part", "wb") as f:
+                            shutil.copyfileobj(r, f)
+                        os.replace(path + ".part", path)
+                    except Exception as e:
+                        log(f"Фон не скачался ({type(e).__name__})")
+                        continue
                 return pid, path
     if folder and os.path.isdir(folder):
         fs = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".jpg", ".jpeg", ".png", ".webp"))]
@@ -188,7 +193,7 @@ def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None, thumb=
 
 
 def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
-    """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON). keys: api_key, eleven_key, pexels_key."""
+    """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON). keys: api_key, eleven_key, pixabay_key, openai_key."""
     cfg, rng = get_config(data_dir), random.Random()
     ch = next((c for c in cfg["channels"] if c["name"] == req.get("channel")), None) or (cfg["channels"] or [None])[0]
     if not ch:
@@ -213,6 +218,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     voices = {"n": ch["voice"], "a": ch.get("voice2") or ch["voice"], "b": ch.get("voice3") or ch["voice"]}
     if not speak and not voices["n"]:
         raise RuntimeError(f"Укажи голос ElevenLabs для канала «{ch['name']}» (ниже, «Каналы»)")
+    shot.probe()
     log(f"Шаблон «{t['name']}» · канал «{ch['name']}»", .03)
     sc = req.get("script")
     if sc:
@@ -243,9 +249,9 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     try:
         log("Ищу фон…", .35)
         qs = [q for q in (sc.get("footage") or []) if isinstance(q, str) and q.strip()] + [t["footage"]]
-        bg_id, bg = req.get("bg") and ("file", req["bg"]) or find_bg(qs, cfg["footage_dir"], keys.get("pexels_key"), os.path.join(out_root, "_work", "brshorts", "footage"), used("bg"), rng)
+        bg_id, bg = req.get("bg") and ("file", req["bg"]) or find_bg(qs, cfg["footage_dir"], keys.get("pixabay_key"), os.path.join(out_root, "_work", "brshorts", "footage"), used("bg"), rng)
         if not bg:
-            log("Фон не найден: добавь ключ Pexels или папку с видео. Пока делаю на тёмном фоне")
+            log("Фон не найден: добавь ключ Pixabay в ⚙ Настройках или папку с видео. Пока делаю на тёмном фоне")
         look = {"badge": ch["name"], "accent": _fresh(ch["colors"], used("accent"), rng), "sub": _fresh(range(3), used("sub"), rng),
                 "music": _fresh(range(len(sound.PRESETS)), used("music"), rng), "dim": _fresh(DIMS, used("dim"), rng)}
         look.update(req.get("look") or {})

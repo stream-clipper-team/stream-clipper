@@ -82,7 +82,7 @@ class Auto:
 
     def keys(self):
         s = self.settings()
-        return {k: (s.get(k) or "").strip() for k in ("api_key", "eleven_key", "pexels_key", "openai_key")}
+        return {k: (s.get(k) or "").strip() for k in ("api_key", "eleven_key", "pixabay_key", "openai_key")}
 
     def channels(self):
         return make.get_config(self.data)["channels"]
@@ -208,7 +208,7 @@ class Auto:
         if not new:
             raise RuntimeError("Постоянных каналов нет: план нужен только каналам с шаблонами без новостей")
         log("Составляю план на неделю…", .3)
-        avoid = [x["topic"] for x in P] + [h.get("topic") or "" for h in self._get("history.json", [])[:80]]
+        avoid = [x["topic"] for x in P] + self._get("dropped.json", []) + [h.get("topic") or "" for h in self._get("history.json", [])[:80]]
         for x, (t, k, h) in zip(new, self.ask_topics(new, avoid)):
             x.update(topic=t, keys=k, title=h)
         new.sort(key=lambda x: (x["date"], x["slot"] != "day"))
@@ -262,7 +262,7 @@ class Auto:
         """Другие темы для выбранных строк или для всего неутверждённого плана."""
         P = [x for x in self.plan() if not x["status"] and (x["id"] in ids if ids else x["plan"] == pid and not x["ok"])]
         if P:
-            new = {x["id"]: t for x, t in zip(P, self.ask_topics(P, [x["topic"] for x in self.plan()]))}
+            new = {x["id"]: t for x, t in zip(P, self.ask_topics(P, [x["topic"] for x in self.plan()] + self._get("dropped.json", [])))}
             with LOCK:
                 cur = self.plan()
                 for x in cur:
@@ -274,13 +274,46 @@ class Auto:
         return {"message": "Темы заменены", "dir": None}
 
     def cancel(self, iid, off=True):
-        """Отменить ролик или вернуть его в план. Утверждение при этом не теряется."""
+        """Убрать тему: следующие темы канала подтягиваются на место вперёд, последнее место программа заполнит сама.
+        Если выпуск уже начал сниматься, двигать нечего: ролик просто помечается отменённым (off=False возвращает его)."""
         with LOCK:
             P = self.plan()
-            for x in P:
-                if x["id"] == iid and not x["status"]:
-                    x["off"] = bool(off)
+            x = next((q for q in P if q["id"] == iid and not q["status"]), None)
+            if not x:
+                return
+            if not off or not self.open_slot(x["date"], x["slot"]):
+                x["off"] = bool(off)
+            else:
+                order = lambda q: (q["date"], q["slot"] != "day")
+                row = sorted((q for q in P if q["channel"] == x["channel"] and not q["status"] and not q.get("off") and order(q) >= order(x)), key=order)
+                body, was = ("topic", "title", "keys", "template", "ok"), {k: x.get(k) for k in ("template", "ok", "topic")}
+                if was["topic"]:
+                    self._put("dropped.json", [was["topic"]] + self._get("dropped.json", [])[:99])
+                for a, b in zip(row, row[1:]):
+                    a.update({k: b.get(k) for k in body})
+                row[-1].update(topic="", title="", keys="", template=was["template"], ok=was["ok"])
+                x["off"] = False
             self._put("plan.json", P)
+
+    def gaps(self):
+        return [x for x in self.plan() if not x["topic"] and not x["status"] and not x.get("off") and x["date"] >= now().date().isoformat()]
+
+    def fill(self):
+        """Новые темы на пустые места. Утверждение сохраняется: место уже было утверждено."""
+        G = self.gaps()
+        if G:
+            new = {x["id"]: t for x, t in zip(G, self.ask_topics(G, [x["topic"] for x in self.plan()] + self._get("dropped.json", [])))}
+            done = []
+            with LOCK:
+                P = self.plan()
+                for x in P:
+                    if x["id"] in new and not x["topic"]:
+                        x["topic"], x["keys"], x["title"] = new[x["id"]]
+                        done.append(x)
+                self._put("plan.json", P)
+            if done:
+                self.tell("➕ В план добавлены новые темы вместо отменённых:\n" + "\n".join(f"{x['date'][8:]}.{x['date'][5:7]} {'☀️' if x['slot'] == 'day' else '🌙'} {x['channel']}: {x['topic']}" for x in done))
+        return {"message": "Пустые места плана заполнены", "dir": None}
 
     def open_slot(self, day, slot):
         """Выпуск ещё не начал сниматься?"""
@@ -360,6 +393,9 @@ class Auto:
                         log(f"{ch['name']}: ролик отменён в плане")
                         it = None
                         continue
+                    if it and not it["topic"]:
+                        self.fill()
+                        it = next(x for x in self.plan() if x["id"] == it["id"])
                     if not it or not (it["ok"] or force):
                         wait.append(ch["name"])
                         continue
@@ -459,6 +495,7 @@ class Auto:
         cur, snap = {r["id"]: r for r in d["rows"]}, self._get("sheet_snap.json", {})
         ids = {v["name"]: k for k, v in TEMPLATES.items() if not v["need_source"]}
         diff = lambda i, f: i in cur and i in snap and cur[i][f] != snap[i].get(f)
+        drop = []
         with LOCK:
             P = self.plan()
             for x in P:
@@ -471,15 +508,18 @@ class Auto:
                 if diff(i, "template") and cur[i]["template"] in ids:
                     x["template"] = ids[cur[i]["template"]]
                 if diff(i, "status") and cur[i]["status"] in ("утверждён", "черновик", "пропущен"):
-                    x["off"] = cur[i]["status"] == "пропущен"
-                    if not x["off"]:
-                        x["ok"] = cur[i]["status"] == "утверждён"
+                    if cur[i]["status"] == "пропущен":
+                        drop.append(i)
+                    else:
+                        x["ok"], x["off"] = cur[i]["status"] == "утверждён", False
             self._put("plan.json", P)
             M = self._get("made.json", [])
             for x in M:
                 if diff(x["id"], "status") and cur[x["id"]]["status"] in ("готов", "опубликован"):
                     x["status"] = cur[x["id"]]["status"]
             self._put("made.json", M)
+            for i in reversed(drop):        # с конца: иначе сдвиг увёл бы темы из-под следующих отмен
+                self.cancel(i)
         want = self.rows()
         new = [r for r in want if r["id"] not in cur or r["date"] != snap.get(r["id"], r).get("date") or any(r[f] != cur[r["id"]][f] for f in sheet.FIELDS if f not in ("date", "id"))]
         if new:
@@ -542,6 +582,8 @@ class Auto:
                     self.sheet_note, self.sheet_hash = str(e), h
         if not c["enabled"] or not self.keys()["api_key"] or not self.keys()["eleven_key"]:
             return
+        if self.gaps() and self.start("brauto", self.fill):
+            return
         d = self.due()
         if d and self.start("brauto", lambda: self.run_slot(*d)):
             return
@@ -581,7 +623,7 @@ class Auto:
             if m and c["tg_chat"] and str(m["chat"]["id"]) == str(c["tg_chat"]) and re.match(r"/?(план|plan)\b", (m.get("text") or "").strip().lower()):
                 t = now().date()
                 L = [x for x in self.plan() if t.isoformat() <= x["date"] <= (t + dt.timedelta(days=1)).isoformat()]
-                self.tell("📅 Сегодня и завтра:\n" + ("\n".join(f"{x['date'][8:]}.{x['date'][5:7]} {'☀️' if x['slot'] == 'day' else '🌙'} {x['topic']} — {self.state(x)}" for x in L) or "постоянных тем нет")
+                self.tell("📅 Сегодня и завтра:\n" + ("\n".join(f"{x['date'][8:]}.{x['date'][5:7]} {'☀️' if x['slot'] == 'day' else '🌙'} {x['topic'] or 'тема подбирается'} — {self.state(x)}" for x in L) or "постоянных тем нет")
                           + (f"\n\nВесь план: {c['sheet_url']}" if c["sheet_url"] else ""))
             if q and str((q.get("message") or {}).get("chat", {}).get("id")) == str(c["tg_chat"]):
                 act, _, pid = (q.get("data") or "").partition(":")
@@ -626,7 +668,7 @@ class Auto:
     def view(self):
         c, t = self.cfg(), now()
         k = self.keys()
-        need = [n for f, n in (("api_key", "ключ Claude"), ("eleven_key", "ключ ElevenLabs"), ("pexels_key", "ключ Pexels (фон)"), ("openai_key", "ключ OpenAI (превью)")) if not k[f]]
+        need = [n for f, n in (("api_key", "ключ Claude"), ("eleven_key", "ключ ElevenLabs"), ("pixabay_key", "ключ Pixabay (фон)"), ("openai_key", "ключ OpenAI (превью)")) if not k[f]]
         need += [f"голос канала «{x['name']}»" for x in self.channels() if not x["voice"]]
         runs, nxt = self._get("runs.json", {}), []
         for d in (0, 1):
