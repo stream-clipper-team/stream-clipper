@@ -115,7 +115,7 @@ DEFAULTS = {
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
     "deepl_key": "",         # ключ DeepL API (Free) — перевод для локализации
     "openai_key": "",        # ключ OpenAI API — рисовать превью (обложки) для TikTok / YouTube
-    "pexels_key": "",        # ключ Pexels API — футаж для «Видео для YouTube»
+    "pexels_key": "",        # ключ Pexels API — фон для роликов «Ставки · Бразилия»
     "pixabay_key": "",       # ключ Pixabay API — футаж, если нет Pexels
     "eleven_voice": "",      # голос для дешёвой локализации (id готового голоса ElevenLabs)
     "loc_mode": "tts",       # локализация: tts — текст + готовый голос (дёшево) | dub — дубляж с клоном голоса (дорого)
@@ -1296,11 +1296,12 @@ def task_job(kind, fn, *args):
             elif kind == "ytvideo":
                 state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «YouTube», рядом «Публикация.txt»"
                 state["out_dir"] = res["dir"]
-            elif kind == "ytqueue":
-                tail = f" (с ошибкой: {res['failed']})" if res["failed"] else ""
-                state["message"] = (f"Готово! Роликов: {len(res['files'])} из {res['total']}{tail} → папка «YouTube», "
-                                    "рядом «Публикация.txt»")
+            elif kind == "brshort":
+                state["message"] = f"Готово! «{os.path.basename(res['file'])}» → папка «Шортсы Бразилия», рядом тексты для публикации"
                 state["out_dir"] = res["dir"]
+            elif kind == "brauto":
+                state["message"] = res["message"]
+                state["out_dir"] = res.get("dir")
             elif kind == "strip":
                 state["message"] = (f"Готово! Очищено файлов: {len(res['files'])} → папка «Без метаданных»"
                                     if res["files"] else "Ни один файл не удалось очистить")
@@ -2545,6 +2546,28 @@ def fights_autopilot_loop():
         time.sleep(60)
 
 
+def br_start(kind, fn):
+    """Запуск задачи раздела «Ставки · Бразилия». False — программа занята."""
+    with state_lock:
+        if state["running"]:
+            return False
+        state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
+                     error=None, out_dir=None, started=time.time(), finished=None, queue=[], task=kind)
+    threading.Thread(target=task_job, args=(kind, fn), daemon=True).start()
+    return True
+
+
+_BR = []
+
+
+def br_auto():
+    """Автопилот раздела «Ставки · Бразилия» (один на программу)."""
+    if not _BR:
+        from brshorts.auto import Auto
+        _BR.append(Auto(DATA, lambda: settings, lambda: Config().llm_model, br_start))
+    return _BR[0]
+
+
 def _start_foot(kind, fn, req, need_voice=True):
     if need_voice and not req.get("no_voice") and settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
         return {"error": "Нет ключа ElevenLabs — без него ролики будут без голоса. Добавь ключ в ⚙ Настройках программы "
@@ -2596,6 +2619,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if u.path == "/nz.mp4":
             return self._media(os.path.join(APP_DIR, "web", "nz.mp4"), trusted=True)
+        if u.path == "/br/ui.js":
+            from brshorts import api as br
+            with open(br.UI, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path in ("/favicon.ico", "/icon.png"):
             fn = os.path.join(APP_DIR, "web", "icon.png" if u.path == "/icon.png" else "favicon.ico")
             with open(fn, "rb") as f:
@@ -2616,6 +2650,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if not self._authed(qs):
             return self._json({"error": "forbidden"}, 403)
+        if u.path == "/api/br/config":
+            from brshorts import api as br
+            return self._json(br.info(DATA))
+        if u.path == "/api/br/auto":
+            return self._json(br_auto().view())
         if u.path == "/api/state":
             last_seen["t"] = time.time()
             with state_lock:
@@ -2943,7 +2982,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Нужен футаж: вставь ключ Pexels или Pixabay или выбери папку со своими видео"})
             req = {k: data.get(k) for k in ("fmt", "topic", "keys", "script", "lang", "voice", "model", "badge", "color",
                                             "thumb", "music", "footage_dir", "footage")}
-            print("Видео для YouTube:", json.dumps({k: v for k, v in req.items() if k != "script"}, ensure_ascii=False)[:400])
+            print("Одиночный ролик:", json.dumps({k: v for k, v in req.items() if k != "script"}, ensure_ascii=False)[:400])
 
             def job(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
                 from clipper.ytvideo import make_video
@@ -2956,80 +2995,25 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=task_job, args=("ytvideo", job), daemon=True).start()
             return self._json({"ok": True})
 
-        if u.path == "/api/ytqueue":
-            items = [x for x in (data.get("items") or []) if isinstance(x, dict) and (x.get("topic") or "").strip()]
-            if not items:
-                return self._json({"error": "Не нашёл ни одного ролика — вставь строки из «Плана недели»"})
-            ek = (settings.get("eleven_key") or "").strip()
-            if not ek:
-                return self._json({"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"})
-            ak = (settings.get("api_key") or "").strip()
-            if not ak:
-                return self._json({"error": "Нет ключа Claude — добавь его в ⚙ Настройках программы", "need_key": "api_key"})
-            nov = list(dict.fromkeys(str(x.get("channel") or x.get("topic")) for x in items if not (x.get("voice") or "").strip()))
-            if nov:
-                return self._json({"error": "Нет голоса ElevenLabs для: " + ", ".join(nov) + ". Впиши ID голоса в «Каналы для очереди»"})
-            pk, xk = (settings.get("pexels_key") or "").strip(), (settings.get("pixabay_key") or "").strip()
-            if not (pk or xk or os.path.isdir((data.get("footage_dir") or "").strip())):
-                return self._json({"error": "Нужен футаж: добавь ключ Pexels или Pixabay в ⚙ Настройках или выбери папку со своими видео"})
-            common = {k: data.get(k) for k in ("lang", "model", "music", "footage_dir")}
-            tdir = (data.get("thumbs_dir") or "").strip()
-            thumbs = []
-            if tdir and os.path.isdir(tdir):
-                thumbs = [os.path.join(tdir, f) for f in os.listdir(tdir)
-                          if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
-                if thumbs and all(re.match(r"\d+", os.path.basename(f)) for f in thumbs):
-                    thumbs.sort(key=lambda f: int(re.match(r"\d+", os.path.basename(f)).group(0)))
-                else:
-                    thumbs.sort(key=os.path.getmtime)
-            reqs, labels = [], []
-            for i, x in enumerate(items):
-                r = dict(common, script="", thumb=thumbs[i] if i < len(thumbs) else "")
-                r.update({k: x.get(k) for k in ("fmt", "topic", "keys", "voice", "badge", "color")})
-                reqs.append(r)
-                labels.append(f"{x.get('channel') or ''} · {'лонг' if x.get('fmt') == 'long' else 'шортс'} · {x.get('topic')}".strip(" ·"))
-            print("Очередь видео для YouTube:", len(reqs), "превью:", len(thumbs))
+        if u.path == "/api/br/config":
+            from brshorts import api as br, make as br_make
+            br_make.set_config(DATA, data)
+            return self._json(br.info(DATA))
 
-            def job(reqs=reqs, labels=labels, ak=ak, ek=ek, pk=pk, xk=xk):
-                from clipper.ytvideo import make_video
-                files, errs, last_dir = [], [], None
-                if tdir:
-                    _on_log(f"Превью в первых кадрах: {sum(1 for r in reqs if r['thumb'])} из {len(reqs)} роликов")
-                for i, r in enumerate(reqs):
-                    utils.check_cancel()
-                    with state_lock:
-                        state["queue"][i]["status"] = "run"
-                    _on_log(f"Ролик {i + 1} из {len(reqs)}: {labels[i]}"
-                            + (f" · превью {os.path.basename(r['thumb'])}" if r["thumb"] else ""), i / len(reqs))
-                    try:
-                        res = make_video(r, settings["output_dir"], ak, Config().llm_model, ek, pk, xk)
-                        files.append(res["file"])
-                        last_dir = res["dir"]
-                        with state_lock:
-                            state["queue"][i].update(status="done", source=f"{labels[i]} → {res['title']}")
-                            state["out_dir"] = last_dir
-                    except utils.Cancelled:
-                        with state_lock:
-                            for q in state["queue"]:
-                                if q["status"] in ("run", "wait"):
-                                    q["status"] = "stopped"
-                        raise
-                    except Exception as e:
-                        traceback.print_exc()
-                        errs.append(friendly_error(e))
-                        _on_log(f"⚠ Ролик {i + 1} не получился: {errs[-1]}")
-                        with state_lock:
-                            state["queue"][i].update(status="error", error=errs[-1])
-                if not files:
-                    raise RuntimeError("Ни один ролик не получился: " + (errs[0] if errs else "неизвестная ошибка"))
-                return {"files": files, "dir": last_dir, "failed": len(errs), "total": len(reqs)}
-            with state_lock:
-                if state["running"]:
-                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
-                state.update(running=True, message="Начинаю очередь роликов…", progress=None, log=[], result=None, clips=[],
-                             error=None, out_dir=None, started=time.time(), finished=None, task="ytvideo",
-                             queue=[{"source": lb, "status": "wait"} for lb in labels])
-            threading.Thread(target=task_job, args=("ytqueue", job), daemon=True).start()
+        if u.path == "/api/br/auto":
+            from brshorts import api as br
+            res, job = br.auto(br_auto(), data)
+            if job is None:
+                return self._json(res)
+            return self._json({"ok": True} if br_start("brauto", job) else {"error": "Дождись окончания текущей обработки"})
+
+        if u.path == "/api/br/make":
+            from brshorts import api as br
+            err, job = br.job(data, DATA, settings, Config().llm_model)
+            if err:
+                return self._json(err)
+            if not br_start("brshort", job):
+                return self._json({"error": "Дождись окончания текущей обработки"}, 409)
             return self._json({"ok": True})
 
         if u.path in ("/api/previews", "/api/music"):
@@ -3350,6 +3334,7 @@ def main():
     update_check.start()
     threading.Thread(target=WARM_PS.start, daemon=True).start()
     threading.Thread(target=fights_autopilot_loop, daemon=True).start()
+    threading.Thread(target=br_auto().loop, daemon=True).start()
 
     if proc is not None:
         proc.wait()  # окно закрыли
