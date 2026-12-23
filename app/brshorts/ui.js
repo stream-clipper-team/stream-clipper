@@ -9,7 +9,7 @@
   document.head.append(st);
 
   $("pageBrauto").innerHTML = `
-  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовое приходит в Telegram</p></div></div>
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
   <div class="card">
     <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автопилот включён</b></label>
       <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
@@ -34,6 +34,7 @@
     <div class="egrid"><div class="field"><label>Проверять новости раз в … минут</label><input id="baRad" type="number" min="20" max="360" step="10"></div><div></div></div>
     <div id="brChs" style="margin-top:14px"></div>
     <div class="hint">Канал, у которого включены только «Цифра» и «Срочно», считается новостным. Голоса мошенника и жертвы нужны для «Переписки», можно не выбирать. Цвета программа чередует сама.</div>
+    <div class="field" style="margin-top:14px"><label>Куда складывать готовые ролики</label><div class="inline"><input id="brOut" type="text"><button class="btn small" data-pick="brOut">Выбрать…</button></div></div>
     <div class="egrid" style="margin-top:14px">
       <div class="field"><label>Папка с музыкой (пусто — своя мелодия программы)</label><div class="inline"><input id="brMusic" type="text"><button class="btn small" data-pick="brMusic">Выбрать…</button></div></div>
       <div class="field"><label>Папка с фоновыми видео (если нет ключа Pexels)</label><div class="inline"><input id="brDir" type="text"><button class="btn small" data-pick="brDir">Выбрать…</button></div></div>
@@ -135,7 +136,7 @@
     return o;
   });
   async function save() {
-    C = await api("/api/br/config", { channels: read(), music: $("brMusic").value, footage_dir: $("brDir").value }); drawAll();
+    C = await api("/api/br/config", { channels: read(), music: $("brMusic").value, footage_dir: $("brDir").value, out_dir: $("brOut").value.trim() }); drawAll();
     const r = await post({ action: "set", day: $("baDay").value, evening: $("baEve").value, lead: $("baLead").value, breaking_max: $("baMax").value, radar: $("baRad").value });
     if (!fail(r)) { A = r; drawAuto(); $("brSaved").textContent = "✓ Сохранено"; setTimeout(() => $("brSaved").textContent = "", 2500); }
   }
@@ -154,7 +155,7 @@
     const v = $("brCh").value, tv = $("brTpl").value;
     $("brCh").innerHTML = C.channels.map(c => `<option>${esc(c.name)}</option>`).join(""); if (v) $("brCh").value = v; if (!$("brCh").value && C.channels[0]) $("brCh").value = C.channels[0].name;
     $("brTpl").innerHTML = `<option value="">Чередовать шаблоны канала</option>` + C.all_templates.map(t => `<option value="${t.id}">${esc(t.name)} · ${esc(t.hint)}</option>`).join(""); $("brTpl").value = tv || "";
-    $("brMusic").value = C.music; $("brDir").value = C.footage_dir;
+    $("brMusic").value = C.music; $("brDir").value = C.footage_dir; $("brOut").value = C.out_dir; $("brOut").placeholder = C.out_now;
     $("brLast").innerHTML = (C.recent || []).map(r => `<div class="hint" style="padding:5px 0">${esc(r.date)} · ${esc(r.channel)} · ${esc(r.template)} · <a href="#" data-f="${esc(r.file)}">${esc(fileName(r.file))}</a></div>`).join("") || `<div class="hint">Здесь появятся готовые ролики</div>`;
     drawCh(); tip();
   }

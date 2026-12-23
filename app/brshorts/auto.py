@@ -274,16 +274,15 @@ class Auto:
         return {"message": "Темы заменены", "dir": None}
 
     # ---------------------------------------------------------------- выпуск роликов
-    def send(self, r, when, head=""):
-        """Ролик и тексты для публикации в Telegram."""
-        cap = (f"{head}\n" if head else "") + f"{r['channel']} · {r['template']}\n" + (f"Публиковать: {when}\n" if when else "") + (f"Новость: {r['ru']}\n" if r.get("ru") else "") + (f"Превью простое, OpenAI не нарисовал: {r['cover_note']}\n" if r.get("cover_note") else "")
-        c = self.cfg()
-        try:
-            if tg.video(c, r["file"], cap.strip()):
-                with open(r["pub"], encoding="utf-8") as f:
-                    tg.text(c, f.read().strip() + (f"\n\nИсточник: {r['link']}" if r.get("link") else ""))
-        except (tg.TgError, OSError) as e:
-            log(str(e))
+    @staticmethod
+    def brief(r, when):
+        """Строки уведомления об одном ролике: сам ролик и тексты лежат в папке."""
+        out = [f"{r['channel']}: {r.get('title') or r['template']}", f"Публиковать: {when}"]
+        if r.get("cover_note"):
+            out.append(f"Превью простое, OpenAI не нарисовал: {r['cover_note']}")
+        if r.get("dir_note"):
+            out.append(f"⚠ {r['dir_note']}, ролик здесь: {r['dir']}")
+        return "\n".join(out)
 
     def run_slot(self, day, slot, force=False):
         """Один выпуск: по ролику на канал. Что не вышло, повторим позже (до трёх раз)."""
@@ -342,9 +341,7 @@ class Auto:
                 self._status(it["id"], "готов" if ch["name"] in st["done"] else "")
             self._save_run(rid, st)
         if made:
-            self.tell(f"🎬 {SLOTS[slot].capitalize()} выпуск: готово роликов {len(made)}")
-            for r, w in made:
-                self.send(r, w)
+            self.tell("\n\n".join([f"🎬 {SLOTS[slot].capitalize()} выпуск: готово роликов {len(made)}"] + [self.brief(r, w) for r, w in made] + ["Папка: " + os.path.dirname(made[0][0]["dir"])]))
         if wait and not st.get("warned"):
             st["warned"] = True
             self._save_run(rid, st)
@@ -376,12 +373,18 @@ class Auto:
             self._put("breaking.json", [[now().date().isoformat(), n["id"]]] + b[:60])
         r = self.make_news(ch, n)
         self.record(r, now().date().isoformat(), "важное")
-        self.send(r, "сейчас", "🔥 ВАЖНОЕ, публикуйте сразу")
+        self.tell(f"🔥 ВАЖНОЕ, публикуйте сразу\n\n{self.brief(r, 'сейчас')}\nНовость: {n['ru']}\n\nПапка: {r['dir']}")
         return {"message": f"Важная новость: ролик готов — {n['ru']}", "dir": r["dir"], "files": [r["file"]]}
 
     # ---------------------------------------------------------------- Google Таблица
     def record(self, r, day, slot, it=None):
-        """Запоминает готовый ролик для таблицы."""
+        """Запоминает готовый ролик для таблицы и дописывает источник в файл с текстами."""
+        if r.get("link") and r.get("pub"):
+            try:
+                with open(r["pub"], "a", encoding="utf-8") as f:
+                    f.write(f"\nИсточник новости: {r['link']}\n")
+            except OSError as e:
+                quiet(e)
         with LOCK:
             L = self._get("made.json", [])
             tid = next((k for k, v in TEMPLATES.items() if v["name"] == r["template"]), "")
@@ -531,7 +534,7 @@ class Auto:
             m, q = u.get("message") or {}, u.get("callback_query")
             if m and not c["tg_chat"] and c["tg_code"] and (m.get("text") or "").strip() == f"/start {c['tg_code']}":
                 c = self.save_cfg(tg_chat=str(m["chat"]["id"]), tg_code="")
-                self.tell("✅ Подключено. Сюда будут приходить готовые ролики, важные новости и план на неделю.")
+                self.tell("✅ Подключено. Сюда будут приходить только уведомления: ролики готовы, важная новость, план на неделю. Сами ролики ложатся в папку на компьютере.")
             if m and c["tg_chat"] and str(m["chat"]["id"]) == str(c["tg_chat"]) and re.match(r"/?(план|plan)\b", (m.get("text") or "").strip().lower()):
                 t = now().date()
                 L = [x for x in self.plan() if t.isoformat() <= x["date"] <= (t + dt.timedelta(days=1)).isoformat()]

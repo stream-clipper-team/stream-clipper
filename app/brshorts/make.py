@@ -33,6 +33,17 @@ def _save(path, d):
     os.replace(path + ".tmp", path)
 
 
+OUT_DIR = r"Y:\Арбитраж\Исходники\Завтра\YouTube"      # сюда складываются готовые ролики, если папка «Завтра» есть на компьютере
+
+
+def out_base(chosen, out_root):
+    """→ (папка для готовых роликов, замечание). Недоступный диск не должен губить готовый ролик."""
+    want, spare = chosen or OUT_DIR, os.path.join(out_root, "YouTube")
+    if os.path.isdir(want) or os.path.isdir(os.path.dirname(want.rstrip("\\/"))):
+        return want, ""
+    return spare, f"Папка {want} недоступна" if chosen else ""
+
+
 def cfg_path(data):
     return os.path.join(data, "brshorts", "config.json")
 
@@ -40,7 +51,7 @@ def cfg_path(data):
 def get_config(data):
     c = _load(cfg_path(data), {})
     c.setdefault("channels", json.loads(json.dumps(CHANNELS)))
-    for k in ("footage_dir", "music", "model"):
+    for k in ("footage_dir", "music", "model", "out_dir"):
         c.setdefault(k, "")
     return c
 
@@ -57,7 +68,7 @@ def set_config(data, new):
             ch.append({"name": name, "colors": col or ["#FF7A6E"], "templates": [q for q in (x.get("templates") or []) if q in TEMPLATES] or list(TEMPLATES),
                        **{k: str(x.get(k) or "").strip()[:60] for k in ("voice", "voice2", "voice3")}})
         c["channels"] = ch
-    for k in ("footage_dir", "music", "model"):
+    for k in ("footage_dir", "music", "model", "out_dir"):
         if k in new:
             c[k] = str(new[k] or "").strip()
     _save(cfg_path(data), c)
@@ -248,8 +259,16 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
                 check_cancel()
                 note = str(e)[:200]
                 log(f"⚠ Превью от OpenAI не вышло ({note}). Ставлю простое")
-        out_dir = os.path.join(out_root, "Шортсы Бразилия", time.strftime("%Y-%m-%d"), safe_name(ch["name"], 40))
-        os.makedirs(out_dir, exist_ok=True)
+        root, dir_note = out_base(cfg["out_dir"], out_root)
+        sub = (time.strftime("%Y-%m-%d"), safe_name(ch["name"], 40))
+        out_dir = os.path.join(root, *sub)
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+        except OSError:
+            dir_note, out_dir = f"Папка {root} недоступна", os.path.join(out_root, "YouTube", *sub)
+            os.makedirs(out_dir, exist_ok=True)
+        if dir_note:
+            log(f"⚠ {dir_note}, сохраняю в {out_dir}")
         base = safe_name(sc.get("title") or topic or t["name"], 70) or tpl
         out, k = os.path.join(out_dir, base + ".mp4"), 2
         while os.path.exists(out):
@@ -267,4 +286,4 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
                     **{x: look.get(x) for x in ("accent", "sub", "music", "dim")}})
     _save(hp, hist[:400])
     log(f"✓ {os.path.basename(out)} · {dur:.0f} с", 1.0)
-    return {"file": out, "dir": out_dir, "pub": pub, "cover_note": note, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}
+    return {"file": out, "dir": out_dir, "pub": pub, "cover_note": note, "dir_note": dir_note, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}

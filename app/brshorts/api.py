@@ -8,8 +8,9 @@ from .specs import TEMPLATES
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.js")
 
 
-def info(data_dir):
+def info(data_dir, out_root=""):
     c = make.get_config(data_dir)
+    c["out_now"] = make.out_base("", out_root)[0]
     c["all_templates"] = [{"id": k, "name": t["name"], "hint": t["hint"], "need_source": t["need_source"]} for k, t in TEMPLATES.items()]
     c["recent"] = [{k: h.get(k) for k in ("date", "channel", "topic", "file")} | {"template": TEMPLATES.get(h.get("template"), {}).get("name", "")}
                    for h in make._load(os.path.join(data_dir, "brshorts", "history.json"), [])[:12]]
