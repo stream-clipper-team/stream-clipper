@@ -1723,7 +1723,7 @@
 <div id="pageBrshort" class="page"></div>
 
 <div id="pageThumb" class="page">
-  <div class="phead"><div class="pi">🎬</div><div><h1>Одиночный ролик</h1><p>Ролик по нашему шаблону целиком: текст (ИИ) → озвучка ElevenLabs → футаж → монтаж с инфографикой, субтитрами и музыкой → без метаданных. Ниже — превью-картинка через ИИ</p></div></div>
+  <div class="phead"><div class="pi">🎬</div><div><h1>Одиночный ролик</h1><p>Ролик по нашему шаблону целиком: текст (ИИ) → озвучка ElevenLabs → футаж → монтаж с инфографикой, субтитрами и музыкой → без метаданных. Превью вшивается последним кадром</p></div></div>
   <div class="card">
     <div class="egrid">
       <div class="field"><label>Формат</label><select id="ytFmt" onchange="ytSave()">
@@ -1741,7 +1741,7 @@
       <div class="field"><label>Модель озвучки</label><select id="ytModel" onchange="ytSave()">
         <option value="eleven_v4">Eleven v4 (эмоции)</option><option value="eleven_v3">Eleven v3 (эмоции)</option><option value="eleven_multilingual_v2">Multilingual v2</option></select></div>
     </div>
-    <div class="field"><label>Превью в первых кадрах (картинка, необязательно)</label>
+    <div class="field"><label>Своё превью (необязательно: пусто — нарисует OpenAI). Всегда вшито последним кадром</label>
       <div class="inline"><input id="ytThumb" type="text" placeholder="Картинка превью" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytThumb','image')">Выбрать…</button></div></div>
     <div class="field"><label>Фоновая музыка (необязательно, звучит тихо). Папка — случайный трек в каждый ролик</label>
       <div class="inline"><input id="ytMusic" type="text" placeholder="MP3 или папка с треками" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytMusic','audio')">Трек…</button><button class="btn small" onclick="ytPick('ytMusic','folder')">Папка…</button></div></div>
