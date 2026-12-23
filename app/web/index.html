@@ -1745,12 +1745,12 @@
       <div class="inline"><input id="ytThumb" type="text" placeholder="Картинка превью" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytThumb','image')">Выбрать…</button></div></div>
     <div class="field"><label>Фоновая музыка (необязательно, звучит тихо). Папка — случайный трек в каждый ролик</label>
       <div class="inline"><input id="ytMusic" type="text" placeholder="MP3 или папка с треками" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytMusic','audio')">Трек…</button><button class="btn small" onclick="ytPick('ytMusic','folder')">Папка…</button></div></div>
-    <div class="field"><label>Своя папка с футажом (если нет ключа Pexels / Pixabay)</label>
+    <div class="field"><label>Своя папка с футажом (если нет ключа Pixabay)</label>
       <div class="inline"><input id="ytDir" type="text" placeholder="Папка с видео" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytDir','folder')">Выбрать…</button></div></div>
     <div class="field"><label>Готовый текст для озвучки (необязательно — иначе текст пишет ИИ по теме)</label>
       <textarea id="ytScript" class="tc" rows="3" placeholder="Оставь пустым — ИИ напишет текст по нашему шаблону: приветствие, тема, закреплённый комментарий, вопрос и подписка"></textarea></div>
     <div class="egrid">
-      <div class="field" style="grid-column:1/-1"><label>Ключи</label><div class="keyhint" data-keys="eleven_key,pexels_key,pixabay_key,api_key"></div></div>
+      <div class="field" style="grid-column:1/-1"><label>Ключи</label><div class="keyhint" data-keys="eleven_key,pixabay_key,api_key"></div></div>
     </div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytGo" onclick="ytGo()">🎬 Сделать ролик</button>
       <span class="hint" id="ytHint" style="margin-left:10px"></span></div>
@@ -2283,7 +2283,7 @@ async function ytGo() {
   if (S.running) { alert("Дождись окончания текущей обработки"); return; }
   ytSave();
   if (!await keyGate(["eleven_key"], "Одиночный ролик")) return;
-  if (!$("ytDir").value.trim() && !await keyGate(["pexels_key", "pixabay_key"], "Футаж для ролика", { any: true, without: "Нет футажа: выбери папку со своими видео или добавь ключ Pexels / Pixabay" })) return;
+  if (!$("ytDir").value.trim() && !await keyGate(["pixabay_key"], "Футаж для ролика", { any: true, without: "Нет футажа: выбери папку со своими видео или добавь ключ Pixabay" })) return;
   const r = await api("/api/ytvideo", { fmt: $("ytFmt").value, lang: $("ytLang").value.trim(), topic: $("ytTopic").value.trim(),
     keys: $("ytKeys").value.trim(), badge: $("ytBadge").value.trim(), color: $("ytColor").value, voice: $("ytVoice").value.trim(),
     model: $("ytModel").value, thumb: $("ytThumb").value.trim(), music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim(),
