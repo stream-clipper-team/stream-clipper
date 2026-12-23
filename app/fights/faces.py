@@ -2,7 +2,8 @@
 
 Откуда берём фото:
   1) ESPN — официальное фото бойца из карточки UFC/ESPN (если в карточке есть номер бойца);
-  2) Википедия (en / pl / pt) — главное фото статьи о бойце.
+  2) Sherdog — фото профиля бойца (база MMA: KSW, Oktagon, FAME, UFC…);
+  3) Википедия (en / pl / pt) — главное фото статьи о бойце.
 Лицо находим детектором OpenCV и вырезаем квадрат; если лицо не нашлось — верх фото по центру (там обычно голова).
 Всё кэшируется в data/fights/faces, так что каждое фото качается один раз. Не нашли — рисуем прежний кружок.
 """
@@ -100,6 +101,9 @@ def crop_face(im):
         x, y, fw, fh = box
         side = min(max(fw, fh) * 2.1, w, h)
         cx, cy = x + fw / 2, y + fh * 0.62
+    elif h > w * 1.2:                            # лицо не нашли, фото вертикальное (профиль бойца) — голова вверху
+        side = w * 0.72
+        cx, cy = w / 2, side * 0.58
     else:                                        # лицо не нашли — верх по центру
         side = min(w, h)
         cx, cy = w / 2, side / 2 + (h - side) * 0.08
@@ -137,6 +141,48 @@ def _wiki_photo(name):
     return None
 
 
+_BUA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"}
+
+
+def _sherdog_photo(name):
+    """Sherdog — большая база бойцов MMA с фото профиля (есть почти у всех из KSW, Oktagon, FAME и т.д.)."""
+    parts = slug(name).split("-")
+    if not parts or not parts[-1]:
+        return None
+    want = set(parts)
+    for q in (name, parts[-1]):
+        try:
+            html = urllib.request.urlopen(urllib.request.Request(
+                "https://www.sherdog.com/stats/fightfinder?" + urllib.parse.urlencode({"SearchTxt": q}), headers=_BUA),
+                timeout=15).read().decode("utf-8", "replace")
+        except Exception:
+            continue
+        for href in dict.fromkeys(re.findall(r'href="(/fighter/[^"]+)"', html)):
+            hs = set(slug(re.sub(r"-\d+$", "", href.rsplit("/", 1)[-1])).split("-"))
+            if not want <= hs and not (parts[0] in hs and parts[-1] in hs):
+                continue
+            try:
+                page = urllib.request.urlopen(urllib.request.Request("https://www.sherdog.com" + href, headers=_BUA),
+                                              timeout=15).read().decode("utf-8", "replace")
+            except Exception:
+                return None
+            m = re.search(r'itemprop="image"\s+src="([^"]+)"', page) or re.search(r'property="og:image"\s+content="([^"]+)"', page)
+            if not m or "default" in m.group(1).lower():
+                return None
+            src = m.group(1)
+            src = re.sub(r"/image_crop/\d+/\d+/", "/image_crop/400/600/", src)
+            for u in ("https://www.sherdog.com" + src if src.startswith("/") else src,
+                      "https://www.sherdog.com" + m.group(1) if m.group(1).startswith("/") else m.group(1)):
+                try:
+                    im = _decode(urllib.request.urlopen(urllib.request.Request(u, headers=_BUA), timeout=15).read())
+                except Exception:
+                    im = None
+                if im is not None and min(im.shape[:2]) >= 120:
+                    return im
+            return None
+    return None
+
+
 def _espn_photo(fid):
     for u in (f"https://a.espncdn.com/i/headshots/mma/players/full/{fid}.png",
               f"https://a.espncdn.com/combiner/i?img=/i/headshots/mma/players/full/{fid}.png&w=600&h=436"):
@@ -166,10 +212,15 @@ def get(fighter, log=None):
         return _mem[key]
     with _lock:
         os.makedirs(CACHE_DIR, exist_ok=True)
-        jpg, miss = os.path.join(CACHE_DIR, key + ".jpg"), os.path.join(CACHE_DIR, key + ".none")
+        jpg, miss = os.path.join(CACHE_DIR, key + ".jpg"), os.path.join(CACHE_DIR, key + ".miss2")
         face = _read(jpg) if os.path.isfile(jpg) else None
         if face is None and not (os.path.isfile(miss) and time.time() - os.path.getmtime(miss) < 5 * 86400):
             im = _espn_photo(fighter["espn_id"]) if fighter.get("espn_id") else None
+            if im is None:
+                try:
+                    im = _sherdog_photo(name)
+                except Exception:
+                    im = None
             if im is None:
                 im = _wiki_photo(name)
             face = crop_face(im) if im is not None else None
