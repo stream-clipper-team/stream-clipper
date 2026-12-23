@@ -1,7 +1,7 @@
 """Видео для YouTube по нашему шаблону (лонг 16:9 или шортс 9:16).
 
 Тема и ключи → текст (Claude) → озвучка с таймингом слов (ElevenLabs) → футаж (Pexels / Pixabay / своя папка)
-→ монтаж: превью в первых кадрах, плавные склейки с панорамой, пословные субтитры, инфографика 30–50%
+→ монтаж: превью последним кадром, плавные склейки с панорамой, пословные субтитры, инфографика 30–50%
 (плашка «COMENTÁRIO FIXADO», цифры, списки, карточки, штамп, финал с колокольчиком), бейдж с таймером,
 тихая музыка → готовый ролик без метаданных + «Публикация.txt» (название, описание, хэштеги, теги).
 Каналы не зашиты: бейдж (название и цвет) задаётся на каждый запуск, пустой — без бейджа.
@@ -568,7 +568,8 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
     os.makedirs(work, exist_ok=True)
     vdur = probe_duration(voice_mp3)
     total = round(V + vdur + TAIL, 2)
-    THUMB = F["thumb"] if thumb and os.path.isfile(thumb) else 0.0
+    THUMB = 0.0      # превью — последним кадром, в начале ролика его больше нет
+    COVER = 0.6 if thumb and os.path.isfile(thumb) else 0.0
     # 1. куски видео
     n = len(clips)
     first = max(0.0, THUMB - XF) if THUMB else 0.0
@@ -723,21 +724,46 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
     vchain = "eq=brightness=-0.03:saturation=0.9," + ",".join(f"{x}:enable='{sel}'" for x in tint.split(",")) + \
              ",subtitles=ov.ass:fontsdir=fonts"
     tmp_out = os.path.join(work, "final.mp4")
-    run_proc(["ffmpeg", "-v", "error", "-y", "-i", "base.mp4", "-i", "mix.wav", "-vf", vchain, "-map", "0:v", "-map", "1:a",
+    if COVER:
+        fc = (f"[0:v]{vchain},tpad=stop_mode=clone:stop_duration={COVER + 0.2}[b];[2:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
+              f"crop={W}:{H},format=yuv420p[c];[b][c]overlay=enable='gte(t,{total})':eof_action=repeat[v];[1:a]apad=pad_dur={COVER}[a]")
+        inp = ["-i", "base.mp4", "-i", "mix.wav", "-loop", "1", "-framerate", str(FPS), "-i", os.path.abspath(thumb), "-filter_complex", fc, "-map", "[v]", "-map", "[a]"]
+    else:
+        inp = ["-i", "base.mp4", "-i", "mix.wav", "-vf", vchain, "-map", "0:v", "-map", "1:a"]
+    run_proc(["ffmpeg", "-v", "error", "-y"] + inp + [
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS),
               "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
-              "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart", "-t", str(total), "final.mp4"],
+              "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart", "-t", str(round(total + COVER, 2)), "final.mp4"],
              timeout=3600, cwd=work)
     try:
         from .meta import strip_file
         strip_file(tmp_out, out_path)
     except Exception:
         shutil.copy(tmp_out, out_path)
-    return total
+    return total + COVER
 
 
 # ---------------------------------------------------------------- всё вместе
-def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixabay_key=""):
+def auto_cover(title, clip, fmt, color, work, openai_key, ai_key, ai_model):
+    """Превью, если свою картинку не выбрали: OpenAI, а без него — кадр ролика с надписью."""
+    from brshorts import cover
+    size = (FMT[fmt]["W"], FMT[fmt]["H"])
+    text = re.sub(r"#\S+|\S*\d\S*|R\$", "", re.split(r"[:|–—]", title or "")[0]).strip(" ,.-") or "Fique atento"
+    text = " ".join(text.split()[:6])
+    out = os.path.join(work, "cover.jpg")
+    if openai_key:
+        try:
+            log("Рисую превью…", 0.32)
+            return cover.draw(text, f"a strong visual metaphor for the topic: {title}", color, out, openai_key, ai_key, ai_model, size)
+        except Exception as e:
+            check_cancel()
+            log(f"⚠ Превью от OpenAI не вышло ({str(e)[:150]}). Ставлю простое")
+    bg = os.path.join(work, "cover_bg.jpg")
+    run_proc(["ffmpeg", "-v", "error", "-y", "-ss", "0.5", "-i", clip, "-frames:v", "1", "-q:v", "3", bg], timeout=60)
+    return cover.simple(text, bg, color, work, out, size)
+
+
+def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixabay_key="", openai_key=""):
     fmt = "short" if req.get("fmt") == "short" else "long"
     topic = (req.get("topic") or "").strip()
     keys = (req.get("keys") or "").strip()
@@ -778,7 +804,14 @@ def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixab
                         pexels_key, pixabay_key, (req.get("footage_dir") or "").strip())
     kit = Kit(acc, fmt)
     thumb = (req.get("thumb") or "").strip()
-    thumb_v = max(0.0, FMT[fmt]["thumb"] - V) if thumb else 0.0
+    if not (thumb and os.path.isfile(thumb)):
+        try:
+            thumb = auto_cover(data.get("title") or topic, clips[0], fmt, req.get("color") or "#22C55E", work, openai_key, ai_key, ai_model)
+        except Exception as e:
+            check_cancel()
+            log(f"⚠ Превью не получилось: {str(e)[:150]}")
+            thumb = ""
+    thumb_v = 0.0
     events, fx = plan_scenes(kit, words, data.get("scenes") or [], fmt, words[-1]["e"], thumb_v)
     out_dir = os.path.join(out_root, "YouTube", stamp)
     os.makedirs(out_dir, exist_ok=True)
