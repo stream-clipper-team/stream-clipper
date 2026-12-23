@@ -1,0 +1,23 @@
+<style>
+#g{left:60px;width:960px;top:270px;font-size:210px;line-height:.98;letter-spacing:-6px;text-shadow:0 10px 40px #000}
+.ds{position:absolute;top:800px;width:460px;height:330px;font-family:AB;font-size:104px;display:flex;align-items:center;justify-content:center;letter-spacing:-3px}
+.cd{position:absolute;left:90px;top:230px;width:900px;height:760px;background:#f6f3ea;color:#14171b;border-radius:30px;padding:130px 60px 50px;box-shadow:0 30px 70px rgba(0,0,0,.6)}.cd span{display:block}
+.cd em{position:absolute;left:60px;top:44px;font-style:normal;font-size:50px;opacity:.6}.cd span{font-family:AB;font-size:112px;line-height:1.05;letter-spacing:-3px}
+.vd{position:absolute;font-family:AB;font-size:190px;padding:10px 50px 24px;border:20px solid;background:#fff;white-space:nowrap;line-height:1.1;opacity:0}
+.wy{left:60px;width:960px;top:1035px;background:rgba(8,10,14,.94);border-left:18px solid var(--a);padding:28px 40px 34px;font-size:62px;line-height:1.1}
+.sc{left:60px;width:960px;height:205px;background:rgba(8,10,14,.93);display:flex;align-items:center;gap:36px;padding:0 40px;font-size:60px;line-height:1.08}.sc b{font-family:AB;font-weight:400;font-size:54px;flex:none;width:260px;text-align:center;padding:12px 0 18px}
+</style>
+<div class="s" id="s0"><div class="abs ab" id="g"></div><div class="ds" id="d0" style="left:60px;background:#15803d">FATO</div><div class="ds" id="d1" style="left:560px;background:#d3221c">BOATO</div></div>
+<div class="s" id="cs"></div><div class="s" id="s4"></div>
+<script>
+function scene(){
+tl.set('#dim',{opacity:.6},0);$('#g').innerHTML=T(Z.hook);fit('#g',960,480,80);const C=Z.claims,n=C.length,col=v=>v?'#15803d':'#d3221c',nm=v=>v?'FATO':'BOATO';
+$('#cs').innerHTML=C.map((c,i)=>`<div class="cd" id="c${i}"><em>Afirmação ${i+1} de ${n}</em><span>${T(c.text)}</span></div><div class="vd" id="v${i}" style="left:${c.fact?230:170}px;top:${735}px;color:${col(c.fact)};border-color:${col(c.fact)}">${nm(c.fact)}</div><div class="abs wy" id="y${i}">${T(c.why)}</div>`).join('');fit('.cd span',780,390,50);fit('.wy',960,190,38);
+$('#s4').innerHTML=C.map((c,i)=>`<div class="abs sc" id="k${i}" style="top:${270+i*230}px"><b style="background:${col(c.fact)}">${nm(c.fact)}</b><span>${T(c.short)}</span></div>`).join('')+`<div class="abs hl" id="tp" style="top:${270+n*230+30}px;font-size:84px">${T(Z.tip)}</div>`;fit('.sc span',560,170,36);fit('#tp',1040,210,44);
+show('#s0',0,A[1]);F('#g',{scale:1.6,opacity:0},{scale:1,opacity:1,duration:.2,ease:'power4.in'},0);fx(.16,'thud',.5);pop('#d0',.4,'pop',{x:-300});pop('#d1',.6,'pop',{x:300});F('#d0',{scale:1},{scale:1.08,duration:.18,yoyo:true,repeat:3},.95);F('#d1',{scale:1},{scale:1.08,duration:.18,yoyo:true,repeat:3},1.13);
+show('#cs',A[1],A[n*2+1]);C.forEach((c,i)=>{const a=A[1+i*2],b=A[2+i*2],e=A[3+i*2];tl.set('#c'+i+',#y'+i,{x:1400},0);cut(a);F('#c'+i,{x:1400,rotation:10},{x:0,rotation:i%2?1.5:-1.5,duration:.34,ease:'power4.out'},a);fx(a+.22,'thud',.35);F('#c'+i,{scale:1},{scale:1.04,duration:Math.max(.3,b-a-.4),ease:'none'},a+.35);
+ const t=Math.max(b+.12,Math.min(e-1,w(b==A[2+i*2]?2+i*2:2,nm(c.fact),.12)));slam('#v'+i,t,c.fact?-6:-10);shake('#c'+i,t+.12,12);F('#y'+i,{x:1400},{x:0,duration:.26,ease:'power4.out'},Math.min(e-.6,t+.45));fx(Math.min(e-.6,t+.5),'tick',.3);
+ F('#c'+i,{},{x:-1500,rotation:-14,duration:.24,ease:'power3.in'},e-.2);tl.set('#v'+i,{opacity:0},e-.2);tl.set('#y'+i,{x:-1500},e-.05)});
+const s=A[n*2+1],e=A[n*2+2];cut(s);show('#s4',s,e);C.forEach((_,i)=>bar('#k'+i,s+.04+i*.16,'tick'));bar('#tp',Math.max(s+.6,Math.min(e-.9,w(n*2+1,Z.tip,.4)-.1)));
+}
+</script>

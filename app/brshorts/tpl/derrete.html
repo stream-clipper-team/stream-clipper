@@ -1,0 +1,33 @@
+<style>
+.ed{left:60px;width:960px;top:330px;padding:54px 50px 64px;text-align:center}.ed i{display:block;font-style:normal;font-size:58px}.ed b{display:block;font-family:AB;font-weight:400;font-size:290px;line-height:1.05;letter-spacing:-10px;color:#d3221c}
+#num{left:60px;width:960px;top:215px;font-size:300px;line-height:1;letter-spacing:-12px;text-align:center;white-space:nowrap;text-shadow:0 12px 44px #000}.un{left:60px;width:960px;top:530px;text-align:center;font-size:62px;text-shadow:0 4px 18px #000}
+#st{position:absolute;left:0;top:0;width:1080px;height:1240px;overflow:visible}
+#rl{left:60px;width:960px;top:330px;font-size:140px;line-height:1.03;letter-spacing:-4px;text-shadow:0 10px 40px #000}
+</style>
+<svg id="st" viewBox="0 0 1080 1240"></svg>
+<div class="s" id="s0"><div class="abs hl" id="h0" style="top:960px"></div></div>
+<div class="s" id="sn"><div class="abs ab" id="num"></div><div class="abs un" id="u0"></div><div class="abs un" id="u1"></div></div>
+<div class="s" id="s2"><div class="abs ed wt" id="ed"><i></i><b></b></div></div>
+<div class="s" id="s3"></div>
+<div class="s" id="s5"><div class="abs ab" id="rl"></div></div>
+<script>
+function scene(){
+tl.set('#dim',{opacity:.6},0);const P=Z.points,S=Z.start,f=v=>Math.round(v).toLocaleString('pt-BR');$('#h0').innerHTML=T(Z.headline);fit('#h0',1040,250);$('#u0').innerHTML=T(Z.unit);$('#u1').innerHTML=T(Z.unit_avg);fit('.un',960,90,34);
+$('#ed i').innerHTML=T(Z.edge.label);$('#ed b').innerHTML=T(Z.edge.value);fit('#ed b',860,330,80);$('#rl').innerHTML=T(Z.rule);fit('#rl',960,700,70);
+$('#num').innerHTML='';document.head.insertAdjacentHTML('beforeend','<style>#num::after{content:attr(data-v)}</style>');$('#num').setAttribute('data-v',f(S));$('#num').textContent=f(S);fit('#num',960,320);$('#num').textContent='';
+// столбики фишек: видно, сколько осталось
+const N=40,C=['#d3221c','#1f5fbf','#15803d','#7a3fc4'];$('#st').innerHTML=[...Array(N)].map((_,i)=>{const c=i%4,r=i/4|0;return `<g class="k" id="k${i}"><g transform="translate(${180+c*240} ${1150-r*46})"><ellipse rx="98" ry="34" cy="16" fill="#0006"/><path d="M-98 0V20A98 34 0 0 0 98 20V0Z" fill="${C[c]}"/><path d="M-60 26V46M0 34V54M60 26V46" stroke="#fff" stroke-width="16" opacity=".85" transform="translate(0 -8)"/><ellipse rx="98" ry="34" fill="${C[c]}"/><ellipse rx="62" ry="20" fill="none" stroke="#fff" stroke-width="6"/></g></g>`}).join('');
+const ks=[...Array(N)].map((_,i)=>'#k'+i);tl.set('#st',{opacity:1},0);ks.forEach((e,i)=>{F(e,{y:-900-i*8,opacity:0},{y:0,opacity:1,duration:.3,ease:'bounce.out'},.02+i*.02);if(i%4==0)fx(.2+i*.02,'tick',.35)});
+const burn=(from,to,t,d)=>{const a=Math.round(N*from/S),b=Math.max(0,Math.round(N*to/S));for(let i=a-1;i>=b;i--){const q=t+d*(a-1-i)/Math.max(1,a-b);F('#k'+i,{x:0,y:0,opacity:1,rotation:0},{x:(i%2?1:-1)*700,y:-500,opacity:0,rotation:40,duration:.35,ease:'power2.in'},q)}
+ const M=18;for(let i=1;i<=M;i++){tl.set('#num',{attr:{'data-v':f(from+(to-from)*i/M)}},t+d*i/M);if(i%2)fx(t+d*i/M,'tick',.22)}F('#num',{color:'#fff'},{color:'#ff5a50',duration:.12,yoyo:true,repeat:1},t+d)};
+show('#s0',0,A[1]);show('#sn',0,A[2]);F('#num',{scale:1.6,opacity:0},{scale:1,opacity:1,duration:.2,ease:'power4.in'},0);fx(.18,'thud',.5);bar('#h0',Math.max(.5,Math.min(1.3,w(0,Z.headline,.5)-.1)));F('#st',{opacity:1},{opacity:.35,duration:.2},.75);
+cut(A[1]);F('#st',{opacity:.35},{opacity:1,duration:.15},A[1]);F('#num',{scale:1},{scale:1.06,duration:.2,yoyo:true,repeat:1},A[1]+.1);
+cut(A[2]);show('#s2',A[2],A[3]);F('#st',{opacity:1},{opacity:.3,duration:.15},A[2]);F('#ed',{y:-900},{y:0,duration:.3,ease:'power3.out'},A[2]);const e=Math.max(A[2]+.4,w(2,Z.edge.value,.6)-.1);F('#ed b',{scale:1},{scale:1.1,duration:.16,yoyo:true,repeat:1},e);fx(e,'thud',.5);
+// тает: счётчик падает, фишки улетают со столбиков
+cut(A[3]);show('#s3',A[3],A[5]);tl.set('#sn',{opacity:1},A[3]).set('#sn',{opacity:0},A[5]);F('#st',{opacity:.3},{opacity:1,duration:.12},A[3]);tl.set('#st',{opacity:0},A[5]);
+const n=P.length;tl.set('#num',{attr:{'data-v':f(S)}},A[3]);tl.set('#u1',{opacity:0},0).set('#u0',{opacity:0},A[3]).set('#u1',{opacity:1},A[3]);$('#s3').innerHTML=P.map((p,i)=>`<div class="abs hl" id="q${i}" style="top:612px;font-size:76px;padding:10px 40px 16px 60px">${f(p.n)} ${T(Z.rounds||'rodadas')}</div>`).join('');fit('#s3 .hl',1040,130,40);
+P.forEach((p,i)=>{const last=i==n-1,t=last?Math.max(A[4]+.15,w(4,f(p.left),.5)-1.05):A[3]+.25+i*Math.max(.9,(A[4]-A[3])/(n-1)-.3);tl.set('#q'+i,{x:-1300},0);F('#q'+i,{x:-1300},{x:0,duration:.22,ease:'power4.out'},t-.15);fx(t-.1,'thud',.35);if(!last)tl.set('#q'+i,{x:-1300},Math.max(t+.9,i==n-2?A[4]:t+.9));burn(i?P[i-1].left:S,p.left,t,.85)});
+F('#num',{scale:1},{scale:1.12,duration:.18,yoyo:true,repeat:1},A[5]-.55);
+cut(A[5]);show('#s5',A[5],A[6]);F('#rl',{scale:1.5,opacity:0},{scale:1,opacity:1,duration:.2,ease:'power4.in'},A[5]);fx(A[5]+.16,'thud',.5);F('#rl',{scale:1},{scale:1.05,duration:Math.max(.3,A[6]-A[5]-.3),ease:'none'},A[5]+.25);
+}
+</script>

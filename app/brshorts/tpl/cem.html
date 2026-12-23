@@ -1,0 +1,31 @@
+<style>
+#gr{position:absolute;left:0;top:0;width:1080px;height:1240px;overflow:visible}
+#nb{left:60px;top:200px;font-size:210px;line-height:1;letter-spacing:-8px;color:var(--a);text-shadow:0 10px 40px #000;white-space:nowrap}#nl{left:60px;width:960px;top:420px;font-size:58px;line-height:1.1;text-shadow:0 4px 18px #000}
+.cp{position:absolute;left:60px;width:960px;height:380px;padding:44px 50px}.cp i{display:block;font-style:normal;font-size:56px}.cp b{display:block;font-family:AB;font-weight:400;font-size:210px;line-height:1.05;letter-spacing:-8px}
+#rl{left:60px;width:960px;top:330px;font-size:140px;line-height:1.03;letter-spacing:-4px;text-shadow:0 10px 40px #000}
+</style>
+<svg id="gr" viewBox="0 0 1080 1240"></svg>
+<div class="s" id="s0"><div class="abs hl" id="h0" style="top:215px"></div></div>
+<div class="s" id="s1"><div class="abs ab" id="nb"></div><div class="abs" id="nl"></div></div>
+<div class="s" id="s3"><div class="cp" id="c0" style="top:260px;background:rgba(38,42,50,.96)"><i></i><b></b></div><div class="cp" id="c1" style="top:700px;background:var(--a);color:#14171b"><i></i><b></b></div></div>
+<div class="s" id="s5"><div class="abs ab" id="rl"></div></div>
+<script>
+function scene(){
+tl.set('#dim',{opacity:.66},0);const H=Z.hit.n;$('#h0').innerHTML=T(Z.headline);fit('#h0',1040,250);$('#rl').innerHTML=T(Z.rule);fit('#rl',960,700,70);
+$('#c0 i').innerHTML=T(Z.belief.label);$('#c0 b').innerHTML=T(Z.belief.value);$('#c1 i').innerHTML=T(Z.fact.label);$('#c1 b').innerHTML=T(Z.fact.value);fit('.cp b',860,240,70);fit('.cp i',860,70,32);
+$('#nb').innerHTML='';document.head.insertAdjacentHTML('beforeend','<style>#nb::after{content:attr(data-v)}</style>');
+// сто шариков: выигрышные перемешаны случайно, но одинаково при каждом рендере
+let g=97;const r=()=>(g=(g*16807)%2147483647)/2147483647,ix=[...Array(100).keys()];for(let i=99;i>0;i--){const j=r()*(i+1)|0;[ix[i],ix[j]]=[ix[j],ix[i]]}const win=ix.slice(0,H),lose=ix.slice(H);
+const R=29,GX=i=>130+(i%10)*91,GY=i=>560+(i/10|0)*70;$('#gr').innerHTML=`<defs><radialGradient id="gg" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`+[...Array(100).keys()].map(i=>`<g id="b${i}"><circle class="cc" id="o${i}" cx="${GX(i)}" cy="${GY(i)}" r="${R}" fill="#8b93a1"/><circle cx="${GX(i)}" cy="${GY(i)}" r="${R}" fill="url(#gg)"/></g>`).join('');
+for(let i=0;i<100;i++){F('#b'+i,{y:-1300,opacity:1},{y:0,duration:.42,ease:'bounce.out'},(9-(i/10|0))*.05+(i%10)*.018);if(i%7==0)fx(.25+(i/100)*.55,'tick',.3)}
+show('#s0',0,A[1]);bar('#h0',Math.max(.35,Math.min(1.2,w(0,'cem 100',.4)-.1)));
+const cnt=(v,t,d,col)=>{for(let i=0;i<=12;i++){tl.set('#nb',{attr:{'data-v':String(Math.round(v*i/12))}},t+d*i/12);if(i%2)fx(t+d*i/12,'tick',.2)}tl.set('#nb',{color:col},t)};
+cut(A[1]);show('#s1',A[1],A[3]);const t1=Math.max(A[1]+.1,w(1,String(H),.45)-.55);$('#nb').setAttribute('data-v','0');cnt(H,t1,.65,X.accent);tl.set('#nl',{opacity:1},0);$('#nl').innerHTML=`<span id="n1">${T(Z.hit.label)}</span><span id="n2" style="position:absolute;left:0;top:0">${T(Z.miss)}</span>`;fit('#n1',960,120,34);fit('#n2',960,120,34);tl.set('#n2',{opacity:0},0);
+win.forEach((i,k)=>{const t=t1+.65*k/Math.max(1,H);F('#o'+i,{fill:'#8b93a1'},{fill:X.accent,duration:.1},t);F('#b'+i,{scale:1},{scale:1.35,duration:.12,yoyo:true,repeat:1,transformOrigin:'50% 50%'},t)});fx(t1+.68,'thud',.45);
+cut(A[2]);tl.set('#n1',{opacity:0},A[2]).set('#n2',{opacity:1},A[2]);const t2=Math.max(A[2]+.05,w(2,String(100-H),.4)-.6);cnt(100-H,t2,.7,'#ff5a50');lose.forEach((i,k)=>F('#o'+i,{fill:'#8b93a1'},{fill:'#d3221c',duration:.12},t2+.7*k/100));fx(t2+.72,'thud',.5);F('#gr',{x:0},{x:12,duration:.045,yoyo:true,repeat:5},t2+.72);
+cut(A[3]);show('#s3',A[3],A[4]);F('#gr',{opacity:1},{opacity:.12,duration:.15},A[3]);bar('#c0',A[3]+.04);const q=Math.max(A[3]+.6,Math.min(A[4]-.8,w(3,Z.fact.at||Z.fact.value,.65)-.1));bar('#c1',q);F('#c1 b',{scale:1},{scale:1.08,duration:.16,yoyo:true,repeat:1,transformOrigin:'0 50%'},q+.3);
+// строка 4: рука тянет шарики один за другим
+cut(A[4]);show('#s1',A[4],A[5]);tl.set('#nb,#nl',{opacity:0},A[4]);F('#gr',{opacity:.12},{opacity:1,duration:.15},A[4]);const m=Math.max(3,Math.min(9,((A[5]-A[4])/.3)|0));for(let k=0;k<m;k++){const i=k==m-2&&H?win[k%H]:lose[(k*13)%lose.length],t=A[4]+.1+k*.3;F('#b'+i,{x:0,y:0,scale:1},{x:540-GX(i),y:360-GY(i),scale:4.2,duration:.2,ease:'power3.out',transformOrigin:'50% 50%'},t);F('#b'+i,{opacity:1},{opacity:0,duration:.08},t+.24);fx(t+.12,i==win[k%Math.max(1,H)]?'pop':'tick',.35)}
+cut(A[5]);show('#s5',A[5],A[6]);tl.set('#gr',{opacity:0},A[5]);F('#rl',{scale:1.5,opacity:0},{scale:1,opacity:1,duration:.2,ease:'power4.in'},A[5]);fx(A[5]+.16,'thud',.5);
+}
+</script>

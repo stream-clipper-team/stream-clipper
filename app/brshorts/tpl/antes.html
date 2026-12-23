@@ -1,0 +1,32 @@
+<style>
+#tag{position:absolute;right:60px;top:90px;background:#d3221c;font-family:AB;font-size:44px;padding:8px 26px 12px;white-space:nowrap}
+.hf{position:absolute;left:0;width:1080px;height:1260px;top:0;overflow:hidden}.hf .in{position:absolute;inset:0}
+.lb{position:absolute;left:60px;top:230px;font-family:AB;font-size:74px;padding:10px 34px 16px;line-height:1.1}
+.tt{position:absolute;left:60px;width:960px;top:400px;font-family:AB;font-size:170px;line-height:1;letter-spacing:-5px}.tx{position:absolute;left:60px;width:960px;top:900px;font-size:74px;line-height:1.12}
+#H0{background:rgba(38,42,50,.95)}#H1{background:var(--a);color:#14171b}#edge{position:absolute;top:0;width:18px;height:1260px;background:#fff;box-shadow:0 0 40px #000}
+.hv{position:absolute;left:60px;width:960px;height:430px;padding:44px 50px}.hv i{display:block;font-style:normal;font-size:52px}.hv b{display:block;font-family:AB;font-weight:400;font-size:200px;line-height:1.05;letter-spacing:-6px;white-space:nowrap}
+.af{left:60px;width:960px;height:200px;background:rgba(8,10,14,.92);display:flex;align-items:center;gap:40px;padding:0 46px;font-size:70px;line-height:1.08}.af svg{width:92px;flex:none}
+#g{left:60px;width:960px;top:300px;font-size:200px;line-height:.98;letter-spacing:-6px;text-shadow:0 10px 40px #000}
+</style>
+<div class="s" id="s0"><div class="abs ab" id="g"></div><div class="abs hl" id="h0" style="top:930px"></div></div>
+<div class="s" id="s1"><div class="hf" id="H0"><div class="lb" style="background:#f6f3ea;color:#14171b"></div><div class="tt"></div><div class="tx"></div></div><div class="hf" id="H1"><div class="in"><div class="lb" style="background:#14171b;color:#fff"></div><div class="tt"></div><div class="tx"></div></div></div><div id="edge"></div></div>
+<div class="s" id="s3"><div class="hv" id="v0" style="top:250px;background:rgba(38,42,50,.96)"><i></i><b></b></div><div class="hv" id="v1" style="top:740px;background:var(--a);color:#14171b"><i></i><b></b></div></div>
+<div class="s" id="s4"></div>
+<div class="s" id="s5"><div class="abs hl wt" id="c0" style="top:380px"></div><div class="abs hl" id="c1" style="top:700px"></div></div>
+<div id="tag"></div>
+<script>
+function scene(){
+$('#tag').textContent=X.tag=Z.tag;fit('#tag',360,90);tl.set('#dim',{opacity:.5},0);
+$('#g').innerHTML=T(Z.hook);fit('#g',960,580,80);$('#h0').innerHTML=T(Z.headline);fit('#h0',1040,250);
+[Z.before,Z.after].forEach((h,i)=>{const q='#H'+i+' ';$(q+'.lb').textContent=h.label;$(q+'.tt').innerHTML=T(h.title);$(q+'.tx').innerHTML=T(h.text);fit(q+'.lb',900,120);fit(q+'.tt',960,470,70);fit(q+'.tx',960,300,44);
+ $('#v'+i+' i').innerHTML=T(Z.compare['l'+i]);$('#v'+i+' b').innerHTML=T(Z.compare['v'+i]);fit('#v'+i+' b',860,240,60);fit('#v'+i+' i',860,130,34)});
+const n=Z.items.length;$('#s4').innerHTML=Z.items.map((x,i)=>`<div class="abs af" id="a${i}" style="top:${(n==2?400:290)+i*235}px;border-left:18px solid ${x.ok?'var(--a)':'#d3221c'}">${(x.ok?OKX.ok(X.accent):OKX.no('#ff5a50')).replace('width="150"','')}<span>${T(x.text)}</span></div>`).join('');fit('.af span',710,180,40);
+$('#c0').innerHTML=T(Z.next.label);$('#c1').innerHTML=T(Z.next.text);fit('#c0',1040,230);fit('#c1',1040,430,50);
+show('#s0',0,A[1]);F('#g',{scale:1.5,opacity:0},{scale:1,opacity:1,duration:.22,ease:'power4.in'},0);fx(.18,'thud',.55);bar('#h0',Math.max(.45,Math.min(1.1,w(0,Z.headline,.45)-.1)));
+cut(A[1]);show('#s1',A[1],A[3]);tl.set('#H1',{clipPath:'inset(0 0 0 100%)'},0);tl.set('#edge',{x:1100},0);F('#H0 .tt',{y:60,opacity:0},{y:0,opacity:1,duration:.25},A[1]+.12);F('#H0 .tx',{y:60,opacity:0},{y:0,opacity:1,duration:.25},A[1]+.45);
+const s=A[2]-.05,d=.6;F('#H1',{clipPath:'inset(0 0 0 100%)'},{clipPath:'inset(0 0 0 0%)',duration:d,ease:'power2.inOut'},s);F('#edge',{x:1071},{x:-30,duration:d,ease:'power2.inOut'},s);fx(s,'wh',.45);F('#H1 .tt',{scale:1.15},{scale:1,duration:.3,transformOrigin:'0 50%'},s+d-.1);fx(s+d,'thud',.5);F('#H1 .tx',{opacity:0,y:60},{opacity:1,y:0,duration:.25},s+d+.15);
+cut(A[3]);show('#s3',A[3],A[4]);bar('#v0',A[3]+.04);const q=Math.max(A[3]+.6,Math.min(A[4]-.6,w(3,Z.compare.v1,.6)-.1));bar('#v1',q);F('#v1 b',{scale:1},{scale:1.07,duration:.15,yoyo:true,repeat:1,transformOrigin:'0 50%'},q+.3);
+cut(A[4]);show('#s4',A[4],A[5]);Z.items.forEach((x,i)=>bar('#a'+i,i?Math.max(A[4]+.04+i*.28,Math.min(A[5]-.7,w(4,x.text,.1+i*.3)-.12)):A[4]+.05,i%2?'tick':'thud'));
+cut(A[5]);show('#s5',A[5],A[6]);bar('#c0',A[5]+.05);bar('#c1',Math.max(A[5]+.5,Math.min(A[6]-.6,w(5,Z.next.text,.5)-.1)));
+}
+</script>

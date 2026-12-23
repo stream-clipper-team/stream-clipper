@@ -1,0 +1,31 @@
+<style>
+#sc{position:absolute;left:70px;top:200px;width:940px;height:1030px;border-radius:46px;background:#eceff3;overflow:hidden;box-shadow:0 26px 70px rgba(0,0,0,.6);color:#14171b}
+#hd{position:absolute;left:0;right:0;top:0;height:140px;background:#fff;border-bottom:3px solid #d5d9e0;display:flex;align-items:center;gap:26px;padding:0 36px;font-size:52px}#hd i{width:84px;height:84px;border-radius:50%;background:#b9c0cb;flex:none}
+#bb{position:absolute;left:36px;top:180px;width:850px;background:#fff;border-radius:40px 40px 40px 8px;padding:40px 44px 48px;font-size:76px;line-height:1.24;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+#bb mark{background:linear-gradient(#ff5a50,#ff5a50) no-repeat 0 92%/0% 14px;color:inherit;position:relative;padding:0 4px;white-space:nowrap}
+.tip{left:60px;width:960px;top:1015px;background:#d3221c;padding:30px 44px 38px;display:flex;align-items:center;gap:34px;line-height:1.06}.tip b{font-family:AB;font-weight:400;font-size:130px;line-height:1;flex:none}.tip span{font-family:AB;font-size:78px;letter-spacing:-1px}
+.rl{left:60px;width:960px;top:400px;padding:60px 56px 70px}.rl i{display:block;font-style:normal;font-size:56px;margin-bottom:16px;color:#d3221c}.rl b{display:block;font-family:AB;font-weight:400;font-size:130px;line-height:1.03;letter-spacing:-3px}
+.ac{left:60px;width:960px;height:210px;background:rgba(8,10,14,.93);display:flex;align-items:center;gap:40px;padding:0 46px;font-size:72px;line-height:1.08}.ac svg{width:92px;flex:none}
+</style>
+<div class="s" id="s0"><div id="sc"><div id="hd"><i></i><span></span></div><div id="bb"></div></div></div>
+<div id="tips"></div><div class="stamp" id="st" style="left:180px;top:620px;font-size:210px"></div>
+<div class="s" id="s4"><div class="abs rl wt" id="rl"><i></i><b></b></div></div><div class="s" id="s5"></div>
+<script>
+function scene(){
+tl.set('#dim',{opacity:.6},0);$('#hd span').textContent=Z.sender;fit('#hd span',720,90,34);
+let h=T(Z.message);Z.signs.forEach((x,i)=>{h=h.replace(T(x.mark),`<mark id="m${i}">${T(x.mark)}</mark>`)});$('#bb').innerHTML=h;fit('#bb',850,740,44);
+$('#tips').innerHTML=Z.signs.map((x,i)=>`<div class="abs tip" id="t${i}"><b>${i+1}</b><span>${T(x.label)}</span></div>`).join('');fit('.tip span',740,190,44);$('#st').textContent=Z.stamp;fit('#st',800,300);
+$('#rl i').innerHTML=T(Z.rule.label);$('#rl b').innerHTML=T(Z.rule.text);fit('#rl b',850,560,60);
+$('#s5').innerHTML=Z.actions.map((x,i)=>`<div class="abs ac" id="a${i}" style="top:${330+i*245}px;border-left:18px solid ${x.do?'var(--a)':'#d3221c'}">${(x.do?OKX.ok(X.accent):OKX.no('#ff5a50')).replace('width="150"','')}<span>${T(x.text)}</span></div>`).join('');fit('.ac span',710,190,40);
+show('#s0',0,A[4]);F('#sc',{y:900,rotation:4},{y:0,rotation:0,duration:.36,ease:'power4.out'},0);fx(.02,'wh',.35);F('#bb',{scale:.6,opacity:0,transformOrigin:'0 100%'},{scale:1,opacity:1,duration:.24,ease:'back.out(1.6)'},.3);fx(.32,'pop',.45);F('#bb',{x:0},{x:10,duration:.05,yoyo:true,repeat:5},.62);
+// камера подъезжает к каждому подозрительному месту
+const box=document.querySelector('#sc').getBoundingClientRect(),K=1.07;Z.signs.forEach((x,i)=>{const l=i+1,m=$('#m'+i),r=m?m.getBoundingClientRect():box,cy=(r.top+r.bottom)/2,cx=(r.left+r.right)/2;cut(A[l]);
+ const tx=0,ty=40+i*4;F('#sc',{},{scale:K,x:tx,y:ty,duration:.4,ease:'power3.inOut'},A[l]-.05);
+ const t=Math.max(A[l]+.4,Math.min(A[l+1]-.9,w(l,x.at||x.label,.5)-.1));if(m){F('#m'+i,{backgroundSize:'0% 14px'},{backgroundSize:'100% 14px',duration:.3,ease:'power2.out'},t-.15);tl.set('#m'+i,{color:'#c0140e'},t);fx(t-.15,'wh',.25)}
+ tl.set('#t'+i,{x:-1300},0);F('#t'+i,{x:-1300},{x:0,duration:.24,ease:'power4.out'},t+.05);fx(t+.1,'thud',.45);tl.set('#t'+i,{x:-1300},A[l+1])});
+const s=A[4];cut(s);show('#s4',s,A[5]);F('#rl',{scale:.8,opacity:0},{scale:1,opacity:1,duration:.22,ease:'back.out(1.6)'},s);fx(s+.1,'thud',.4);
+// штамп в конце последнего признака
+const q=A[4]-.55;F('#sc',{},{scale:1,x:0,y:0,duration:.25,ease:'power2.out'},q-.15);tl.set('#t2',{x:-1300},q-.05);slam('#st',q,-10);hide('#st',A[4]);
+cut(A[5]);show('#s5',A[5],A[6]);Z.actions.forEach((x,i)=>bar('#a'+i,i?Math.max(A[5]+.05+i*.3,Math.min(A[6]-.7,w(5,x.at||x.text,.1+i*.3)-.12)):A[5]+.05));
+}
+</script>
