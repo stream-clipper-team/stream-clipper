@@ -631,9 +631,15 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
             if v != "headline" and k in scene_clip:           # живое видео фоном под цифрой/цитатой
                 mode_ = ("clip", scene_clip[k])
                 cuse[scene_clip[k]] += 1
-            shots.append((a, b, v, bg, mode_, k))
-            prev = bg
-            continue
+            if v == "headline" and b - a > 3.6:
+                # скриншот источника — максимум ~3 с, дальше сцена продолжается фото/футажами (не висим на статье)
+                shots.append((a, a + 3.0, v, bg, mode_, k))
+                prev = bg
+                a = a + 3.0
+            else:
+                shots.append((a, b, v, bg, mode_, k))
+                prev = bg
+                continue
         n = max(1, int(round((b - a) / 1.9)))
         own_clip = scene_clip.get(k)
         for j in range(n):

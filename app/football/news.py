@@ -213,38 +213,168 @@ def find_browser():
     return None
 
 
-def screenshot(url, out_png, w=1080, h=1500):
-    """Скриншот страницы новости через Edge/Chrome без окна. True, если получилось."""
-    br = find_browser()
-    if br:
-        prof = tempfile.mkdtemp(prefix="shot_")
-        try:
-            cmd = [br, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run",
-                   "--no-default-browser-check", f"--user-data-dir={prof}", f"--window-size={w},{h}",
-                   "--virtual-time-budget=9000", "--force-device-scale-factor=1", f"--screenshot={out_png}", url]
-            kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
-            subprocess.run(cmd, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
-        except Exception:
-            pass
-        finally:
-            shutil.rmtree(prof, ignore_errors=True)
-        if os.path.isfile(out_png) and os.path.getsize(out_png) > 20000:
-            return True
-    try:  # запасной вариант для разработки (Linux)
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            b = p.chromium.launch()
-            pg = b.new_page(viewport={"width": w, "height": h}, user_agent=UA["User-Agent"])
-            pg.goto(url, timeout=40000, wait_until="load")
-            pg.mouse.wheel(0, 1500)
-            pg.wait_for_timeout(1500)
-            pg.mouse.wheel(0, -1500)
-            pg.wait_for_timeout(1500)
-            pg.screenshot(path=out_png)
-            b.close()
-        return os.path.isfile(out_png)
+# всплывашки «мы ценим вашу приватность / cookies»: что убрать и чем распознать, если осталось
+CMP_BLOCK = ["*consensu.org*", "*privacy-mgmt.com*", "*cookielaw.org*", "*onetrust.com*", "*cookiebot.com*", "*didomi.io*",
+             "*quantcast.com/choice*", "*quantcast.mgr.consensu*", "*trustarc.com*", "*sourcepoint*", "*usercentrics*",
+             "*cookiepro.com*", "*consentmanager.net*", "*iubenda.com*", "*fundingchoicesmessages.google.com*",
+             "*cmp.inmobi.com*", "*cdn.privacy-mgmt*", "*consent.*"]
+
+CLEAN_JS = r"""
+(() => {
+  const words = /^(accept|agree|i agree|consent|allow|ok|got it|continue|aceitar|aceito|concordo|consentir|akzeptieren|alle akzeptieren|zustimmen|accepter|j'accepte|aceptar|accetta|zgadzam|akceptuj|принять|согласен|согласиться|погодитися|прийняти|згоден|дозволити)\b[^]{0,28}$/i;
+  const no = /reject|decline|refuse|pay|subscribe|manage|options|settings|more|recusar|rejeitar|ablehnen|refuser|rechazar|rifiuta|odrzu|відмов|отказ/i;
+  let clicked = 0;
+  for (const b of document.querySelectorAll('button, a, [role=button], input[type=button], input[type=submit]')) {
+    const t = (b.innerText || b.value || '').trim();
+    if (t && t.length < 34 && words.test(t) && !no.test(t)) { try { b.click(); clicked++; } catch (e) {} }
+  }
+  const sel = '[id*=consent i],[class*=consent i],[id*=cookie i],[class*=cookie i],[id*=cmp i],[class*=cmp-],[id*=gdpr i],' +
+              '[class*=gdpr i],[id^=sp_message],[class*=sp_message],[id*=onetrust i],[class*=qc-cmp],[id*=didomi i],' +
+              '[class*=privacy-banner i],[id*=privacy i][class*=modal i],iframe[src*=consent],iframe[src*=privacy],' +
+              'iframe[id*=sp_message],iframe[title*=privacy i],iframe[title*=consent i],[aria-label*=privacy i],[aria-label*=consent i]';
+  let removed = 0;
+  for (const el of document.querySelectorAll(sel)) {
+    const cs = getComputedStyle(el);
+    if (el.tagName === 'IFRAME' || cs.position === 'fixed' || cs.position === 'sticky' || +cs.zIndex > 100) { el.remove(); removed++; }
+  }
+  // любые фиксированные окна поверх страницы с текстом про приватность/куки
+  const priv = /privacy|cookie|consent|personal data|personalised ads|personalized ads|ad.free|pay to|partners|privacidade|cookies|datenschutz|confidentialit|privacidad|prywatno|конфиденциальн|персональн|згод|дан[иі]х|файли cookie/i;
+  for (const el of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(el);
+    if ((cs.position === 'fixed' || cs.position === 'absolute') && +cs.zIndex >= 10) {
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height > innerWidth * innerHeight * 0.12 && priv.test((el.innerText || '').slice(0, 2000))) { el.remove(); removed++; }
+    }
+  }
+  for (const n of [document.documentElement, document.body]) {
+    if (!n) continue;
+    n.style.setProperty('overflow', 'auto', 'important');
+    n.style.setProperty('position', 'static', 'important');
+    n.classList.remove('sp-message-open', 'modal-open', 'no-scroll', 'didomi-popup-open');
+  }
+  return clicked + removed;
+})()
+"""
+
+# осталось ли что-то, что закрывает страницу (тогда скриншот не берём — будет карточка-заголовок)
+BLOCKED_JS = r"""
+(() => {
+  const priv = /we value your privacy|cookie|consent|personal data|personalised ads|personalized ads|ad.free|privacidade|datenschutz|confidentialit|privacidad|prywatno|персональн|згод/i;
+  const pts = [[.5,.35],[.5,.5],[.5,.65],[.3,.5],[.7,.5]];
+  let hits = 0;
+  for (const [fx, fy] of pts) {
+    let el = document.elementFromPoint(innerWidth * fx, innerHeight * fy);
+    if (el && el.tagName === 'IFRAME') { hits++; continue; }
+    while (el && el !== document.body) {
+      const cs = getComputedStyle(el);
+      if ((cs.position === 'fixed') && priv.test((el.innerText || '').slice(0, 3000))) { hits++; break; }
+      el = el.parentElement;
+    }
+  }
+  const head = (document.body ? document.body.innerText : '').slice(0, 1500);
+  return hits >= 2 || /we value your privacy/i.test(head) && hits >= 1;
+})()
+"""
+
+
+def _cdp_shot(br, url, out_png, w, h, log=None):
+    """Скриншот через DevTools: блокируем сервисы согласий, жмём «Принять», убираем окна про cookies."""
+    import base64
+    import json as _json
+    import time
+    import urllib.request as UR
+    import websocket
+    prof = tempfile.mkdtemp(prefix="shot_")
+    args = [br, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={prof}",
+            "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
+            "--disable-gpu", "--force-device-scale-factor=1", f"--window-size={w},{h}", "--lang=en-US",
+            "--accept-lang=en-US,en", "about:blank"]
+    if os.name != "nt" and os.geteuid() == 0:
+        args.insert(1, "--no-sandbox")
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+    ws = None
+    try:
+        pf, t0 = os.path.join(prof, "DevToolsActivePort"), time.time()
+        while True:
+            try:
+                port = open(pf).read().split()[0]
+                break
+            except (OSError, IndexError):
+                if time.time() - t0 > 30 or proc.poll() is not None:
+                    return False
+                time.sleep(.1)
+        opener = UR.build_opener(UR.ProxyHandler({}))
+        tabs = _json.loads(opener.open(f"http://127.0.0.1:{port}/json", timeout=15).read())
+        tab = next(t for t in tabs if t.get("type") == "page")
+        ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=60, http_no_proxy=["127.0.0.1"])
+        n = [0]
+
+        def cmd(method, **params):
+            n[0] += 1
+            ws.send(_json.dumps({"id": n[0], "method": method, "params": params}))
+            while True:
+                m = _json.loads(ws.recv())
+                if m.get("id") == n[0]:
+                    return m.get("result") or {}
+
+        def js(code):
+            r = cmd("Runtime.evaluate", expression=code, returnByValue=True)
+            return (r.get("result") or {}).get("value")
+
+        cmd("Network.enable")
+        cmd("Network.setBlockedURLs", urls=CMP_BLOCK)
+        cmd("Network.setUserAgentOverride", userAgent=UA["User-Agent"])
+        cmd("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+        cmd("Page.enable")
+        cmd("Page.navigate", url=url)
+        t0 = time.time()
+        while time.time() - t0 < 25:
+            if js("document.readyState") == "complete":
+                break
+            time.sleep(.3)
+        time.sleep(2.0)
+        for _ in range(3):                                  # окна согласия часто появляются с задержкой
+            js(CLEAN_JS)
+            time.sleep(1.0)
+        js("window.scrollTo(0, 0)")
+        time.sleep(.4)
+        if js(BLOCKED_JS):
+            if log:
+                log("Скриншот статьи закрыт окном про cookies/приватность — беру карточку-заголовок вместо него")
+            return False
+        data = cmd("Page.captureScreenshot", format="png").get("data")
+        if not data:
+            return False
+        with open(out_png, "wb") as f:
+            f.write(base64.b64decode(data))
+        return os.path.getsize(out_png) > 20000
     except Exception:
         return False
+    finally:
+        try:
+            if ws:
+                ws.close()
+        except Exception:
+            pass
+        try:
+            proc.kill()
+            proc.wait(10)
+        except Exception:
+            pass
+        shutil.rmtree(prof, ignore_errors=True)
+
+
+def screenshot(url, out_png, w=1080, h=1500, log=None):
+    """Скриншот страницы новости без окна. True — получилось и страницу ничего не закрывает
+    (окна «мы ценим вашу приватность», cookies и т.п. убираются; если не убрались — False, будет карточка-заголовок)."""
+    br = find_browser()
+    if br:
+        try:
+            return _cdp_shot(br, url, out_png, w, h, log)
+        except Exception:
+            return False
+    return False
 
 
 # ----------------------------- сценарий -----------------------------
@@ -742,7 +872,7 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
             art = {"title": item["title"], "description": item.get("summary", ""), "image": item.get("image"), "text": "", "html": ""}
         prog("Скриншот источника…", 0.05)
         shot = os.path.join(tmp, "shot.png")
-        has_shot = screenshot(item["link"], shot)
+        has_shot = screenshot(item["link"], shot, log=lambda m_: prog(m_, 0.05))
         shot_img = NV.imread_u(shot) if has_shot else None
         has_shot = shot_img is not None
 
