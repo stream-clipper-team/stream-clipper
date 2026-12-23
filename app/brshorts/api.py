@@ -2,6 +2,7 @@
 import os
 
 from . import make
+from .auto import now
 from .specs import TEMPLATES
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.js")
@@ -15,15 +16,21 @@ def info(data_dir):
     return c
 
 
-def job(req, data_dir, settings, ai_model):
+def job(req, data_dir, settings, ai_model, a):
     """→ (ошибка или None, функция задачи)."""
-    s = {k: (settings.get(k) or "").strip() for k in ("api_key", "eleven_key", "pexels_key")}
+    s = {k: (settings.get(k) or "").strip() for k in ("api_key", "eleven_key", "pexels_key", "openai_key")}
     if not s["eleven_key"]:
         return {"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"}, None
     if not s["api_key"]:
         return {"error": "Нет ключа Claude — добавь его в ⚙ Настройках программы", "need_key": "api_key"}, None
-    r = {k: str(req.get(k) or "") for k in ("channel", "template", "topic", "keys", "source")}
-    return None, lambda: make.make_short(r, data_dir, settings["output_dir"], s, ai_model)
+    r = {k: str(req.get(k) or "") for k in ("channel", "template", "topic", "keys", "source", "thumb")}
+
+    def run():
+        res = make.make_short(r, data_dir, settings["output_dir"], s, ai_model)
+        res.update(topic=r["topic"], keys=r["keys"], link=r["source"].strip() if r["source"].strip().startswith("http") else "")
+        a.record(res, now().date().isoformat(), "вручную")
+        return res
+    return None, run
 
 
 def auto(a, d):
@@ -34,6 +41,8 @@ def auto(a, d):
             a.set(d)
         elif act == "connect":
             a.connect(d.get("token"))
+        elif act == "sheet":
+            a.connect_sheet(d.get("link"))
         elif act == "test":
             if not a.tell("👋 Проверка связи: уведомления работают."):
                 return {"error": "Сообщение не ушло: " + (a.note or "Telegram не подключён")}, None

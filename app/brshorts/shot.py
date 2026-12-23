@@ -29,7 +29,7 @@ def find_browser():
 class Page:
     """Одна страница браузера, управление по DevTools."""
 
-    def __init__(self, url):
+    def __init__(self, url, size=(1080, 1920)):
         import websocket
         br = find_browser()
         if not br:
@@ -37,7 +37,7 @@ class Page:
         self.prof = tempfile.mkdtemp(prefix="brs_")
         args = [br, "--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", f"--user-data-dir={self.prof}",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
-                "--force-device-scale-factor=1", "--window-size=1080,1920", "--allow-file-access-from-files", "about:blank"]
+                "--force-device-scale-factor=1", f"--window-size={size[0]},{size[1]}", "--allow-file-access-from-files", "about:blank"]
         if os.name != "nt" and os.geteuid() == 0:
             args.insert(1, "--no-sandbox")
         self.proc = popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -57,7 +57,7 @@ class Page:
             tab = next(t for t in tabs if t.get("type") == "page")
             self.ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=90, http_no_proxy=["127.0.0.1"])
             self.cmd("Page.enable")
-            self.cmd("Emulation.setDeviceMetricsOverride", width=1080, height=1920, deviceScaleFactor=1, mobile=False)
+            self.cmd("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
             self.cmd("Page.navigate", url=url)
             t0 = time.time()
             while True:

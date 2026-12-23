@@ -10,7 +10,7 @@ import urllib.request
 
 from clipper.utils import check_cancel, log, run, safe_name
 
-from . import poker, shot, sound, voice, writer
+from . import cover, poker, shot, sound, voice, writer
 from .specs import CHANNELS, DIMS, TEMPLATES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -151,13 +151,16 @@ def build_page(tpl, data, work):
     return "file:///" + urllib.parse.quote(os.path.abspath(page).replace("\\", "/").lstrip("/"), safe="/:")
 
 
-def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None):
+def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None, thumb=""):
     """Готовый сценарий и голос → mp4. Возвращает длительность."""
     dur = round(lines[-1]["b"] + TAIL, 2)
     log("Готовлю фон…", .4)
     cnt = make_bg(bg_path, work, dur, look.get("bg_start", 0))
     data = {k: sc.get(k) for k in ("slots", "question", "pin", "cover")}
     data.update(L=lines, D=dur, accent=look["accent"], dim=look.get("dim"), sub=look.get("sub", 0), badge=look.get("badge") or "")
+    if thumb:
+        run(["ffmpeg", "-v", "error", "-y", "-i", thumb, "-frames:v", "1", "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-q:v", "2", os.path.join(work, "thumb.jpg")])
+        data["thumb"] = True
     page = shot.Page(build_page(tpl, data, work))
     try:
         sfx = json.loads(page.js("JSON.stringify(window.SFX)"))
@@ -190,6 +193,9 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
         if not opts:
             raise RuntimeError(f"Каналу «{ch['name']}» нужна новость: вставь ссылку или текст статьи")
         tpl = _fresh(opts, used("template"), rng)
+    thumb = (req.get("thumb") or "").strip()
+    if thumb and not os.path.isfile(thumb):
+        raise RuntimeError("Не нашёл картинку превью: " + thumb)
     t = TEMPLATES[tpl]
     if not topic and not src and tpl != "poker" and not req.get("script"):
         raise RuntimeError("Напиши тему ролика или вставь новость")
@@ -206,6 +212,8 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
         log("Пишу сценарий…", .05)
         hand = poker.deal(rng) if tpl == "poker" else None
         sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log)
+    if (req.get("title") or "").strip():      # заголовок из утверждённого плана
+        sc["title"] = req["title"].strip()[:95]
     nw = req.get("news")
     if nw and tpl == "urgente":     # рубрику по возрасту и надёжности новости ставит программа, а не ИИ
         if nw["kind"] == "rumor":
@@ -230,6 +238,16 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
         look = {"badge": ch["name"], "accent": _fresh(ch["colors"], used("accent"), rng), "sub": _fresh(range(3), used("sub"), rng),
                 "music": _fresh(range(len(sound.PRESETS)), used("music"), rng), "dim": _fresh(DIMS, used("dim"), rng)}
         look.update(req.get("look") or {})
+        note = ""
+        if not thumb and keys.get("openai_key"):
+            log("Рисую превью…", .37)
+            try:
+                scene = str(sc.get("cover_image") or "").strip() or f"{t['footage']}, tense mood, close-up"
+                thumb = cover.draw(sc["cover"], scene, look["accent"], os.path.join(work, "gpt.jpg"), keys["openai_key"], keys.get("api_key") or "", ai_model)
+            except Exception as e:
+                check_cancel()
+                note = str(e)[:200]
+                log(f"⚠ Превью от OpenAI не вышло ({note}). Ставлю простое")
         out_dir = os.path.join(out_root, "Шортсы Бразилия", time.strftime("%Y-%m-%d"), safe_name(ch["name"], 40))
         os.makedirs(out_dir, exist_ok=True)
         base = safe_name(sc.get("title") or topic or t["name"], 70) or tpl
@@ -237,7 +255,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
         while os.path.exists(out):
             out, k = os.path.join(out_dir, f"{base} ({k}).mp4"), k + 1
         tmp = os.path.join(work, "out.mp4")
-        dur = assemble(tpl, sc, audio, lines, look, bg, work, tmp, sound.pick_track(cfg["music"]))
+        dur = assemble(tpl, sc, audio, lines, look, bg, work, tmp, sound.pick_track(cfg["music"]), thumb)
         shutil.move(tmp, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -249,4 +267,4 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
                     **{x: look.get(x) for x in ("accent", "sub", "music", "dim")}})
     _save(hp, hist[:400])
     log(f"✓ {os.path.basename(out)} · {dur:.0f} с", 1.0)
-    return {"file": out, "dir": out_dir, "pub": pub, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}
+    return {"file": out, "dir": out_dir, "pub": pub, "cover_note": note, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}

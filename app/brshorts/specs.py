@@ -115,6 +115,14 @@ KEYS_NEWS = "apostas no brasil (480 mil), casas de apostas (565 mil), bets brasi
 KEYS_STATIC = ("casas de apostas (565 mil), casa de aposta (627 mil), site de apostas (150 mil), sites de apostas (291 mil), apostas esportivas (285 mil), cassino (567 mil), "
                "roleta (385 mil), aviator (596 mil), spaceman (348 mil), gates of olympus (347 mil), tigrinho (225 mil), fortune tiger (144 mil)")
 
+
+def _volumes():
+    import re
+    return {k.strip().lower(): v for k, v in re.findall(r"([^,(]+)\((\d+) mil\)", KEYS_NEWS + ", " + KEYS_STATIC)}
+
+
+VOLUME = _volumes()      # ключ → тысяч запросов в месяц
+
 # запас постоянных тем: шаблон → (тема, ключи)
 IDEAS = {
     "cheklist": [
