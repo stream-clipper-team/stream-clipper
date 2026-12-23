@@ -251,8 +251,12 @@ def _fit_name(name, maxlen=13):
     return n[:maxlen], None
 
 
-def _avatar(img, c, r, col, label, alpha=1.0, glow=False):
-    """Шар-боец: рисуем только в его области кадра (быстро и без размытия всего кадра)."""
+def _avatar(img, c, r, col, label, alpha=1.0, glow=False, face=None, flash=0.0):
+    """Шар-боец: рисуем только в его области кадра (быстро и без размытия всего кадра).
+    face — фото-лицо бойца (тогда вместо кружка с инициалами — лицо в неоновом кольце цвета угла);
+    flash — 0..1, красная вспышка, когда бойца бьют."""
+    if face is not None:
+        return _avatar_face(img, c, r, col, face, alpha, glow, flash)
     x, y = int(c[0]), int(c[1])
     pad = int(r * 1.45) + 4
     x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(img.shape[1], x + pad), min(img.shape[0], y + pad)
@@ -278,6 +282,41 @@ def _avatar(img, c, r, col, label, alpha=1.0, glow=False):
     th_ = max(2, int(sc * 2.4))
     (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_DUPLEX, sc, th_)
     cv2.putText(ov, label, (cx - tw // 2, cy + th // 2), cv2.FONT_HERSHEY_DUPLEX, sc, (255, 255, 255), th_, cv2.LINE_AA)
+    roi[:] = cv2.addWeighted(ov, alpha, roi, 1 - alpha, 0)
+
+
+def _avatar_face(img, c, r, col, face, alpha=1.0, glow=False, flash=0.0):
+    from . import faces as FC
+    x, y = int(c[0]), int(c[1])
+    ring = max(5, int(r * 0.09))
+    pad = int(r * 1.5) + 6
+    x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(img.shape[1], x + pad), min(img.shape[0], y + pad)
+    if x1 <= x0 or y1 <= y0:
+        return
+    roi = img[y0:y1, x0:x1]
+    cx, cy = x - x0, y - y0
+    # неоновое свечение кольца — всегда; у победителя — сильнее
+    g = np.zeros_like(roi)
+    cv2.circle(g, (cx, cy), int(r + ring), col, max(6, ring * 2), cv2.LINE_AA)
+    g = cv2.GaussianBlur(g, (0, 0), max(5, r * (0.22 if glow else 0.12)))
+    roi[:] = cv2.add(roi, (g * (1.3 if glow else 0.7) * alpha).astype(np.uint8))
+    ov = roi.copy()
+    ph = FC.ring_photo(face, r)
+    d = ph.shape[0]
+    px0, py0 = cx - d // 2, cy - d // 2
+    sx0, sy0 = max(0, -px0), max(0, -py0)
+    sx1, sy1 = min(d, ov.shape[1] - px0), min(d, ov.shape[0] - py0)
+    if sx1 > sx0 and sy1 > sy0:
+        mask = np.zeros((d, d), np.uint8)
+        cv2.circle(mask, (d // 2, d // 2), d // 2 - 1, 255, -1, cv2.LINE_AA)
+        m = (mask[sy0:sy1, sx0:sx1].astype(np.float32) / 255)[..., None]
+        part = ph[sy0:sy1, sx0:sx1].astype(np.float32)
+        if flash > 0:
+            part = part * (1 - 0.55 * flash) + np.array([40, 40, 255], np.float32) * 0.55 * flash
+        dst = ov[py0 + sy0:py0 + sy1, px0 + sx0:px0 + sx1]
+        dst[:] = (part * m + dst.astype(np.float32) * (1 - m)).astype(np.uint8)
+    cv2.circle(ov, (cx, cy), int(r + ring / 2), col, ring, cv2.LINE_AA)
+    cv2.circle(ov, (cx, cy), int(r + ring), (255, 255, 255), max(2, ring // 3), cv2.LINE_AA)
     roi[:] = cv2.addWeighted(ov, alpha, roi, 1 - alpha, 0)
 
 
@@ -394,6 +433,8 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
         pw = _writer(out_path, tmp, quality)
         n = int(total * FPS)
         lab = {"a": initials(a["name"]), "b": initials(b["name"])}
+        from . import faces as FC
+        fc = {"a": FC.get(a, log=prog), "b": FC.get(b, log=prog)}
         for k in range(n):
             t = k / FPS
             img = bg.copy()
@@ -411,7 +452,7 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
                 chosen = t >= t_pick and side == win
                 dim = t >= t_pick and side != win
                 r = 150 * (1 + (0.08 * min(1, (t - t_pick) / 0.3) if chosen else 0))
-                _avatar(img, (x + dx, 700), r, col, lab[side], alpha=0.45 if dim else 1.0, glow=chosen)
+                _avatar(img, (x + dx, 700), r, col, lab[side], alpha=0.45 if dim else 1.0, glow=chosen, face=fc[side])
             if t >= t_odds + 0.2:
                 e = min(1.0, (t - t_odds - 0.2) / 0.8)
                 x0, x1, y0 = 250, 830, yb + 18
@@ -495,7 +536,7 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     total = max(t_end_voice + 0.8, cta_t + 3.0)
 
     # ---- симуляция
-    R = 88
+    R = 110                    # крупнее — чтобы были видны лица бойцов
     pos = {"a": np.array([OCT_C[0] - 220.0, OCT_C[1] - 60.0]), "b": np.array([OCT_C[0] + 220.0, OCT_C[1] + 60.0])}
     vel = {"a": np.array([260.0, -140.0]), "b": np.array([-260.0, 150.0])}
     hp = {"a": 100.0, "b": 100.0}
@@ -656,6 +697,8 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
         (tw, th), _ = cv2.getTextSize(logo, cv2.FONT_HERSHEY_DUPLEX, 3.2, 8)
         cv2.putText(bg, logo, (OCT_C[0] - tw // 2, OCT_C[1] + th // 2), cv2.FONT_HERSHEY_DUPLEX, 3.2, (54, 56, 66), 8, cv2.LINE_AA)
         lab = {"a": initials(a["name"]), "b": initials(b["name"])}
+        from . import faces as FC
+        fc = {"a": FC.get(a, log=prog), "b": FC.get(b, log=prog)}
         col = {"a": RED, "b": BLUE}
         pw = _writer(out_path, tmp, quality)
         shake = 0.0
@@ -678,7 +721,8 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
                     r = R * (1 + 0.12 * min(1, (t - fin_t) / 0.5))
                 if fin and plan["method"] == "sub" and s_ == lose:
                     r = R * (1 - 0.12 * abs(math.sin((t - fin_t) * 9))) if t - fin_t < 1.6 else R * 0.88
-                _avatar(img, pp, r, col[s_], lab[s_], alpha=alpha, glow=fin and s_ == win and t > fin_t + 0.4)
+                fl = max([1 - (t - t0) / 0.18 for t0, _pt, _tx, vic in pops if vic == s_ and 0 <= t - t0 < 0.18] or [0])
+                _avatar(img, pp, r, col[s_], lab[s_], alpha=alpha, glow=fin and s_ == win and t > fin_t + 0.4, face=fc[s_], flash=fl)
             # искры
             for sp_ in sparks:
                 p0, v0, t0, life = sp_
@@ -799,13 +843,15 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
         pw = _writer(out_path, tmp, quality)
         n = int(total * FPS)
         lab = {"a": initials(a["name"]), "b": initials(b["name"])}
+        from . import faces as FC
+        fc = {"a": FC.get(a, log=prog), "b": FC.get(b, log=prog)}
         for k in range(n):
             t = k / FPS
             img = bg.copy()
             for side, x, col in (("a", 290, RED), ("b", 790, BLUE)):
                 after = t >= beats["real"] + 0.3
                 _avatar(img, (x, 620), 150 * (1.08 if after and side == w else 1), col, lab[side],
-                        alpha=0.4 if after and side != w else 1.0, glow=after and side == w)
+                        alpha=0.4 if after and side != w else 1.0, glow=after and side == w, face=fc[side])
             if t >= beats["verdict"]:
                 e = min(1.0, (t - beats["verdict"]) / 0.25)
                 cv2.rectangle(img, (70, 1440), (1010, 1620), (60, 200, 60), int(2 + 6 * e), cv2.LINE_AA)

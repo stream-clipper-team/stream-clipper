@@ -68,7 +68,7 @@ def _fighter(c):
     a = c.get("athlete") or {}
     rec = next((r.get("summary") for r in c.get("records") or [] if r.get("type") == "total"), "") or ""
     country = (a.get("flag") or {}).get("alt") or ""
-    return {"name": a.get("displayName") or a.get("fullName") or "?", "short": a.get("shortName") or a.get("displayName") or "?",
+    return {"name": a.get("displayName") or a.get("fullName") or "?", "espn_id": str(a.get("id") or ""), "short": a.get("shortName") or a.get("displayName") or "?",
             "country": country, "country_pl": COUNTRY_PL.get(country, country), "record": rec,
             "flag": (a.get("flag") or {}).get("href") or "", "home_away": c.get("homeAway"), "winner": c.get("winner")}
 
