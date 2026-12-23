@@ -1,4 +1,4 @@
-"""Автопилот: новости и расписание. Работает, пока открыта программа.
+"""Автовыпуск: новости и расписание. Работает, пока открыта программа.
 
 Новостной канал (все его шаблоны требуют источник) берёт темы из свежих новостей сам, утверждать ничего не нужно.
 Остальные каналы идут по плану на неделю, который утверждает пользователь (в программе или кнопкой в Telegram).
@@ -30,7 +30,7 @@ LOCK = threading.RLock()
 def quiet(s, *_):
     """Журнал фоновой проверки: не мешает ходу текущей задачи и не зависит от кнопки «Стоп»."""
     try:
-        print("[автопилот]", s, flush=True)
+        print("[автовыпуск]", s, flush=True)
     except Exception:
         pass
 
@@ -219,7 +219,7 @@ class Auto:
         return {"message": f"План на {days} дней готов, проверь и утверди", "dir": None}
 
     def offer(self, pid):
-        L = [x for x in self.plan() if x["plan"] == pid]
+        L = [x for x in self.plan() if x["plan"] == pid and not x.get("off")]
         txt, day = ["📅 План постоянных тем. Проверьте и утвердите:"], ""
         for x in L:
             if x["date"] != day:
@@ -273,6 +273,41 @@ class Auto:
             self.offer(pid)
         return {"message": "Темы заменены", "dir": None}
 
+    def cancel(self, iid, off=True):
+        """Отменить ролик или вернуть его в план. Утверждение при этом не теряется."""
+        with LOCK:
+            P = self.plan()
+            for x in P:
+                if x["id"] == iid and not x["status"]:
+                    x["off"] = bool(off)
+            self._put("plan.json", P)
+
+    def open_slot(self, day, slot):
+        """Выпуск ещё не начал сниматься?"""
+        return self.window(slot, day)[0] > now()
+
+    def move(self, iid, day, slot):
+        """Перенести ролик. Если место занято, ролики одного канала меняются местами."""
+        if slot not in SLOTS or not re.fullmatch(r"\d{4}-\d\d-\d\d", day or ""):
+            raise RuntimeError("Выбери день и выпуск")
+        with LOCK:
+            P = self.plan()
+            x = next((q for q in P if q["id"] == iid), None)
+            if not x or x["status"]:
+                raise RuntimeError("Этот ролик уже снят, перенести его нельзя")
+            if (x["date"], x["slot"]) == (day, slot):
+                return
+            if not self.open_slot(x["date"], x["slot"]) or not self.open_slot(day, slot):
+                raise RuntimeError("Этот выпуск уже снимается или прошёл")
+            y = next((q for q in P if q["date"] == day and q["slot"] == slot and q["channel"] == x["channel"]), None)
+            if y and y["status"]:
+                raise RuntimeError("На этом месте ролик уже снят")
+            if y:
+                y["date"], y["slot"] = x["date"], x["slot"]
+            x["date"], x["slot"] = day, slot
+            P.sort(key=lambda q: (q["date"], q["slot"] != "day"))
+            self._put("plan.json", P)
+
     # ---------------------------------------------------------------- выпуск роликов
     @staticmethod
     def brief(r, when):
@@ -321,6 +356,10 @@ class Auto:
                         tpl = random.choice([t for t in ch["templates"] if not TEMPLATES[t]["need_source"]])
                         topic, kw, head = self.ask_topics([{"template": tpl, "channel": ch["name"]}], [x["topic"] for x in self.plan()])[0]
                         it = {"id": "", "channel": ch["name"], "template": tpl, "topic": topic, "keys": kw, "title": head, "ok": True}
+                    if it and it.get("off"):
+                        log(f"{ch['name']}: ролик отменён в плане")
+                        it = None
+                        continue
                     if not it or not (it["ok"] or force):
                         wait.append(ch["name"])
                         continue
@@ -396,7 +435,7 @@ class Auto:
     def state(x):
         if x.get("status"):
             return "готов"
-        if x["date"] < now().date().isoformat():
+        if x.get("off") or x["date"] < now().date().isoformat():
             return "пропущен"
         return "утверждён" if x["ok"] else "черновик"
 
@@ -431,8 +470,10 @@ class Auto:
                         x[f] = cur[i][f].strip()[:200]
                 if diff(i, "template") and cur[i]["template"] in ids:
                     x["template"] = ids[cur[i]["template"]]
-                if diff(i, "status") and cur[i]["status"] in ("утверждён", "черновик"):
-                    x["ok"] = cur[i]["status"] == "утверждён"
+                if diff(i, "status") and cur[i]["status"] in ("утверждён", "черновик", "пропущен"):
+                    x["off"] = cur[i]["status"] == "пропущен"
+                    if not x["off"]:
+                        x["ok"] = cur[i]["status"] == "утверждён"
             self._put("plan.json", P)
             M = self._get("made.json", [])
             for x in M:
@@ -440,7 +481,7 @@ class Auto:
                     x["status"] = cur[x["id"]]["status"]
             self._put("made.json", M)
         want = self.rows()
-        new = [r for r in want if r["id"] not in cur or any(r[f] != cur[r["id"]][f] for f in sheet.FIELDS if f not in ("date", "id"))]
+        new = [r for r in want if r["id"] not in cur or r["date"] != snap.get(r["id"], r).get("date") or any(r[f] != cur[r["id"]][f] for f in sheet.FIELDS if f not in ("date", "id"))]
         if new:
             sheet.call(c["sheet"], "write", rows=new)
         self._put("sheet_snap.json", {r["id"]: r for r in want})
@@ -477,6 +518,8 @@ class Auto:
                     if c["name"] in st.get("done", []):
                         continue
                     it = next((x for x in self.plan() if x["date"] == day and x["slot"] == slot and x["channel"] == c["name"]), None)
+                    if it and it.get("off"):
+                        continue
                     if is_news(c) or (it and it["ok"]) or not st.get("warned"):
                         left.append(c)
                 if left and st.get("tries", 0) < 3 + (1 if st.get("warned") else 0) and time.time() - st.get("last", 0) > 900:
@@ -596,7 +639,7 @@ class Auto:
         P = [x for x in self.plan() if x["date"] >= t.date().isoformat()]
         for x in P:
             d = dt.date.fromisoformat(x["date"])
-            x["when"] = f"{WD[d.weekday()]} {d:%d.%m}"
+            x["when"], x["open"] = f"{WD[d.weekday()]} {d:%d.%m}", self.open_slot(x["date"], x["slot"])
         nw = [{**{q: n.get(q) for q in ("ru", "title", "link", "source", "imp", "kind", "used", "copies")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < 72]
         nw.sort(key=lambda n: (-(n["imp"] or 0), n["age"]))
         return {"cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),

@@ -18,7 +18,7 @@ function key_() {
 }
 function showKey() {
   var s = (URL_EXEC || 'АДРЕС_ВЕБ_ПРИЛОЖЕНИЯ') + '#' + key_();
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput('<p style="font:14px sans-serif">Скопируйте строку целиком и вставьте в программе: Ставки · Бразилия → Автопилот → Google Таблица</p><textarea style="width:100%;height:90px" onclick="this.select()" readonly>' + s + '</textarea>').setWidth(520).setHeight(210), 'Строка подключения');
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput('<p style="font:14px sans-serif">Скопируйте строку целиком и вставьте в программе: Ставки · Бразилия → Автовыпуск → Google Таблица</p><textarea style="width:100%;height:90px" onclick="this.select()" readonly>' + s + '</textarea>').setWidth(520).setHeight(210), 'Строка подключения');
 }
 function newKey() { PropertiesService.getScriptProperties().deleteProperty('key'); showKey(); }
 

@@ -109,7 +109,7 @@ CHANNELS = [
 ]
 DIMS = ["#0a0c10", "#0b1a33", "#1d0b1f", "#08211c"]
 
-# ---------------------------------------------------------------- автопилот
+# ---------------------------------------------------------------- автовыпуск
 # ключи с объёмом vidIQ (Бразилия, 23.12.2026) — ИИ берёт главный ключ отсюда
 KEYS_NEWS = "apostas no brasil (480 mil), casas de apostas (565 mil), bets brasil (135 mil), sites de apostas (291 mil), apostas esportivas (285 mil), stf (494 mil), influenciadores (157 mil), bets no brasil (106 mil)"
 KEYS_STATIC = ("casas de apostas (565 mil), casa de aposta (627 mil), site de apostas (150 mil), sites de apostas (291 mil), apostas esportivas (285 mil), cassino (567 mil), "

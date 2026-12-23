@@ -35,7 +35,7 @@ def job(req, data_dir, settings, ai_model, a):
 
 
 def auto(a, d):
-    """Команды страницы «Автопилот»: a — автопилот, d — запрос. Возвращает (ответ, задача или None)."""
+    """Команды страницы «Автовыпуск»: a — автовыпуск, d — запрос. Возвращает (ответ, задача или None)."""
     act = d.get("action")
     try:
         if act == "set":
@@ -49,6 +49,10 @@ def auto(a, d):
                 return {"error": "Сообщение не ушло: " + (a.note or "Telegram не подключён")}, None
         elif act == "edit":
             a.edit(d.get("items") or [])
+        elif act in ("cancel", "restore"):
+            a.cancel(str(d.get("id") or ""), act == "cancel")
+        elif act == "move":
+            a.move(str(d.get("id") or ""), str(d.get("date") or ""), str(d.get("slot") or ""))
         elif act == "approve":
             a.edit(d.get("items") or [])
             a.approve()

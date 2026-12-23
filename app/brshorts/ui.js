@@ -1,17 +1,17 @@
-// Раздел «Ставки · Бразилия»: страницы «Автопилот» и «Один шортс».
+// Раздел «Ставки · Бразилия»: страницы «Автовыпуск» и «Один шортс».
 // Общие помощники программы: $, esc, api, S, refresh, keyGate, reveal, fileName, showPage.
 (() => {
   let C = null, A = null, V = [], dirty = false;
   const F = ["brCh", "brTpl", "brTopic", "brKeys", "brSrc"];
   const st = document.createElement("style");
   st.textContent = `.br-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.br-pill{padding:5px 12px;border-radius:99px;background:rgba(255,255,255,.07);font-size:13px}.br-ok{color:#5fe39a}.br-warn{color:#ffcf5a}
-    .br-t{width:100%;border-collapse:collapse;font-size:13px}.br-t td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}.br-t input,.br-t select,.br-p input,.br-p select{width:100%;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;color-scheme:dark}#baTok,#baLnk{flex:1;min-width:0;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}.br-t option,.br-p option{background:#10201a;color:#fff}.br-t :disabled,.br-p :disabled{opacity:.6}.br-p{display:grid;grid-template-columns:190px minmax(0,1fr) 92px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:13px}.br-p .d{line-height:1.5;opacity:.85}.br-p .s{text-align:right}.br-p .k{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;margin-top:6px}@media(max-width:900px){.br-p{grid-template-columns:1fr auto}.br-p .w{grid-column:1/-1;grid-row:2}}.br-t .d{white-space:nowrap;opacity:.75}`;
+    .br-t{width:100%;border-collapse:collapse;font-size:13px}.br-t td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}.br-t input,.br-t select,.br-p input,.br-p select{width:100%;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;color-scheme:dark}#baTok,#baLnk{flex:1;min-width:0;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}.br-t option,.br-p option{background:#10201a;color:#fff}.br-t :disabled,.br-p :disabled{opacity:.6}.br-p{display:grid;grid-template-columns:190px minmax(0,1fr) 92px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:13px}.br-p .b{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}.br-p .b select{width:auto}.br-p .d{line-height:1.5;opacity:.85}.br-p .s{text-align:right}.br-p .k{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;margin-top:6px}@media(max-width:900px){.br-p{grid-template-columns:1fr auto}.br-p .w,.br-p .b{grid-column:1/-1}.br-p .w{grid-row:2}}.br-t .d{white-space:nowrap;opacity:.75}`;
   document.head.append(st);
 
   $("pageBrauto").innerHTML = `
-  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автовыпуск · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
   <div class="card">
-    <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автопилот включён</b></label>
+    <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автовыпуск включён</b></label>
       <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
     <div id="baNeed" class="hint br-warn" style="margin-top:10px"></div>
     <div id="baNext" class="br-row" style="margin-top:12px"></div>
@@ -43,7 +43,7 @@
   </div></details>`;
 
   $("pageBrshort").innerHTML = `
-  <div class="phead"><div class="pi">⚡</div><div><h1>Один шортс</h1><p>Если нужен ролик вне автопилота: канал, тема или ссылка на новость, и всё. Цвет, фон, музыку и субтитры программа выберет сама</p></div></div>
+  <div class="phead"><div class="pi">⚡</div><div><h1>Один шортс</h1><p>Если нужен ролик вне автовыпуска: канал, тема или ссылка на новость, и всё. Цвет, фон, музыку и субтитры программа выберет сама</p></div></div>
   <div class="card">
     <div class="egrid"><div class="field"><label>Канал</label><select id="brCh"></select></div><div class="field"><label>Шаблон</label><select id="brTpl"></select></div></div>
     <div class="field"><label>Тема ролика</label><input id="brTopic" type="text" placeholder="Например: почему сайт просит ещё один депозит перед выводом"></div>
@@ -67,7 +67,9 @@
     }, 2000);
   }
 
-  // ---------- автопилот
+  // ---------- автовыпуск
+  const places = x => A.plan.filter(y => y.channel === x.channel && y.id !== x.id && !y.status && y.open).map(y => `<option value="${y.date}|${y.slot}">${esc(y.when)} ${y.slot === "day" ? "☀️ день" : "🌙 вечер"}</option>`).join("");
+  const act = async o => { const r = await post(o); dirty = false; if (!fail(r)) { A = r; drawAuto(); } else loadAuto(); };
   function drawAuto() {
     const c = A.cfg;
     $("baOn").checked = c.enabled; $("baHot").checked = c.breaking; $("baDay").value = c.day; $("baEve").value = c.evening; $("baLead").value = c.lead; $("baMax").value = c.breaking_max; $("baRad").value = c.radar;
@@ -80,7 +82,7 @@
     $("baSh").innerHTML = A.sheet ? `<div class="br-row"><span class="${A.sheet_note ? "br-warn" : "br-ok"}">${A.sheet_note ? "⚠ " + esc(A.sheet_note) : "✓ План и готовые ролики заносятся сами"}</span>${A.sheet_url ? `<a class="btn small primary" href="${esc(A.sheet_url)}" target="_blank" rel="noreferrer">Открыть таблицу</a>` : ""}<button class="btn small danger" data-a="shoff">Отключить</button></div><div class="hint" style="margin-top:8px">Темы, заголовки, ключи и статус можно менять прямо в таблице: программа подхватит за пять минут.</div>`
       : `<div class="hint" style="margin-bottom:8px">В таблице открой меню «Контент-ферма» → «Строка подключения», скопируй её и вставь сюда</div><div class="inline"><input id="baLnk" type="password" placeholder="Строка подключения" autocomplete="off"><button class="btn small primary" data-a="shon">Подключить</button></div>`;
     if (!dirty) {
-      const w = A.plan.filter(x => !x.ok && !x.status).length;
+      const w = A.plan.filter(x => !x.ok && !x.status && !x.off).length;
       $("baOk").disabled = !w; $("baOk").textContent = w ? `✅ Утвердить план (${w})` : "✅ План утверждён";
       if (!A.plan.length) $("baOk").textContent = "✅ Утвердить план";
       const dis = x => x.status ? "disabled" : "";
@@ -89,20 +91,22 @@
         <div class="w"><input data-k="topic" type="text" title="${esc(x.topic)}" value="${esc(x.topic)}" ${dis(x)}>
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
-        <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<button class="btn small" data-redo="${x.id}" title="Другая тема">🔄</button>`}</div></div>`).join("")
+        <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
+        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">🔄 Другая тема</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}<button class="btn small danger" data-cut="${x.id}">✖ Отменить</button>`}</div>`}</div>`).join("")
         : `<div class="hint">Плана ещё нет. Нажми «Составить на 7 дней»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
     $("baNews").innerHTML = A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
       <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : ""}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск.</div>`
-      : `<div class="hint">Появятся после включения автопилота: программа проверяет сайты раз в час</div>`;
+      : `<div class="hint">Появятся после включения автовыпуска: программа проверяет сайты раз в час</div>`;
   }
   const rows = () => [...document.querySelectorAll("#baPlan [data-id]")].map(r => { const o = { id: r.dataset.id }; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); return o; });
   const setA = async o => { const r = await post({ action: "set", ...o }); if (!fail(r)) { A = r; drawAuto(); } else loadAuto(); };
   async function loadAuto() { A = await api("/api/br/auto"); drawAuto(); }
   $("baOn").onchange = e => setA({ enabled: e.target.checked }); $("baHot").onchange = e => setA({ breaking: e.target.checked });
-  $("baPlan").addEventListener("input", () => { dirty = true; });
-  $("baPlan").addEventListener("change", async () => { const r = await post({ action: "edit", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } });
+  $("baPlan").addEventListener("input", e => { if (!e.target.dataset.mv) dirty = true; });
+  $("baPlan").addEventListener("change", async e => { const mv = e.target.dataset.mv; if (mv) { const [date, slot] = e.target.value.split("|"); if (slot) await act({ action: "move", id: mv, date, slot }); return; }
+     const r = await post({ action: "edit", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } });
   $("baOk").onclick = async () => { const r = await post({ action: "approve", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } };
   $("baDraft").onclick = async () => { if (busy()) return; const r = await post({ action: "draft" }); if (!fail(r)) follow("baHint"); };
   $("baRun").onclick = async () => { if (busy()) return; const r = await post({ action: "run" }); if (!fail(r)) follow("baHint"); };
@@ -113,6 +117,8 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
+    else if (d.cut) await act({ action: "cancel", id: d.cut });
+    else if (d.back) await act({ action: "restore", id: d.back });
     else if (d.redo) { if (busy()) return; const r = await post({ action: "redo", ids: [d.redo] }); if (!fail(r)) follow("baHint"); }
     else if (d.pick) { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { $(d.pick).value = r.path; save(); } }
     else if (d.del !== undefined) { C.channels = read(); C.channels.splice(+d.del, 1); drawCh(); }
