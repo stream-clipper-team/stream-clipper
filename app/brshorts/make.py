@@ -11,10 +11,13 @@ import urllib.request
 from clipper.utils import check_cancel, log, run, safe_name
 
 from . import cover, poker, shot, sound, voice, writer
+from .more import MORE
 from .specs import CHANNELS, DIMS, TEMPLATES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MAX_VOICE, TAIL = 24.3, .7
+MAX_VOICE, TAIL = 24.3, .7        # голос вместе с концовкой укладываем в 25 секунд
+MIN_VOICE = 19.4
+TPL_VER = 2
 
 
 # ---------------------------------------------------------------- настройки и память раздела
@@ -51,6 +54,11 @@ def cfg_path(data):
 def get_config(data):
     c = _load(cfg_path(data), {})
     c.setdefault("channels", json.loads(json.dumps(CHANNELS)))
+    if c.setdefault("tpl_ver", 1) < TPL_VER:      # новые шаблоны сами появляются у своих каналов, снятые галочки потом не возвращаются
+        new = {x["name"]: x["templates"] for x in CHANNELS}
+        for x in c["channels"]:
+            x["templates"] = x["templates"] + [t for t in new.get(x["name"], []) if t in MORE and t not in x["templates"]]
+        c["tpl_ver"] = TPL_VER
     for k in ("footage_dir", "music", "model", "out_dir"):
         c.setdefault(k, "")
     return c
@@ -239,6 +247,13 @@ def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None, thumb=
     return dur
 
 
+def words_for(mine):
+    """Сколько слов укладывается в 20–25 секунд. Темп берём с прошлых роликов канала: у каждого голоса он свой."""
+    p = sorted(h["pace"] for h in mine if h.get("pace"))
+    pace = min(3.6, max(2.1, p[len(p) // 2])) if p else 2.7
+    return round(pace * MIN_VOICE), round(pace * MAX_VOICE * 1.06)
+
+
 def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON). keys: api_key, eleven_key, pixabay_key, openai_key."""
     cfg, rng = get_config(data_dir), random.Random()
@@ -275,7 +290,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     else:
         log("Пишу сценарий…", .05)
         hand = poker.deal(rng) if tpl == "poker" else None
-        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log)
+        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine))
     if (req.get("title") or "").strip():      # заголовок из утверждённого плана
         sc["title"] = req["title"].strip()[:95]
     nw = req.get("news")
@@ -289,6 +304,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     script = [{"text": re.sub(r"\s+", " ", x).strip(), "who": who[i], "pause": pause.get(i)} for i, x in enumerate(sc["lines"])]
     log("Озвучка…", .2)
     audio, lines = (speak or voice.speak)(script, voices, keys.get("eleven_key"), cfg.get("model") or "", log)
+    raw = lines[-1]["b"]
     audio, lines = voice.squeeze(audio, lines, MAX_VOICE)
     check_cancel()
     work = os.path.join(out_root, "_work", "brshorts", time.strftime("%Y%m%d_%H%M%S"))
@@ -334,7 +350,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     with open(pub, "w", encoding="utf-8") as f:
         f.write(f"Название:\n{sc.get('title') or topic} #shorts\n\nОписание:\n{sc.get('description') or ''}\n\n{sc.get('hashtags') or ''}\n\nТеги:\n{sc.get('tags') or req.get('keys') or ''}\n\n"
                 f"Закреплённый комментарий ({sc.get('pin')}):\n{sc.get('pinned') or ''}\n")
-    hist.insert(0, {"channel": ch["name"], "template": tpl, "bg": bg_id, "hook": sc["lines"][0], "topic": topic, "date": time.strftime("%Y-%m-%d %H:%M"), "file": out,
+    hist.insert(0, {"channel": ch["name"], "template": tpl, "bg": bg_id, "hook": sc["lines"][0], "topic": topic, "date": time.strftime("%Y-%m-%d %H:%M"), "file": out, "pace": round(writer.spoken(sc["lines"]) / raw, 3),
                     **{x: look.get(x) for x in ("accent", "sub", "music", "dim")}})
     _save(hp, hist[:400])
     log(f"✓ {os.path.basename(out)} · {dur:.0f} с", 1.0)

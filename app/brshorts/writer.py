@@ -6,6 +6,8 @@ import re
 import urllib.request
 
 from .poker import NM, PL, ST
+from . import more
+from .keys import has
 from .specs import TEMPLATES
 
 PROMPT = """Você escreve o roteiro de um YouTube Short em português do Brasil para o canal «{channel}». Hoje: {today}.
@@ -66,7 +68,7 @@ def _same_shape(a, ex, path="slots"):
         if not isinstance(a, dict):
             return f"{path}: нужен объект"
         for k, v in ex.items():
-            if k in ("strip_breaks", "strip_at", "building_at", "no_at", "at", "stamp_at", "block_at", "sign_word", "sign", "groups_sign"):
+            if k in ("strip_breaks", "strip_at", "building_at", "no_at", "at", "stamp_at", "block_at", "sign_word", "sign", "groups_sign", "states"):
                 continue
             if k not in a:
                 return f"{path}.{k}: нет поля"
@@ -87,6 +89,16 @@ def _same_shape(a, ex, path="slots"):
 
 def _numbers(s):
     return {re.sub(r"\D", "", x).lstrip("0") for x in re.findall(r"\d[\d.,]*", s)} - {""}
+
+
+def spoken(lines):
+    """Длина текста в словах так, как его произносят: «106» — это «cento e seis», а не одно слово."""
+    n = 0
+    for x in " ".join(lines).split():
+        d = re.sub(r"\D", "", x)
+        n += 1 if not d else 1 if len(d) == 1 else 2 if len(d) == 2 else 3 if len(d) == 3 else 5 if len(d) == 4 else 6
+        n += ("%" in x) + ("R$" in x)
+    return n
 
 
 def check(tpl, d, source=""):
@@ -137,6 +149,10 @@ def check(tpl, d, source=""):
                 return "parts не складываются в total"
         except ValueError:
             pass
+    if tpl in more.MORE:
+        e = more.check(tpl, s, L)
+        if e:
+            return e
     if tpl == "poker":
         words = [set(re.findall(r"[a-zà-ü]+", x.lower())) for x in L]
         ranks = lambda c: {NM[c[0]], PL[c[0]]}
@@ -159,7 +175,7 @@ def check(tpl, d, source=""):
     return None
 
 
-def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print):
+def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68)):
     t = TEMPLATES[tpl]
     if t["need_source"] and not source:
         raise RuntimeError(f"Шаблону «{t['name']}» нужна новость: вставь ссылку или текст статьи, чтобы факты были настоящими")
@@ -173,9 +189,10 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
     else:
         facts = "Sem fonte: use apenas conhecimento geral estável e contas que você possa conferir. Não invente estatísticas, casos, datas ou leis."
     prompt = PROMPT.format(channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
-                           n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=50, wmax=68,
+                           n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=words[0] + 2, wmax=words[1] - 3,
                            avoid=("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "",
                            example=json.dumps(dict(t["example"], slots={}) if slots else t["example"], ensure_ascii=False))
+    key = (keys or "").split(",")[0].strip()
     cl, msgs, err = anthropic.Anthropic(api_key=api_key), [{"role": "user", "content": prompt}], None
     for n in range(4):
         r = cl.messages.create(model=model, max_tokens=8000, messages=msgs)
@@ -186,6 +203,15 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
             if d is not None and slots:
                 d["slots"] = slots
             err = check(tpl, d, source) if isinstance(d, dict) else "нет JSON"
+            if not err and n < 3:       # длину правим до озвучки, пока это ничего не стоит
+                k = spoken(d["lines"])
+                if not words[0] <= k <= words[1]:
+                    err = f"длина: сейчас {k} слов вслух (числа считаются словами), нужно от {words[0]} до {words[1]}. " + ("Сократи" if k > words[1] else "Добавь смысла") + ", структуру не меняй"
+            if not err and n < 3 and key and len(key.split()) < 5:      # главный ключ обязан быть в заголовке, а у постоянных тем и в первой фразе
+                if not has(d.get("title"), key):
+                    err = f"title: precisa conter a palavra-chave exata «{key}»"
+                elif not t["need_source"] and tpl not in ("chat", "poker") and not has(d["lines"][0], key):
+                    err = f"linha 0: precisa conter a palavra-chave exata «{key}», de forma natural"
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             err = f"формат: {e}"
         if not err:

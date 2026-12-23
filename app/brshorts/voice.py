@@ -84,9 +84,9 @@ def speak(lines, voices, key, model="", log=print):
 
 
 def squeeze(audio, lines, limit):
-    """Чуть ускоряем голос, если ролик длиннее нужного (не больше 15%)."""
+    """Чуть ускоряем голос, если ролик длиннее нужного (не больше 18%)."""
     end = lines[-1]["b"]
-    k = min(1.15, end / limit) if end > limit else 1.0
+    k = min(1.18, end / limit) if end > limit else 1.0
     if k <= 1.005:
         return audio, lines
     raw = audio.astype(np.float32).tobytes()

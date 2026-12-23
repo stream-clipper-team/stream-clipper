@@ -16,8 +16,9 @@ import traceback
 
 from clipper.utils import Cancelled, log
 
+from . import keys as K
 from . import make, news, sheet, tg
-from .specs import IDEAS, KEYS_NEWS, KEYS_STATIC, TEMPLATES, VOLUME
+from .specs import IDEAS, KEYS_NEWS, TEMPLATES, VOLUME
 
 BR = dt.timezone(dt.timedelta(hours=-3))   # Бразилиа, без перехода на летнее время
 SLOTS = {"day": "дневной", "evening": "вечерний"}
@@ -220,9 +221,21 @@ class Auto:
         w = dt.datetime.fromisoformat(n["when"]).astimezone(BR)
         kind = {"oficial": "ato ou dado oficial", "declaracao": "declaração ou proposta, NÃO é decisão", "rumor": "RUMOR, sem confirmação oficial"}[n["kind"]]
         src = f"REGRA DO EDITOR: não cite nomes de pessoas investigadas, acusadas ou suspeitas e não afirme culpa de ninguém.\nFonte: {n['source']}\nPublicado: {w:%d/%m/%Y %H:%M} (há {news.age_h(n):.0f} h)\nTipo: {kind}\nTítulo: {n['title']}\n{body}"
-        tpl = n["template"] if n["template"] in ch["templates"] else ""
-        r = make.make_short({"channel": ch["name"], "template": tpl, "topic": n["title"], "keys": n.get("key") or "", "source": src, "news": {"age_h": news.age_h(n), "kind": n["kind"]}},
-                            self.data, self.settings()["output_dir"], self.keys(), self.model())
+        # из подходящих новости берём шаблон, которого на канале давно не было
+        fits = [t for t in (n["template"] if isinstance(n["template"], list) else [n["template"]]) if t in ch["templates"]]
+        past = [h.get("template") for h in self._get("history.json", []) if h.get("channel") == ch["name"]][:10]
+        fits.sort(key=lambda t: -(past.index(t) if t in past else 99))
+        req = {"channel": ch["name"], "topic": n["title"], "keys": n.get("key") or "", "source": src, "news": {"age_h": news.age_h(n), "kind": n["kind"]}}
+        for tpl in dict.fromkeys((fits or [""])[:1] + (["urgente"] if "urgente" in ch["templates"] else [])):
+            try:
+                r = make.make_short({**req, "template": tpl}, self.data, self.settings()["output_dir"], self.keys(), self.model())
+                break
+            except RuntimeError as e:
+                if "не смог написать сценарий" not in str(e) or tpl == "urgente":
+                    raise
+                log(f"Шаблон «{TEMPLATES[tpl]['name'] if tpl else '—'}» этой новости не подошёл, беру «Срочно»")
+        else:
+            raise RuntimeError("Ни один шаблон не подошёл новости")
         self._mark(n["id"], used=now().isoformat(timespec="minutes"))
         r.update(link=n["link"], source=n["source"], ru=n["ru"], keys=n.get("key") or "")
         return r
@@ -232,17 +245,20 @@ class Auto:
         return self._get("plan.json", [])
 
     def ask_topics(self, slots, avoid):
-        """Темы для пустых мест плана: ИИ предлагает новые, без него берём из запаса."""
-        seen, out = set(avoid), [None] * len(slots)
+        """Темы для мест плана, у которых уже есть ключ и шаблон: ИИ предлагает новые, без него берём из запаса. → [(тема, ключи, заголовок)]"""
+        seen, out, want = set(avoid), [None] * len(slots), []
+        for s in slots:
+            k = K.main(s.get("keys"))
+            want.append(k if K.fits(k, s["template"]) else K.main(K.clean("", s["template"], VOLUME)))
         key = self.keys()["api_key"]
         if key:
             import anthropic
-            lst = "\n".join(f"{i}. шаблон {s['template']} ({TEMPLATES[s['template']]['name']}: {TEMPLATES[s['template']]['hint']}), канал «{s['channel']}»" for i, s in enumerate(slots))
+            lst = "\n".join(f"{i}. шаблон {s['template']} ({TEMPLATES[s['template']]['name']}: {TEMPLATES[s['template']]['hint']}), канал «{s['channel']}», ГЛАВНЫЙ КЛЮЧ «{want[i]}»{' (' + K.HINT[want[i]] + ')' if want[i] in K.HINT else ''}" for i, s in enumerate(slots))
             ex = "\n".join(f"{t}: " + "; ".join(x[0] for x in v[:4]) for t, v in IDEAS.items() if t != "poker")
             prompt = (f"Составь темы шортсов для бразильских каналов о ставках и казино: предостережения, мануалы по безопасности, мифы с проверяемым расчётом. Аудитория в Бразилии, действует запрет bets.\n"
-                      f"Места плана:\n{lst}\n\nПримеры:\n{ex}\n\nПравила: одна тема на место, до 90 букв, по-русски; все разные; mito — только то, что проверяется простым расчётом (впиши его в скобках); poker — «Раздача»; "
-                      f"не учить выигрывать, не советовать, где ставить, как обойти блокировку; без футбола, брендов контор и имён. title — заголовок ролика на бразильском португальском до 70 букв, начинается с главного ключа или содержит его, без обещаний выигрыша. Ключи (4–6 штук, подходящие теме, главный первым, точное написание, без объёмов) — только отсюда: {KEYS_STATIC}.\n"
-                      f"Уже было, не повторять: {' | '.join(list(avoid)[-80:]) or '—'}\n\nОтветь только JSON: [{{\"i\":0,\"topic\":\"\",\"title\":\"\",\"keys\":\"\"}}]")
+                      f"Места плана:\n{lst}\n\nПримеры:\n{ex}\n\nПравила: тема должна быть именно про то, что ищет человек по главному ключу своего места; одна тема на место, до 90 букв, по-русски; все разные; mito, cem, derrete, expect — только то, что проверяется простым расчётом (впиши его в скобках); falso — что с чем сравниваем (поддержка, страница, приложение, чек), но не «настоящий сайт ставок»: они под запретом; msg — какое сообщение разбираем; boato — два утверждения, правда и выдумка; poker — «Раздача»; "
+                      f"не учить выигрывать, не советовать, где ставить, как обойти блокировку; без футбола, брендов контор и имён. title — заголовок ролика на бразильском португальском до 70 букв, ОБЯЗАТЕЛЬНО содержит главный ключ своего места слово в слово, лучше в начале, и звучит естественно; без обещаний выигрыша.\n"
+                      f"Уже было, не повторять: {' | '.join(list(avoid)[-80:]) or '—'}\n\nОтветь только JSON: [{{\"i\":0,\"topic\":\"\",\"title\":\"\"}}]")
             try:
                 r = anthropic.Anthropic(api_key=key).messages.create(model=self.model(), max_tokens=12000, messages=[{"role": "user", "content": prompt}])
                 for x in news.objects("".join(b.text for b in r.content if getattr(b, "type", "") == "text")):
@@ -250,7 +266,8 @@ class Auto:
                         continue
                     t = str(x.get("topic") or "").strip()[:140]
                     if t and (t not in seen or slots[int(x["i"])]["template"] == "poker"):
-                        out[int(x["i"])] = (t, re.sub(r"\s*\(.*?\)", "", str(x.get("keys") or "")), str(x.get("title") or "").strip()[:95])
+                        j, h = int(x["i"]), str(x.get("title") or "").strip()[:95]
+                        out[j] = (t, K.line(want[j], slots[j]["template"]), h if K.has(h, want[j]) else "")      # заголовок без ключа не берём: его напишет сценарист
                         seen.add(t)
             except Exception as e:
                 log(f"ИИ не составил темы ({str(e)[:100]}), беру из запаса")
@@ -258,6 +275,7 @@ class Auto:
             if not out[i]:
                 pool = IDEAS.get(s["template"]) or [("", "")]
                 free = [x for x in pool if x[0] not in seen] or pool
+                free = [x for x in free if want[i] in x[1]] or free
                 t, k = random.choice(free)
                 out[i] = (t, k, "")
                 seen.add(out[i][0])
@@ -275,15 +293,28 @@ class Auto:
         return [c for c in self.channels() if not is_news(c)]
 
     def trim(self):
-        """Всё, что дальше трёх дней, уходит в запас. Из него темы вернутся, когда подойдёт их день."""
+        """В запас уходит всё, что дальше трёх дней, и темы, которые не успели снять (компьютер был выключен). Оттуда они вернутся в план первыми."""
         last = max(self.ahead(), key=order)
         with LOCK:
             P = self.plan()
-            far = [x for x in P if not x["status"] and order((x["date"], x["slot"])) > order(last)]
+            dirty = False
+            late = [x for x in P if not x["status"] and x["topic"] and not x.get("off") and self.window(x["slot"], x["date"])[1] <= now()]
+            for x in P:         # строки, составленные до правила «сначала ключ»: убираем ключи не про то
+                if not x["status"] and x["topic"] and not x.get("kv"):
+                    x["keys"], x["kv"] = K.clean(x.get("keys"), x["template"], VOLUME), 1
+                    dirty = True
+            far = late + [x for x in P if not x["status"] and order((x["date"], x["slot"])) > order(last)]
             if far:
                 self._put("reserve.json", [x for x in far if x["topic"] and not x.get("off")] + self._get("reserve.json", []))
                 ids = {x["id"] for x in far}
-                self._put("plan.json", [x for x in P if x["id"] not in ids])
+                P, dirty = [x for x in P if x["id"] not in ids], True
+            if dirty:
+                self._put("plan.json", P)
+
+    def pairs(self, channel, P):
+        """Прошлые пары (ключ, шаблон) канала, свежие в начале."""
+        L = sorted((x for x in P if x["channel"] == channel and x["topic"]), key=lambda x: order((x["date"], x["slot"])), reverse=True)
+        return [(K.main(x["keys"]), x["template"]) for x in L]
 
     def draft(self):
         """Дополняет план до трёх дней: сначала из запаса, остальное придумывает ИИ."""
@@ -293,18 +324,21 @@ class Auto:
             have = {(x["date"], x["slot"], x["channel"]) for x in P}
             for ch in self.static():
                 tp = [t for t in ch["templates"] if not TEMPLATES[t]["need_source"]]
+                past = self.pairs(ch["name"], P)
                 for day, sl in self.ahead():
                     if (day, sl, ch["name"]) in have:
                         continue
-                    d = dt.date.fromisoformat(day).toordinal()
                     x = {"id": secrets.token_hex(4), "plan": pid, "date": day, "slot": sl, "channel": ch["name"], "topic": "", "title": "", "keys": "",
-                         "template": tp[(d * 2 + (sl != "day") + (d // max(1, len(tp) // 2) if len(tp) % 2 == 0 else 0)) % len(tp)], "ok": False, "status": ""}
+                         "template": "", "ok": False, "status": ""}
                     old = next((r for r in res if r["channel"] == ch["name"] and r["template"] in tp), None)
                     if old:
                         res.remove(old)
                         x.update({k: old.get(k) or "" for k in ("topic", "title", "keys", "template")}, ok=bool(old["ok"]))
                         if (old["date"], old["slot"]) == (day, sl):
                             x["id"] = old["id"]         # та же строка таблицы
+                    else:
+                        x["keys"], x["template"] = K.choose(tp, past, VOLUME)
+                    past.insert(0, (K.main(x["keys"]), x["template"]))
                     new.append(x)
             self._put("reserve.json", res[:60])
         if not self.static():
@@ -315,7 +349,7 @@ class Auto:
         avoid = [x["topic"] for x in P + new] + self._get("dropped.json", []) + [h.get("topic") or "" for h in self._get("history.json", [])[:80]]
         blank = [x for x in new if not x["topic"]]
         for x, (t, k, h) in zip(blank, self.ask_topics(blank, avoid)):
-            x.update(topic=t, keys=k, title=h)
+            x.update(topic=t, keys=k, title=h, kv=1)
         with LOCK:
             old = (now().date() - dt.timedelta(days=21)).isoformat()
             self._put("plan.json", sorted([x for x in self.plan() if x["date"] >= old] + new, key=lambda x: order((x["date"], x["slot"]))))
@@ -406,15 +440,24 @@ class Auto:
 
     def fill(self):
         """Новые темы на пустые места. Утверждение сохраняется: место уже было утверждено."""
-        G = self.gaps()
+        G, new = self.gaps(), {}
+        with LOCK:      # сначала темы из запаса
+            res = self._get("reserve.json", [])
+            for x in G:
+                old = next((r for r in res if r["channel"] == x["channel"] and r["topic"]), None)
+                if old:
+                    res.remove(old)
+                    new[x["id"]] = (old["topic"], old.get("keys") or "", old.get("title") or "", old["template"])
+            self._put("reserve.json", res)
         if G:
-            new = {x["id"]: t for x, t in zip(G, self.ask_topics(G, [x["topic"] for x in self.plan()] + self._get("dropped.json", [])))}
+            need = [x for x in G if x["id"] not in new]
+            new.update({x["id"]: (*t, x["template"]) for x, t in zip(need, self.ask_topics(need, [x["topic"] for x in self.plan()] + self._get("dropped.json", [])) if need else [])})
             done = []
             with LOCK:
                 P = self.plan()
                 for x in P:
                     if x["id"] in new and not x["topic"]:
-                        x["topic"], x["keys"], x["title"] = new[x["id"]]
+                        x["topic"], x["keys"], x["title"], x["template"] = new[x["id"]]
                         done.append(x)
                 self._put("plan.json", P)
             if done:
@@ -497,8 +540,8 @@ class Auto:
                 else:
                     it = next((x for x in self.plan() if x["date"] == day and x["slot"] == slot and x["channel"] == ch["name"] and x["status"] != "готов"), None)
                     if force and not it:
-                        tpl = random.choice([t for t in ch["templates"] if not TEMPLATES[t]["need_source"]])
-                        topic, kw, head = self.ask_topics([{"template": tpl, "channel": ch["name"]}], [x["topic"] for x in self.plan()])[0]
+                        kw, tpl = K.choose([t for t in ch["templates"] if not TEMPLATES[t]["need_source"]], self.pairs(ch["name"], self.plan()), VOLUME)
+                        topic, kw, head = self.ask_topics([{"template": tpl, "channel": ch["name"], "keys": kw}], [x["topic"] for x in self.plan()])[0]
                         it = {"id": "", "channel": ch["name"], "template": tpl, "topic": topic, "keys": kw, "title": head, "ok": True}
                     if it and it.get("off"):
                         log(f"{ch['name']}: ролик отменён в плане")

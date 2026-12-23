@@ -1,5 +1,7 @@
 """Шаблоны: что в них есть, какие строки читает диктор и готовые примеры (по ним ИИ понимает формат)."""
 
+from .more import MORE
+
 TEMPLATES = {
     "cifra": {
         "name": "Цифра", "hint": "дата или срок: календарь, закон, два исхода", "need_source": True, "footage": "brazil flag",
@@ -102,10 +104,12 @@ TEMPLATES = {
             "question": "O que você faria?", "pin": "Resposta e nova mão", "cover": "Você\npagaria?"}},
 }
 
+TEMPLATES.update(MORE)
+
 CHANNELS = [
-    {"name": "Apostas no Brasil Notícias", "colors": ["#FF7A6E", "#FFB03A", "#FF6FA5"], "voice": "", "voice2": "", "voice3": "", "templates": ["cifra", "urgente"]},
-    {"name": "Casas de Apostas: Alerta", "colors": ["#7ED957", "#FFD23F", "#4FD8C4"], "voice": "", "voice2": "", "voice3": "", "templates": ["cheklist", "chat"]},
-    {"name": "Cassino Sem Segredo", "colors": ["#FF8FC7", "#B79CFF", "#6FC8FF"], "voice": "", "voice2": "", "voice3": "", "templates": ["mito", "poker"]},
+    {"name": "Apostas no Brasil Notícias", "colors": ["#FF7A6E", "#FFB03A", "#FF6FA5"], "voice": "", "voice2": "", "voice3": "", "templates": ["cifra", "urgente", "mapa", "linha", "antes"]},
+    {"name": "Casas de Apostas: Alerta", "colors": ["#7ED957", "#FFD23F", "#4FD8C4"], "voice": "", "voice2": "", "voice3": "", "templates": ["cheklist", "chat", "falso", "msg", "boato"]},
+    {"name": "Cassino Sem Segredo", "colors": ["#FF8FC7", "#B79CFF", "#6FC8FF"], "voice": "", "voice2": "", "voice3": "", "templates": ["mito", "poker", "derrete", "expect", "cem"]},
 ]
 DIMS = ["#0a0c10", "#0b1a33", "#1d0b1f", "#08211c"]
 
@@ -118,7 +122,7 @@ KEYS_STATIC = ("casas de apostas (565 mil), casa de aposta (627 mil), site de ap
 
 def _volumes():
     import re
-    return {k.strip().lower(): v for k, v in re.findall(r"([^,(]+)\((\d+) mil\)", KEYS_NEWS + ", " + KEYS_STATIC)}
+    return {k.strip().lower(): int(v) for k, v in re.findall(r"([^,(]+)\((\d+) mil\)", KEYS_NEWS + ", " + KEYS_STATIC)}
 
 
 VOLUME = _volumes()      # ключ → тысяч запросов в месяц
@@ -141,5 +145,25 @@ IDEAS = {
         ("Рулетка с двумя нулями: 38 ячеек вместо 37, шанс на цвет 18 из 38", "roleta, cassino"), ("После пяти красных подряд чёрное не становится вероятнее: снова 18 из 37", "roleta, cassino"),
         ("Две кости: сумма 7 выпадает чаще остальных, 6 вариантов из 36", "cassino, roleta"), ("Одно число в рулетке: платят 35 к 1, а ячеек 37", "roleta, cassino"),
         ("Чёт и нечет в рулетке: ноль не относится ни к тем, ни к другим", "roleta, cassino"), ("Карта из колоды: шанс вытянуть туза 4 из 52, а не «один из десяти»", "cassino, roleta")],
+    "falso": [
+        ("Две службы поддержки: какая мошенническая", "casas de apostas, casa de aposta"), ("Два чека Pix: какой поддельный", "sites de apostas, casas de apostas"),
+        ("Две страницы возврата денег: где ловушка", "casas de apostas, site de apostas"), ("Два профиля в мессенджере: кто мошенник", "casa de aposta, tigrinho"), ("Два приложения: какое украдёт данные", "casas de apostas, tigrinho")],
+    "msg": [
+        ("SMS «у вас есть деньги на счету ставок»", "casas de apostas, site de apostas"), ("Письмо «ваш аккаунт заблокируют сегодня»", "casa de aposta, casas de apostas"), ("Сообщение «верните налог с выигрыша»", "sites de apostas, casas de apostas"),
+        ("Приглашение в закрытую группу с сигналами", "apostas esportivas, tigrinho"), ("«Вакансия»: ставить чужими деньгами за процент", "casas de apostas, apostas esportivas")],
+    "boato": [
+        ("Есть ли час, когда игра платит больше; помогает ли скриншот", "tigrinho, casas de apostas"), ("Замочек в адресе значит, что сайт честный; двухфакторная защита помогает", "site de apostas, casas de apostas"),
+        ("Код из SMS можно сказать поддержке; поддержка не просит пароль", "casa de aposta, casas de apostas"), ("Много подписчиков значит, что не обманут; отзывы можно купить", "casas de apostas, sites de apostas")],
+    "derrete": [
+        ("Рулетка с одним нулём: 100 фишек, 1000 и 3000 вращений (2,7%)", "roleta, cassino"), ("Рулетка с двумя нулями: 100 фишек, 500 и 1500 вращений (5,26%)", "roleta, cassino"),
+        ("Aviator: 100 фишек, 1000 и 3000 раундов, доля казино 3%", "aviator, cassino"), ("Spaceman: 100 фишек, 1000 и 2000 раундов, доля казино 3,5%", "spaceman, cassino"),
+        ("200 фишек по одной за вращение: что останется через 5000 (2,7%)", "cassino, roleta"), ("Ставка 2 фишки вместо одной: деньги тают вдвое быстрее (2,7%)", "roleta, cassino")],
+    "expect": [
+        ("Удвоение ставки: после 7 проигрышей нужно 128 фишек (64×2)", "cassino, roleta"), ("«Почти выиграл» ничего не значит: снова 18 из 37 (18÷37)", "roleta, cassino"),
+        ("Aviator: удваивать ставку после проигрыша — после 6 подряд нужно 64 фишки (32×2)", "aviator, cassino"), ("Spaceman: «сейчас точно взлетит» — раунды не помнят прошлых (32×2)", "spaceman, cassino"),
+        ("Закрыл две дюжины и всё равно проигрывает: 13 из 37 (13÷37)", "roleta, cassino"), ("Одно число: платят 35 к 1, а шанс 1 из 37 (1÷37)", "roleta, cassino")],
+    "cem": [
+        ("Одно число в рулетке: 1 из 37, около 3 из 100", "roleta, cassino"), ("Цвет в рулетке: 18 из 37, около 49 из 100", "roleta, cassino"), ("Дюжина: 12 из 37, около 32 из 100", "roleta, cassino"),
+        ("Дубль на двух костях: 6 из 36, около 17 из 100", "cassino, roleta"), ("Туз из колоды: 4 из 52, около 8 из 100", "cassino, roleta")],
     "poker": [("Раздача: программа сдаёт новую руку сама", "cassino, poker")],
 }

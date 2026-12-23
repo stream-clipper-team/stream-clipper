@@ -35,7 +35,7 @@
       <div class="field"><label>Важных новостей вне расписания, не больше в день</label><input id="baMax" type="number" min="1" max="6"></div></div>
     <div class="egrid"><div class="field"><label>Проверять новости раз в … минут</label><input id="baRad" type="number" min="20" max="360" step="10"></div><div></div></div>
     <div id="brChs" style="margin-top:14px"></div>
-    <div class="hint">Канал, у которого включены только «Цифра» и «Срочно», считается новостным. Голоса мошенника и жертвы нужны для «Переписки», можно не выбирать. Цвета программа чередует сама.</div>
+    <div class="hint">Канал, у которого включены только новостные шаблоны («Срочно», «Цифра», «Карта», «Лента времени», «До и после»), считается новостным. Голоса мошенника и жертвы нужны для «Переписки», можно не выбирать. Цвета программа чередует сама.</div>
     <div class="field" style="margin-top:14px"><label>Куда складывать готовые ролики</label><div class="inline"><input id="brOut" type="text"><button class="btn small" data-pick="brOut">Выбрать…</button></div></div>
     <div class="egrid" style="margin-top:14px">
       <div class="field"><label>Папка с музыкой (пусто — своя мелодия программы)</label><div class="inline"><input id="brMusic" type="text"><button class="btn small" data-pick="brMusic">Выбрать…</button></div></div>

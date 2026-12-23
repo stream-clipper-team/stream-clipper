@@ -119,7 +119,8 @@ Avalie cada notícia para um Short informativo. Critérios de imp (0–10):
 10 = muda a situação no país agora (Congresso vota ou deixa caducar a MP 1.394, decisão do STF, nova lei ou MP, volta ou fim da proibição);
 8–9 = ato oficial forte e novo (grande operação, bloqueio, multa ou ação judicial relevante, decisão de ministério); 5–7 = notícia útil do setor; 0–4 = fora do Brasil, esporte, loteria, empresa, opinião, publicidade.
 kind: oficial (ato ou dado oficial), declaracao (alguém disse/defendeu/propôs), rumor (fonte não confirmada).
-template: cifra se o centro da notícia é uma DATA ou PRAZO com dois desfechos possíveis; senão urgente.
+template: lista de 1 a 3 formatos que servem, o melhor primeiro: "mapa" se aconteceu em estado(s) citado(s) e há número; "linha" se o texto dá pelo menos três datas ou etapas; "antes" se uma regra ou situação mudou (como era, como ficou);
+"cifra" se o centro é uma DATA ou PRAZO com dois desfechos possíveis; "urgente" serve para quase tudo.
 ru: manchete em RUSSO, até 90 letras, fiel ao fato. key: a melhor palavra-chave desta lista: {keys}.
 pessoa: true se a notícia acusa, investiga, denuncia, processa, prende ou liga a crime ou escândalo uma pessoa conhecida ou identificável (político, influenciador, artista, atleta, empresário, advogado, autoridade), mesmo sem o nome no título; false se trata só de empresas, sites, grupos sem nomes, órgãos ou leis. Na dúvida, true.
 same: índice de outra notícia da lista que conta a mesma história, ou null.
@@ -128,7 +129,12 @@ Já publicados (não repetir a mesma história): {done}
 Notícias:
 {items}
 
-Responda só com JSON: [{{"i": 0, "imp": 0, "kind": "", "template": "", "ru": "", "key": "", "pessoa": false, "same": null}}]"""
+Responda só com JSON: [{{"i": 0, "imp": 0, "kind": "", "template": [], "ru": "", "key": "", "pessoa": false, "same": null}}]"""
+
+
+def _fits(v):
+    L = [t for t in (v if isinstance(v, list) else [v]) if t in ("mapa", "linha", "antes", "cifra", "urgente")]
+    return L[:3] or ["urgente"]
 
 
 def objects(text):
@@ -160,7 +166,7 @@ def judge(items, done, api_key, model, keys, log=print, step=12):
             try:
                 n = part[int(x["i"])]
                 n.update(imp=max(0, min(10, int(x["imp"]))), kind=x.get("kind") if x.get("kind") in ("oficial", "declaracao", "rumor") else "declaracao",
-                         template="cifra" if x.get("template") == "cifra" else "urgente", ru=str(x.get("ru") or n["title"])[:140], key=re.sub(r"\s*\(.*?\)", "", str(x.get("key") or "")))
+                         template=_fits(x.get("template")), ru=str(x.get("ru") or n["title"])[:140], key=re.sub(r"\s*\(.*?\)", "", str(x.get("key") or "")))
                 n["person"] = x.get("pessoa") is not False      # нет ясного ответа — считаем, что обвинение есть, и пропускаем
                 got += 1
                 if x.get("same") not in (None, "", x["i"]) and int(x["same"]) < int(x["i"]):
