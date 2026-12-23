@@ -1,0 +1,175 @@
+// Раздел «Ставки · Бразилия»: страницы «Автопилот» и «Один шортс».
+// Общие помощники программы: $, esc, api, S, refresh, keyGate, reveal, fileName, showPage.
+(() => {
+  let C = null, A = null, V = [], dirty = false;
+  const F = ["brCh", "brTpl", "brTopic", "brKeys", "brSrc"];
+  const st = document.createElement("style");
+  st.textContent = `.br-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.br-pill{padding:5px 12px;border-radius:99px;background:rgba(255,255,255,.07);font-size:13px}.br-ok{color:#5fe39a}.br-warn{color:#ffcf5a}
+    .br-t{width:100%;border-collapse:collapse;font-size:13px}.br-t td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}.br-t input,.br-t select{width:100%;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;color-scheme:dark}.br-t option{background:#10201a;color:#fff}.br-t :disabled{opacity:.6}.br-t .d{white-space:nowrap;opacity:.75}`;
+  document.head.append(st);
+
+  $("pageBrauto").innerHTML = `
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автопилот · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в неделю. Готовое приходит в Telegram</p></div></div>
+  <div class="card">
+    <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автопилот включён</b></label>
+      <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
+    <div id="baNeed" class="hint br-warn" style="margin-top:10px"></div>
+    <div id="baNext" class="br-row" style="margin-top:12px"></div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="baRun">🎬 Сделать выпуск сейчас</button><span class="hint" id="baHint" style="margin-left:10px"></span></div>
+  </div>
+  <div class="sect"><h2>Telegram</h2></div>
+  <div class="card" id="baTg"></div>
+  <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small" id="baDraft">📅 Составить на 7 дней</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
+  <div class="card"><div id="baPlan"></div></div>
+  <div class="sect"><h2>Новости, которые видит программа</h2></div>
+  <div class="card" id="baNews"></div>
+  <details><summary class="sect" style="cursor:pointer"><h2>Каналы, голоса и время</h2></summary>
+  <div class="card">
+    <div class="egrid"><div class="field"><label>Дневной выпуск готов к (время Бразилиа)</label><input id="baDay" type="time"></div>
+      <div class="field"><label>Вечерний выпуск готов к (время Бразилиа)</label><input id="baEve" type="time"></div></div>
+    <div class="egrid"><div class="field"><label>Начинать заранее, минут</label><input id="baLead" type="number" min="20" max="240"></div>
+      <div class="field"><label>Важных новостей вне расписания, не больше в день</label><input id="baMax" type="number" min="1" max="6"></div></div>
+    <div id="brChs" style="margin-top:14px"></div>
+    <div class="hint">Канал, у которого включены только «Цифра» и «Срочно», считается новостным. Голоса мошенника и жертвы нужны для «Переписки», можно не выбирать. Цвета программа чередует сама.</div>
+    <div class="egrid" style="margin-top:14px">
+      <div class="field"><label>Папка с музыкой (пусто — своя мелодия программы)</label><div class="inline"><input id="brMusic" type="text"><button class="btn small" data-pick="brMusic">Выбрать…</button></div></div>
+      <div class="field"><label>Папка с фоновыми видео (если нет ключа Pexels)</label><div class="inline"><input id="brDir" type="text"><button class="btn small" data-pick="brDir">Выбрать…</button></div></div>
+    </div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn small" id="brAdd">+ Канал</button> <button class="btn primary" id="brSave">Сохранить</button><span class="hint" id="brSaved" style="margin-left:10px"></span></div>
+  </div></details>`;
+
+  $("pageBrshort").innerHTML = `
+  <div class="phead"><div class="pi">⚡</div><div><h1>Один шортс</h1><p>Если нужен ролик вне автопилота: канал, тема или ссылка на новость, и всё. Цвет, фон, музыку и субтитры программа выберет сама</p></div></div>
+  <div class="card">
+    <div class="egrid"><div class="field"><label>Канал</label><select id="brCh"></select></div><div class="field"><label>Шаблон</label><select id="brTpl"></select></div></div>
+    <div class="field"><label>Тема ролика</label><input id="brTopic" type="text" placeholder="Например: почему сайт просит ещё один депозит перед выводом"></div>
+    <div class="field"><label>Ключи (через запятую, главный — первым)</label><input id="brKeys" type="text" placeholder="casas de apostas, golpe do pix"></div>
+    <div class="field"><label id="brSrcL">Новость: ссылка или текст статьи</label><textarea id="brSrc" class="tc" rows="3" placeholder="https://… или вставь текст. Факты берутся только отсюда"></textarea></div>
+    <div class="hint" id="brTip"></div>
+    <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="brGo">🎬 Сделать шортс</button><span class="hint" id="brHint" style="margin-left:10px"></span></div>
+  </div>
+  <div class="sect"><h2>Последние ролики</h2></div><div class="card" id="brLast"></div>`;
+
+  const post = (o) => api("/api/br/auto", o);
+  const fail = r => { if (!r.error) return false; if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return true; };
+  const busy = () => S.running && (alert("Дождись окончания текущей обработки"), true);
+  function follow(hint, done) {
+    refresh();
+    const t = setInterval(async () => {
+      const s = await api("/api/state"); if (s.running) { $(hint).textContent = s.message || "Работаю…"; return; }
+      clearInterval(t); $(hint).textContent = s.error ? "⚠ " + s.error : (s.message || ""); await load(); done && done(s);
+    }, 2000);
+  }
+
+  // ---------- автопилот
+  function drawAuto() {
+    const c = A.cfg;
+    $("baOn").checked = c.enabled; $("baHot").checked = c.breaking; $("baDay").value = c.day; $("baEve").value = c.evening; $("baLead").value = c.lead; $("baMax").value = c.breaking_max;
+    $("baNeed").innerHTML = A.need.length ? "Чтобы заработало, добавь: " + A.need.map(esc).join(", ") + ". Ключи — в ⚙ Настройках, голоса — внизу страницы" : "";
+    $("baNext").innerHTML = A.next.map(n => `<span class="br-pill">${esc(n.day)}, ${esc(n.slot)} выпуск: готов к <b>${esc(n.local)}</b> (${esc(n.ready)} в Бразилиа)${n.done ? ` · <span class="br-ok">сделано ${n.done}</span>` : ""}</span>`).join("");
+    $("baTg").innerHTML = A.tg === "ok" ? `<div class="br-row"><span class="br-ok">✓ Подключён бот @${esc(c.tg_name)}</span><button class="btn small" data-a="test">Проверить</button><button class="btn small danger" data-a="off">Отключить</button></div>`
+      : A.tg === "wait" ? `<div class="br-row"><span>Остался один шаг: открой <a href="${esc(A.tg_link)}" target="_blank">${esc(A.tg_link)}</a> на телефоне или здесь и нажми «Запустить»</span><button class="btn small danger" data-a="off">Отменить</button></div>${A.tg_note ? `<div class="hint br-warn">${esc(A.tg_note)}</div>` : ""}`
+      : `<div class="hint" style="margin-bottom:8px">В Telegram открой @BotFather → /newbot → придумай имя. Скопируй токен, который он пришлёт, и вставь сюда. Бот нужен отдельный, не тот, что работает в Make.</div>
+         <div class="inline"><input id="baTok" type="password" placeholder="Токен бота" autocomplete="off"><button class="btn small primary" data-a="connect">Подключить</button></div>`;
+    if (!dirty) {
+      const w = A.plan.filter(x => !x.ok && !x.status).length;
+      $("baOk").disabled = !w; $("baOk").textContent = w ? `✅ Утвердить план (${w})` : "✅ План утверждён";
+      if (!A.plan.length) $("baOk").textContent = "✅ Утвердить план";
+      $("baPlan").innerHTML = A.plan.length ? `<table class="br-t">${A.plan.map(x => `<tr data-id="${x.id}"><td class="d">${esc(x.when)} ${x.slot === "day" ? "☀️" : "🌙"}</td><td class="d">${esc(x.channel)}</td>
+        <td style="width:150px"><select data-k="template" ${x.status ? "disabled" : ""}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></td>
+        <td><input data-k="topic" type="text" value="${esc(x.topic)}" ${x.status ? "disabled" : ""}></td><td style="width:180px"><input data-k="keys" type="text" value="${esc(x.keys)}" ${x.status ? "disabled" : ""}></td>
+        <td class="d">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<button class="btn small" data-redo="${x.id}" title="Другая тема">🔄</button>`}</td></tr>`).join("")}</table>`
+        : `<div class="hint">Плана ещё нет. Нажми «Составить на 7 дней»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
+    }
+    const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
+    $("baNews").innerHTML = A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
+      <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : ""}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск.</div>`
+      : `<div class="hint">Появятся после включения автопилота: программа проверяет сайты каждые 20 минут</div>`;
+  }
+  const rows = () => [...document.querySelectorAll("#baPlan [data-id]")].map(r => { const o = { id: r.dataset.id }; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); return o; });
+  const setA = async o => { const r = await post({ action: "set", ...o }); if (!fail(r)) { A = r; drawAuto(); } else loadAuto(); };
+  async function loadAuto() { A = await api("/api/br/auto"); drawAuto(); }
+  $("baOn").onchange = e => setA({ enabled: e.target.checked }); $("baHot").onchange = e => setA({ breaking: e.target.checked });
+  $("baPlan").addEventListener("input", () => { dirty = true; });
+  $("baPlan").addEventListener("change", async () => { const r = await post({ action: "edit", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } });
+  $("baOk").onclick = async () => { const r = await post({ action: "approve", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } };
+  $("baDraft").onclick = async () => { if (busy()) return; const r = await post({ action: "draft" }); if (!fail(r)) follow("baHint"); };
+  $("baRun").onclick = async () => { if (busy()) return; const r = await post({ action: "run" }); if (!fail(r)) follow("baHint"); };
+  $("pageBrauto").addEventListener("click", async e => {
+    const d = e.target.dataset || {};
+    if (d.a === "connect") { const r = await post({ action: "connect", token: $("baTok").value }); if (!fail(r)) { A = r; drawAuto(); } }
+    else if (d.a === "off") { if (confirm("Отключить Telegram?")) { A = await post({ action: "connect", token: "" }); drawAuto(); } }
+    else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
+    else if (d.redo) { if (busy()) return; const r = await post({ action: "redo", ids: [d.redo] }); if (!fail(r)) follow("baHint"); }
+    else if (d.pick) { const r = await api("/api/pick", { kind: "folder" }); if (r.path) { $(d.pick).value = r.path; save(); } }
+    else if (d.del !== undefined) { C.channels = read(); C.channels.splice(+d.del, 1); drawCh(); }
+  });
+  setInterval(() => { if (!dirty && $("pageBrauto").classList.contains("on") && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("#pageBrauto input, #pageBrauto select"))) loadAuto(); }, 8000);
+
+  // ---------- каналы
+  const vsel = (k, v, ph) => `<select data-k="${k}"><option value="">${ph}</option>${v && !V.some(x => x.id === v) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ""}${V.map(x => `<option value="${esc(x.id)}" ${x.id === v ? "selected" : ""}>${esc(x.name)}${x.desc ? " · " + esc(x.desc) : ""}</option>`).join("")}</select>`;
+  function drawCh() {
+    $("brChs").innerHTML = C.channels.map((c, i) => `<div data-i="${i}" style="border-top:1px solid var(--line);padding:14px 0">
+      <div class="egrid"><div class="field"><label>Канал (бейдж в ролике)</label><input data-k="name" type="text" value="${esc(c.name)}"></div>
+        <div class="field"><label>Голос канала</label>${vsel("voice", c.voice, "Выбери голос")}</div></div>
+      <div class="egrid"><div class="field"><label>Голоса «Переписки»: мошенник и жертва</label><div class="inline">${vsel("voice2", c.voice2, "как у канала")}${vsel("voice3", c.voice3, "как у канала")}</div></div>
+        <div class="field"><label>Цвета</label><div class="inline"><input data-k="colors" type="text" value="${esc(c.colors.join(", "))}">${c.colors.map(x => `<i style="width:22px;height:22px;border-radius:6px;flex:none;background:${esc(x)}"></i>`).join("")}</div></div></div>
+      <div class="br-row">${C.all_templates.map(t => `<label class="opt" style="display:inline-flex;margin:0;font-size:13px"><input type="checkbox" class="cb" data-t="${t.id}" ${c.templates.includes(t.id) ? "checked" : ""}><span class="sw"></span> ${esc(t.name)}</label>`).join("")}
+        <button class="btn small danger" data-del="${i}">Убрать канал</button></div></div>`).join("");
+  }
+  const read = () => [...document.querySelectorAll("#brChs [data-i]")].map(d => {
+    const o = { templates: [...d.querySelectorAll("[data-t]")].filter(x => x.checked).map(x => x.dataset.t) };
+    d.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.dataset.k === "colors" ? x.value.split(/[,\s]+/).filter(Boolean).map(s => s[0] === "#" ? s : "#" + s) : x.value.trim());
+    return o;
+  });
+  async function save() {
+    C = await api("/api/br/config", { channels: read(), music: $("brMusic").value, footage_dir: $("brDir").value }); drawAll();
+    const r = await post({ action: "set", day: $("baDay").value, evening: $("baEve").value, lead: $("baLead").value, breaking_max: $("baMax").value });
+    if (!fail(r)) { A = r; drawAuto(); $("brSaved").textContent = "✓ Сохранено"; setTimeout(() => $("brSaved").textContent = "", 2500); }
+  }
+  $("brSave").onclick = save;
+  $("brAdd").onclick = () => { C.channels = read(); C.channels.push({ name: "Новый канал", colors: ["#FF7A6E"], voice: "", voice2: "", voice3: "", templates: C.all_templates.filter(t => !t.need_source).map(t => t.id) }); drawCh(); };
+
+  // ---------- один шортс
+  const ch = () => C.channels.find(c => c.name === $("brCh").value) || C.channels[0];
+  function tip() {
+    const t = C.all_templates.find(x => x.id === $("brTpl").value), my = C.all_templates.filter(x => (ch()?.templates || []).includes(x.id));
+    const need = t ? t.need_source : my.length && my.every(x => x.need_source);
+    $("brSrcL").textContent = "Новость: ссылка или текст статьи" + (need ? "" : " (необязательно)");
+    $("brTip").textContent = t ? `${t.name}: ${t.hint}${t.need_source ? ". Нужна новость, чтобы даты и цифры были настоящими" : ""}` : `По очереди: ${my.map(x => x.name).join(", ")}`;
+  }
+  function drawAll() {
+    const v = $("brCh").value, tv = $("brTpl").value;
+    $("brCh").innerHTML = C.channels.map(c => `<option>${esc(c.name)}</option>`).join(""); if (v) $("brCh").value = v; if (!$("brCh").value && C.channels[0]) $("brCh").value = C.channels[0].name;
+    $("brTpl").innerHTML = `<option value="">Чередовать шаблоны канала</option>` + C.all_templates.map(t => `<option value="${t.id}">${esc(t.name)} · ${esc(t.hint)}</option>`).join(""); $("brTpl").value = tv || "";
+    $("brMusic").value = C.music; $("brDir").value = C.footage_dir;
+    $("brLast").innerHTML = (C.recent || []).map(r => `<div class="hint" style="padding:5px 0">${esc(r.date)} · ${esc(r.channel)} · ${esc(r.template)} · <a href="#" data-f="${esc(r.file)}">${esc(fileName(r.file))}</a></div>`).join("") || `<div class="hint">Здесь появятся готовые ролики</div>`;
+    drawCh(); tip();
+  }
+  async function load() { C = await api("/api/br/config"); drawAll(); await loadAuto(); }
+  F.forEach(k => $(k).addEventListener("change", () => { const o = {}; F.forEach(q => o[q] = $(q).value); try { localStorage.setItem("cf_br", JSON.stringify(o)); } catch (e) {} tip(); }));
+  $("pageBrshort").addEventListener("click", e => { const f = (e.target.dataset || {}).f; if (f) { e.preventDefault(); reveal(f); } });
+  $("brGo").onclick = async () => {
+    if (busy() || !await keyGate(["api_key"], "Шортсы") || !await keyGate(["eleven_key"], "Шортсы")) return;
+    const r = await api("/api/br/make", { channel: $("brCh").value, template: $("brTpl").value, topic: $("brTopic").value.trim(), keys: $("brKeys").value.trim(), source: $("brSrc").value.trim() });
+    if (fail(r)) return;
+    $("brGo").disabled = true;
+    follow("brHint", s => { $("brGo").disabled = false; const d = s.result && s.result.kind === "brshort" && s.result.data; if (d) $("brHint").innerHTML = `✓ ${esc(d.template)} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}">показать в папке</a>`; });
+  };
+
+  // голоса, которые уже вводились в прежнем разделе, подставляем сами
+  async function oldVoices() {
+    const m = [[/proibi/i, "Apostas no Brasil Notícias"], [/gamewin/i, "Casas de Apostas: Alerta"], [/portais/i, "Cassino Sem Segredo"]]; let n = 0;
+    try {
+      const one = (JSON.parse(localStorage.getItem("cf_yt") || "{}").ytVoice || "").trim(), old = (localStorage.getItem("cf_ytch") || "").split("\n").map(l => l.split("|").map(s => s.trim()));
+      C.channels.forEach(c => { if (c.voice) return; const r = m.find(x => x[1] === c.name), o = r && old.find(p => r[0].test(p[0] || "") && p[3]); const v = (o && o[3]) || one; if (v) { c.voice = v; n++; } });
+    } catch (e) {}
+    if (n) { C = await api("/api/br/config", { channels: C.channels }); drawAll(); }
+  }
+  (async () => {
+    try { V = (await api("/api/eleven_voices")).voices || []; } catch (e) {}
+    await load(); await oldVoices(); await loadAuto();
+    try { const o = JSON.parse(localStorage.getItem("cf_br") || "{}"); F.forEach(k => { if (o[k]) $(k).value = o[k]; }); } catch (e) {}
+    if (!$("brCh").value && C.channels[0]) $("brCh").value = C.channels[0].name; tip();
+  })();
+})();

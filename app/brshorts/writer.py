@@ -1,0 +1,193 @@
+"""Сценарий: ИИ пишет реплики и надписи под конкретный шаблон, программа проверяет результат."""
+import datetime as dt
+import html
+import json
+import re
+import urllib.request
+
+from .poker import NM, PL, ST
+from .specs import TEMPLATES
+
+PROMPT = """Você escreve o roteiro de um YouTube Short em português do Brasil para o canal «{channel}». Hoje: {today}.
+Tema: {topic}
+Palavras-chave (a principal é a primeira; use-a na primeira frase se soar natural e no título): {keys}
+
+Formato visual «{tpl}». O narrador lê exatamente {n} linhas, nesta ordem:
+{roles}
+
+Campos na tela (slots): {slots}
+
+{facts}
+
+Regras:
+- no total {wmin}–{wmax} palavras faladas (20–25 segundos), frases curtas, linguagem falada, sem emojis e sem reticências vazias;
+- os textos da tela são bem mais curtos que a fala; as palavras dos slots devem aparecer na linha correspondente sempre que possível;
+- não prometa ganhos, não diga onde apostar, não ensine a burlar bloqueios ou leis, não cite marcas de casas de apostas nem acuse pessoas pelo nome;
+- cover: 2–3 linhas curtas, SEM números e SEM valores; question: até 24 letras; pin: até 34 letras, só o que um comentário fixado pode mesmo trazer;
+- title até 70 letras com a palavra-chave; description 2–3 frases, com a linha «Conteúdo informativo. Proibido para menores de 18 anos.»; hashtags 3–5; tags separadas por vírgula; pinned: texto pronto do comentário fixado, sem links;
+- footage: 2 buscas curtas em inglês para vídeo de fundo.
+{avoid}
+Exemplo do MESMO formato (copie a estrutura, não o conteúdo):
+{example}
+
+Responda só com JSON: {{"lines": [...], "slots": {{...}}, "question": "", "pin": "", "cover": "", "title": "", "description": "", "hashtags": "", "tags": "", "pinned": "", "footage": ["", ""]}}"""
+
+
+JUNK = re.compile(r"navegador|cookies?\b|assine|newsletter|WhatsApp|Compartilhe|todos os direitos|política de privacidade|Leia também|clique aqui", re.I)
+
+
+def fetch_article(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read(3_000_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    raw = re.sub(r"<(script|style|noscript|nav|footer|aside)\b.*?</\1>", " ", raw, flags=re.S | re.I)
+    cl = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
+    title = re.search(r"<h1[^>]*>(.*?)</h1>", raw, re.S | re.I) or re.search(r"<title[^>]*>(.*?)</title>", raw, re.S | re.I)
+    ps = [cl(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", raw, re.S | re.I)]
+    dates = re.findall(r"\b\d{1,2}/\d{1,2}/20\d\d\b", cl(raw))[:2]
+    text = "\n".join([cl(title.group(1)) if title else "", " ".join(dates)] + [p for p in ps if len(p) > 50 and not JUNK.search(p)])
+    if len(text) < 300:
+        raise RuntimeError("Не удалось прочитать текст новости по ссылке — вставь сам текст")
+    return text[:9000]
+
+
+def material(src):
+    src = (src or "").strip()
+    if re.fullmatch(r"https?://\S+", src):
+        return f"Fonte: {src}\n" + fetch_article(src)
+    return src[:9000]
+
+
+def _same_shape(a, ex, path="slots"):
+    """В ответе должны быть все поля примера и того же вида."""
+    if isinstance(ex, dict):
+        if not isinstance(a, dict):
+            return f"{path}: нужен объект"
+        for k, v in ex.items():
+            if k in ("strip_breaks", "strip_at", "building_at", "no_at", "at", "stamp_at", "block_at", "sign_word", "sign", "groups_sign"):
+                continue
+            if k not in a:
+                return f"{path}.{k}: нет поля"
+            e = None if (path.startswith("slots.signs") or k == "cells") else _same_shape(a[k], v, f"{path}.{k}")
+            if e:
+                return e
+    elif isinstance(ex, list):
+        if not isinstance(a, list) or not a:
+            return f"{path}: нужен список"
+        for i, x in enumerate(a):
+            e = _same_shape(x, ex[min(i, len(ex) - 1)], f"{path}[{i}]")
+            if e:
+                return e
+    elif isinstance(ex, str) and not isinstance(a, (str, int, float)):
+        return f"{path}: нужен текст"
+    return None
+
+
+def _numbers(s):
+    return {re.sub(r"\D", "", x).lstrip("0") for x in re.findall(r"\d[\d.,]*", s)} - {""}
+
+
+def check(tpl, d, source=""):
+    """Возвращает текст ошибки или None."""
+    t = TEMPLATES[tpl]
+    L, s = d.get("lines"), d.get("slots")
+    if not isinstance(L, list) or len(L) != len(t["roles"]) or not all(isinstance(x, str) and x.strip() for x in L):
+        return f"lines: нужно ровно {len(t['roles'])} непустых строк"
+    e = _same_shape(s, t["example"]["slots"])
+    if e:
+        return e
+    for k in ("question", "pin", "cover"):
+        if not str(d.get(k) or "").strip():
+            return f"{k}: пусто"
+    if re.search(r"\d|R\$", d["cover"]):
+        return "cover: на превью не должно быть цифр и сумм"
+    n = sum(len(x.split()) for x in L)
+    if not 38 <= n <= 84:
+        return f"текст {n} слов, нужно 50–72"
+    if tpl == "cifra":
+        if len(s["tiles"]) != 2 or not 2 <= len(s["status"]["items"]) <= 3 or len(s["calendar"]["flips"]) < 3:
+            return "slots: tiles — 2, status.items — 2–3, calendar.flips — от 3"
+        if not all(isinstance(x, list) and len(x) == 2 for x in s["status"]["items"] + s["calendar"]["flips"]):
+            return "status.items и calendar.flips — пары"
+        s["status"]["alert"] = min(int(s["status"]["alert"] or 0), len(s["status"]["items"]) - 1)
+        s["timeline"]["pct"] = min(1, max(.02, float(s["timeline"]["pct"])))
+    if tpl == "cheklist":
+        if len(s["signs"]) != 3 or len(s["sheet"]) != 3:
+            return "signs и sheet — ровно по 3"
+        for x in s["signs"]:
+            need = {"modal": "text", "notes": "notes", "form": "fields"}.get(x.get("kind"))
+            if not need or not x.get(need) or not x.get("screen"):
+                return "signs: kind modal|notes|form со своими полями"
+            if need == "notes" and not all(isinstance(q, list) and len(q) == 2 for q in x["notes"]):
+                return "signs.notes — пары [título, texto]"
+    if tpl == "chat" and len(s["actions"]) != 3:
+        return "actions — ровно 3"
+    if tpl == "mito":
+        if len(s["groups"]) != 2 or len(s["chips"]) != 2 or not 2 <= len(s["parts"]) <= 3:
+            return "groups и chips — по 2, parts — 2–3"
+        num = lambda v: float(str(v).replace(",", "."))
+        try:
+            num(s["real"]["from"]), num(s["real"]["to"]), float(s["real"]["bar_to"])
+        except ValueError:
+            return "real.from/to/bar_to — числа"
+        try:
+            if abs(sum(map(num, s["parts"])) - num(s["total"])) > .01:
+                return "parts не складываются в total"
+        except ValueError:
+            pass
+    if tpl == "poker":
+        words = [set(re.findall(r"[a-zà-ü]+", x.lower())) for x in L]
+        ranks = lambda c: {NM[c[0]], PL[c[0]]}
+        for i, cards in ((0, s["hero"][:1]), (1, s["board"][:3]), (2, s["board"][3:4]), (3, s["board"][4:5])):
+            for c in cards:
+                if not words[i] & ranks(c):
+                    return f"linha {i}: falta a carta {NM[c[0]]} de {ST[c[1]]}"
+        if not any(words[5] & ranks(c) for c in s["villain"]):
+            return "linha 5: diga a carta do adversário"
+        said, dealt = set().union(*words), {c[1] for c in s["hero"] + s["villain"] + s["board"]}
+        have = set().union(*(ranks(c) for c in s["hero"] + s["villain"] + s["board"]))
+        wrong = ({x for r in "TJQKA" for x in (NM[r], PL[r])} & said) - have | {ST[q] for q in "shdc" if q not in dealt} & said
+        if wrong:
+            return "no texto há cartas que não estão na mão: " + ", ".join(sorted(wrong))
+    if source and t["need_source"]:
+        extra = _numbers(" ".join(L) + " " + (json.dumps(s["number"], ensure_ascii=False) if tpl == "urgente" else "")) - _numbers(source)
+        extra = {x for x in extra if len(x) > 1 and x not in (str(dt.date.today().year),)}
+        if extra:
+            return "числа, которых нет в источнике: " + ", ".join(sorted(extra))
+    return None
+
+
+def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print):
+    t = TEMPLATES[tpl]
+    if t["need_source"] and not source:
+        raise RuntimeError(f"Шаблону «{t['name']}» нужна новость: вставь ссылку или текст статьи, чтобы факты были настоящими")
+    if not api_key:
+        raise RuntimeError("Чтобы ИИ писал текст, нужен ключ Claude (⚙ Настройки программы)")
+    import anthropic
+    if source:
+        facts = f"FATOS: use somente o que está neste material, sem acrescentar números, datas ou nomes. Boato ou declaração não é decisão oficial.\n<<<\n{source}\n>>>"
+    elif slots:
+        facts = "FATOS da mão (não mude): " + json.dumps(slots["facts"], ensure_ascii=False)
+    else:
+        facts = "Sem fonte: use apenas conhecimento geral estável e contas que você possa conferir. Não invente estatísticas, casos, datas ou leis."
+    prompt = PROMPT.format(channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
+                           n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=50, wmax=68,
+                           avoid=("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "",
+                           example=json.dumps(dict(t["example"], slots={}) if slots else t["example"], ensure_ascii=False))
+    cl, msgs, err = anthropic.Anthropic(api_key=api_key), [{"role": "user", "content": prompt}], None
+    for n in range(4):
+        r = cl.messages.create(model=model, max_tokens=8000, messages=msgs)
+        text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            d = json.loads(m.group(0), strict=False) if m else None
+            if d is not None and slots:
+                d["slots"] = slots
+            err = check(tpl, d, source) if isinstance(d, dict) else "нет JSON"
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            err = f"формат: {e}"
+        if not err:
+            return d
+        log(f"Сценарий, попытка {n + 1}: {err}")
+        msgs += [{"role": "assistant", "content": text or "…"}, {"role": "user", "content": f"Corrija e devolva o JSON completo de novo. Problema: {err}"}]
+    raise RuntimeError("ИИ не смог написать сценарий без ошибок: " + str(err))
