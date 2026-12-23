@@ -14,6 +14,9 @@
 | NumPy | BSD | https://numpy.org |
 | Anthropic Python SDK | MIT | https://github.com/anthropics/anthropic-sdk-python |
 | Шрифт DejaVu Sans | Bitstream Vera / Public Domain | https://dejavu-fonts.github.io |
+| GSAP 3.15 (app/brshorts/assets) | Standard "no charge" License | https://gsap.com/standard-license |
+| Шрифт Archivo Black | SIL Open Font License 1.1 (app/brshorts/assets/OFL-ArchivoBlack.txt) | https://github.com/Omnibus-Type/ArchivoBlack |
+| Шрифт Barlow | SIL Open Font License 1.1 (app/brshorts/assets/OFL-Barlow.txt) | https://github.com/jpt/barlow |
 | Шрифт Montserrat | SIL Open Font License 1.1 (app/fonts/Montserrat-OFL.txt) | https://github.com/JulietaUla/Montserrat |
 
 Модели распознавания речи Whisper скачиваются при первом запуске (MIT, OpenAI).
