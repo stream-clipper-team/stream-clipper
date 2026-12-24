@@ -1,4 +1,4 @@
-// Раздел «Ставки · Бразилия»: страницы «Автовыпуск» и «Один шортс».
+// Раздел «Гемблинг»: страницы «Автовыпуск» и «Один шортс».
 // Общие помощники программы: $, esc, api, S, refresh, keyGate, reveal, fileName, showPage.
 (() => {
   let C = null, A = null, V = [], dirty = false;
@@ -9,7 +9,7 @@
   document.head.append(st);
 
   $("pageBrauto").innerHTML = `
-  <div class="phead"><div class="pi">🤖</div><div><h1>Автовыпуск · Ставки, Бразилия</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в три дня. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
+  <div class="phead"><div class="pi">🤖</div><div><h1>Автовыпуск · Гемблинг</h1><p>Новости программа находит и снимает сама. Постоянные темы идут по плану, который ты утверждаешь раз в три дня. Готовые ролики ложатся в папку, в Telegram приходят только уведомления</p></div></div>
   <div class="card">
     <div class="br-row"><label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baOn"><span class="sw"></span> <b>Автовыпуск включён</b></label>
       <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
