@@ -26,7 +26,11 @@ Regras:
 - os textos da tela são bem mais curtos que a fala; as palavras dos slots devem aparecer na linha correspondente sempre que possível;
 - não prometa ganhos, não diga onde apostar, não ensine a burlar bloqueios ou leis, não cite marcas de casas de apostas nem acuse pessoas pelo nome;
 - cover: 2–3 linhas curtas, SEM números e SEM valores; question: até 24 letras; pin: até 34 letras, só o que um comentário fixado pode mesmo trazer;
-- title até 70 letras com a palavra-chave; description 2–3 frases, com a linha «Conteúdo informativo. Proibido para menores de 18 anos.»; hashtags 3–5; tags separadas por vírgula; pinned: texto pronto do comentário fixado, sem links;
+- ISCA HONESTA: o title, a linha 0 e o texto da tela da linha 0 precisam dar vontade de ficar: uma pergunta incômoda, um erro que quase todos cometem, um aviso direto («pare», «confira antes») ou uma conta surpreendente. Abra a curiosidade sem entregar a resposta, e RESPONDA de verdade até o fim do vídeo;
+- linha 0: até 14 palavras, sem saudação nem apresentação do tema; na tela, a mesma ideia em poucas palavras, do tamanho dos textos do exemplo;
+- a isca nunca promete ganho, não exagera, não inventa urgência («URGENTE», «chocante», «bomba») e, em notícia, só usa o que está no material: boato continua boato, declaração continua declaração;
+- title: até 70 letras, com a palavra-chave de preferência no começo. Bons: «Site de apostas pediu outro Pix? Pare agora», «Cassino: a conta que ninguém te mostra», «Roleta: 5 vermelhos seguidos. E agora?». Ruins, porque só dão nome ao tema: «Site de apostas: sinais de golpe», «Cassino: mito ou verdade». {title}
+- description 2–3 frases, com a linha «Conteúdo informativo. Proibido para menores de 18 anos.»; hashtags 3–5; tags separadas por vírgula; pinned: texto pronto do comentário fixado, sem links;
 - cover_image: em inglês, 1–2 frases: a cena da capa do vídeo (um assunto claro, sem texto, sem números, sem marcas, sem pessoas reais);
 - footage: 3 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos: coisas concretas que se veem e ligam direto ao assunto (ex.: slot machine casino, brazilian congress, man smartphone night); nada abstrato, nada de desenho;
 - bg_image: em inglês, 1–2 frases: o lugar ou objeto real do fundo do vídeo, no Brasil quando fizer sentido, sem texto e sem rostos reconhecíveis; diferente da capa.
@@ -175,6 +179,22 @@ def check(tpl, d, source=""):
     return None
 
 
+PROMISE = re.compile(r"dinheiro f[aá]cil|renda extra|garantid|lucro certo|como ganhar|ganh(?:e|ar) (?:dinheiro|sempre|mais)|infal[ií]vel|sem risco|b[oô]nus gr[aá]tis|melhor(?:es)? (?:site|casa|hor[aá]rio)|100 ?%", re.I)
+HYPE = re.compile(r"\burgente\b|chocante|\bbomba\b|exclusivo|inacredit[aá]vel|n[aã]o vai acreditar", re.I)
+
+
+def bad_title(title, source=""):
+    """Кликбейт только честный: без обещаний выигрыша, крика и цифр, которых нет в новости. → что не так или None."""
+    t = str(title or "")
+    m = PROMISE.search(t) or HYPE.search(t)
+    if m:
+        return f"title: não use «{m.group(0)}», a isca precisa ser honesta"
+    if len(t) > 80:
+        return f"title: {len(t)} letras, use até 70"
+    extra = {x for x in _numbers(t) - _numbers(source) if len(x) > 1 and x != str(dt.date.today().year)} if source else set()
+    return "title: números que não estão no material: " + ", ".join(sorted(extra)) if extra else None
+
+
 def redo_note(old, note):
     """Просьба к ИИ при пересъёмке: прошлый текст не понравился, вот почему."""
     out = "\n- esta é uma REGRAVAÇÃO: a versão anterior não agradou. Escreva outro texto, com outro gancho, outros exemplos e outra ordem de ideias."
@@ -202,7 +222,7 @@ def scene(sc, what, note, api_key, model):
     return ok
 
 
-def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68), redo=""):
+def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68), redo="", title=""):
     t = TEMPLATES[tpl]
     if t["need_source"] and not source:
         raise RuntimeError(f"Шаблону «{t['name']}» нужна новость: вставь ссылку или текст статьи, чтобы факты были настоящими")
@@ -215,7 +235,8 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
         facts = "FATOS da mão (não mude): " + json.dumps(slots["facts"], ensure_ascii=False)
     else:
         facts = "Sem fonte: use apenas conhecimento geral estável e contas que você possa conferir. Não invente estatísticas, casos, datas ou leis."
-    prompt = PROMPT.format(channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
+    fixed = f"O título deste vídeo JÁ está aprovado, copie-o sem mudar: «{title}». A linha 0 abre a mesma curiosidade e o roteiro responde exatamente a ele;" if title else ""
+    prompt = PROMPT.format(title=fixed, channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
                            n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=words[0] + 2, wmax=words[1] - 3,
                            avoid=(("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "") + redo,
                            example=json.dumps(dict(t["example"], slots={}) if slots else t["example"], ensure_ascii=False))
@@ -234,8 +255,14 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
                 k = spoken(d["lines"])
                 if not words[0] <= k <= words[1]:
                     err = f"длина: сейчас {k} слов вслух (числа считаются словами), нужно от {words[0]} до {words[1]}. " + ("Сократи" if k > words[1] else "Добавь смысла") + ", структуру не меняй"
+            if title and isinstance(d, dict):
+                d["title"] = title
+            elif not err:
+                err = bad_title(d.get("title"), source)
+                if err and n == 3:      # последняя попытка: заголовком станет первая фраза, она проверена вместе с текстом
+                    err, d["title"] = None, d["lines"][0].strip().rstrip(".")[:80]
             if not err and n < 3 and key and len(key.split()) < 5:      # главный ключ обязан быть в заголовке, а у постоянных тем и в первой фразе
-                if not has(d.get("title"), key):
+                if not title and not has(d.get("title"), key):
                     err = f"title: precisa conter a palavra-chave exata «{key}»"
                 elif not t["need_source"] and tpl not in ("chat", "poker") and not has(d["lines"][0], key):
                     err = f"linha 0: precisa conter a palavra-chave exata «{key}», de forma natural"

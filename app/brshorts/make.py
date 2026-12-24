@@ -361,7 +361,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     else:
         log("Пишу сценарий…", .05)
         hand = poker.deal(rng) if tpl == "poker" else None
-        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine), writer.redo_note(req.get("old"), req.get("note") or "") if req.get("replace") is not None else "")
+        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine), writer.redo_note(req.get("old"), req.get("note") or "") if req.get("replace") is not None else "", "" if tpl == "poker" else (req.get("title") or "").strip()[:95])
     if (req.get("title") or "").strip() and not kit:      # заголовок из утверждённого плана
         sc["title"] = req["title"].strip()[:95]
     nw = req.get("news")
