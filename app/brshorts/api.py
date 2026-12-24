@@ -57,9 +57,21 @@ def auto(a, d):
             {"news_add": a.queue_add, "news_del": a.queue_del, "news_up": a.queue_up}[act](str(d.get("id") or ""))
         elif act == "move":
             a.move(str(d.get("id") or ""), str(d.get("date") or ""), str(d.get("slot") or ""))
+        elif act == "clear":
+            a.clear()
+        elif act == "keys":
+            a.set_keys(d.get("text"))
         elif act == "approve":
             a.edit(d.get("items") or [])
             a.approve()
+        elif act == "retake":
+            k, m = a.keys(), str(d.get("mode") or "")
+            if m not in ("text", "template", "topic", "bg", "cover"):
+                return {"error": "Выбери, что переснять"}, None
+            for f, n in [("api_key", "Claude")] + ([("openai_key", "OpenAI")] if m == "cover" else [] if m == "bg" else [("eleven_key", "ElevenLabs")]):
+                if not k[f]:
+                    return {"error": f"Нет ключа {n} — добавь его в ⚙ Настройках программы", "need_key": f}, None
+            return None, lambda: a.retake(str(d.get("id") or ""), m, str(d.get("note") or ""))
         elif act in ("draft", "redo", "run"):
             k = a.keys()
             if not k["api_key"]:

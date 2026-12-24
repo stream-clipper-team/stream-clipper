@@ -8,6 +8,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import numpy as np
+
 from clipper.utils import check_cancel, log, run, safe_name
 
 from . import cover, poker, shot, sound, voice, writer
@@ -17,6 +19,7 @@ from .specs import CHANNELS, DIMS, TEMPLATES
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_VOICE, TAIL = 24.3, .7        # голос вместе с концовкой укладываем в 25 секунд
 MIN_VOICE = 19.4
+KIT_DAYS = 14        # столько дней храним заготовки для пересъёмки
 TPL_VER = 2
 
 
@@ -254,8 +257,66 @@ def words_for(mine):
     return round(pace * MIN_VOICE), round(pace * MAX_VOICE * 1.06)
 
 
+def kits(data_dir):
+    return os.path.join(data_dir, "brshorts", "kits")
+
+
+def save_kit(data_dir, d, audio, thumb, bg, work):
+    """Текст, озвучка и картинки готового ролика: из них его можно переснять, не платя за всё заново. Лежат две недели."""
+    root = kits(data_dir)
+    os.makedirs(root, exist_ok=True)
+    for x in os.listdir(root):
+        if time.time() - os.path.getmtime(os.path.join(root, x)) > KIT_DAYS * 86400:
+            shutil.rmtree(os.path.join(root, x), ignore_errors=True)
+    name = time.strftime("%Y%m%d_%H%M%S_") + f"{random.randrange(16 ** 4):04x}"
+    p = os.path.join(root, name)
+    os.makedirs(p)
+    np.save(os.path.join(p, "voice.npy"), np.asarray(audio, np.float32))
+    if thumb and os.path.isfile(thumb):
+        d["thumb"] = "thumb" + os.path.splitext(thumb)[1].lower()
+        shutil.copy(thumb, os.path.join(p, d["thumb"]))
+    if bg and os.path.abspath(bg).startswith(os.path.abspath(work)):
+        d["bg"] = "bgpic" + os.path.splitext(bg)[1].lower()
+        shutil.copy(bg, os.path.join(p, d["bg"]))
+    else:
+        d["bg"] = bg or ""
+    with open(os.path.join(p, "kit.json"), "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, default=float)
+    return name
+
+
+def load_kit(data_dir, name):
+    p = os.path.join(kits(data_dir), os.path.basename(name or "-"))
+    d = _load(os.path.join(p, "kit.json"), {})
+    if not d or not os.path.isfile(os.path.join(p, "voice.npy")):
+        return None
+    d["voice"] = os.path.join(p, "voice.npy")
+    for k in ("thumb", "bg"):
+        d[k] = os.path.join(p, d[k]) if d.get(k) else ""       # полный путь join не меняет
+        d[k] = d[k] if os.path.isfile(d[k]) else ""
+    return d
+
+
+def put_away(path, root):
+    """Неудачный ролик и файл с его текстами → папка «Неудачные». Возвращает новый путь или "", если ролика на месте нет."""
+    if not path or not os.path.isfile(path):
+        return ""
+    d = os.path.join(root, "Неудачные", time.strftime("%Y-%m-%d"))
+    os.makedirs(d, exist_ok=True)
+    b, e = os.path.splitext(os.path.basename(path))
+    n, k = b, 2
+    while os.path.exists(os.path.join(d, n + e)):
+        n, k = f"{b} ({k})", k + 1
+    shutil.move(path, os.path.join(d, n + e))
+    pub = os.path.splitext(path)[0] + " - Публикация.txt"
+    if os.path.isfile(pub):
+        shutil.move(pub, os.path.join(d, n + " - Публикация.txt"))
+    return os.path.join(d, n + e)
+
+
 def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
-    """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON). keys: api_key, eleven_key, pixabay_key, openai_key."""
+    """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON),
+    again (bg | cover — переснять из kit, меняя только фон или превью), kit, note, old (прошлые реплики), replace (файл неудачного ролика). keys: api_key, eleven_key, pixabay_key, openai_key."""
     cfg, rng = get_config(data_dir), random.Random()
     ch = next((c for c in cfg["channels"] if c["name"] == req.get("channel")), None) or (cfg["channels"] or [None])[0]
     if not ch:
@@ -275,23 +336,33 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     if thumb and not os.path.isfile(thumb):
         raise RuntimeError("Не нашёл картинку превью: " + thumb)
     t = TEMPLATES[tpl]
-    if not topic and not src and tpl != "poker" and not req.get("script"):
+    again = req.get("again") or ""
+    kit = load_kit(data_dir, req.get("kit")) if again else None
+    if again and not kit:
+        raise RuntimeError("Текст и озвучка этого ролика не сохранились. Переснять можно с новым текстом")
+    if not topic and not src and tpl != "poker" and not req.get("script") and not kit:
         raise RuntimeError("Напиши тему ролика или вставь новость")
     voices = {"n": ch["voice"], "a": ch.get("voice2") or ch["voice"], "b": ch.get("voice3") or ch["voice"]}
-    if not speak and not voices["n"]:
+    if not kit and not speak and not voices["n"]:
         raise RuntimeError(f"Укажи голос ElevenLabs для канала «{ch['name']}» (ниже, «Каналы»)")
     shot.probe()
     log(f"Шаблон «{t['name']}» · канал «{ch['name']}»", .03)
-    sc = req.get("script")
-    if sc:
+    sc = kit["sc"] if kit else req.get("script")
+    if kit:
+        try:
+            sc.update(writer.scene(sc, again, req.get("note") or "", keys.get("api_key"), ai_model))
+        except Exception as e:
+            check_cancel()
+            log(f"⚠ ИИ не описал новую картинку ({str(e)[:100]}), беру прежнее описание")
+    elif sc:
         e = writer.check(tpl, sc)
         if e:
             raise RuntimeError("Готовый сценарий не подходит шаблону: " + e)
     else:
         log("Пишу сценарий…", .05)
         hand = poker.deal(rng) if tpl == "poker" else None
-        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine))
-    if (req.get("title") or "").strip():      # заголовок из утверждённого плана
+        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine), writer.redo_note(req.get("old"), req.get("note") or "") if req.get("replace") is not None else "")
+    if (req.get("title") or "").strip() and not kit:      # заголовок из утверждённого плана
         sc["title"] = req["title"].strip()[:95]
     nw = req.get("news")
     if nw and tpl == "urgente":     # рубрику по возрасту и надёжности новости ставит программа, а не ИИ
@@ -302,21 +373,29 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     check_cancel()
     who, pause = t.get("who") or ["n"] * len(sc["lines"]), t.get("pause") or {}
     script = [{"text": re.sub(r"\s+", " ", x).strip(), "who": who[i], "pause": pause.get(i)} for i, x in enumerate(sc["lines"])]
-    log("Озвучка…", .2)
-    audio, lines = (speak or voice.speak)(script, voices, keys.get("eleven_key"), cfg.get("model") or "", log)
-    raw = lines[-1]["b"]
-    audio, lines = voice.squeeze(audio, lines, MAX_VOICE)
+    if kit:
+        log("Текст и озвучка прежние", .2)
+        audio, lines, raw = np.load(kit["voice"]).astype(np.float64), kit["lines"], kit["raw"]
+    else:
+        log("Озвучка…", .2)
+        audio, lines = (speak or voice.speak)(script, voices, keys.get("eleven_key"), cfg.get("model") or "", log)
+        raw = lines[-1]["b"]
+        audio, lines = voice.squeeze(audio, lines, MAX_VOICE)
     check_cancel()
     work = os.path.join(out_root, "_work", "brshorts", time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(work, exist_ok=True)
     try:
         log("Ищу фон…", .35)
-        bg_id, bg = req.get("bg") and ("file", req["bg"]) or find_bg(sc, t, topic, cfg, keys, ai_model, os.path.join(out_root, "_work", "brshorts", "footage"), work, used("bg"), rng)
+        bg_id, bg = again == "cover" and kit["bg"] and (kit.get("bg_id"), kit["bg"]) or req.get("bg") and ("file", req["bg"]) or find_bg(sc, t, topic, cfg, keys, ai_model, os.path.join(out_root, "_work", "brshorts", "footage"), work, used("bg"), rng)
         if not bg:
             log("Фон не найден: добавь ключ Pixabay или OpenAI в ⚙ Настройках либо папку с видео. Пока делаю на тёмном фоне")
         look = {"badge": ch["name"], "accent": _fresh(ch["colors"], used("accent"), rng), "sub": _fresh(range(3), used("sub"), rng),
                 "music": _fresh(range(len(sound.PRESETS)), used("music"), rng), "dim": _fresh(DIMS, used("dim"), rng)}
-        look.update(req.get("look") or {})
+        look.update(kit["look"] if kit else req.get("look") or {})
+        if again == "bg":
+            if not bg:
+                raise RuntimeError("Новый фон не нашёлся. Прежний ролик не тронут")
+            thumb = thumb or kit["thumb"]
         note = ""
         if not thumb and keys.get("openai_key"):
             log("Рисую превью…", .37)
@@ -325,6 +404,8 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
                 thumb = cover.draw(sc["cover"], scene, look["accent"], os.path.join(work, "gpt.jpg"), keys["openai_key"], keys.get("api_key") or "", ai_model)
             except Exception as e:
                 check_cancel()
+                if again == "cover":
+                    raise RuntimeError(f"OpenAI не нарисовал превью: {str(e)[:200]}. Прежний ролик не тронут")
                 note = str(e)[:200]
                 log(f"⚠ Превью от OpenAI не вышло ({note}). Ставлю простое")
         root, dir_note = out_base(cfg["out_dir"], out_root)
@@ -337,21 +418,36 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
             os.makedirs(out_dir, exist_ok=True)
         if dir_note:
             log(f"⚠ {dir_note}, сохраняю в {out_dir}")
+        tmp = os.path.join(work, "out.mp4")
+        dur = assemble(tpl, sc, audio, lines, look, bg, work, tmp, sound.pick_track(cfg["music"]), thumb)
+        away, bad = "", req.get("replace")
+        if bad:
+            try:        # прежний ролик убираем, только когда новый готов
+                away = put_away(bad, root)
+            except OSError as e:
+                away = "!"
+                log(f"⚠ Прежний ролик не переместился в «Неудачные», он открыт в другой программе? {str(e)[:100]}")
         base = safe_name(sc.get("title") or topic or t["name"], 70) or tpl
         out, k = os.path.join(out_dir, base + ".mp4"), 2
         while os.path.exists(out):
             out, k = os.path.join(out_dir, f"{base} ({k}).mp4"), k + 1
-        tmp = os.path.join(work, "out.mp4")
-        dur = assemble(tpl, sc, audio, lines, look, bg, work, tmp, sound.pick_track(cfg["music"]), thumb)
         shutil.move(tmp, out)
+        saved = ""
+        try:
+            saved = save_kit(data_dir, {"tpl": tpl, "sc": sc, "lines": lines, "raw": raw, "look": look, "bg_id": bg_id, "topic": topic, "source": src, "news": req.get("news")}, audio, thumb, bg, work)
+        except OSError as e:
+            log(f"⚠ Заготовка для пересъёмки не сохранилась: {str(e)[:100]}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     pub = os.path.splitext(out)[0] + " - Публикация.txt"
     with open(pub, "w", encoding="utf-8") as f:
         f.write(f"Название:\n{sc.get('title') or topic} #shorts\n\nОписание:\n{sc.get('description') or ''}\n\n{sc.get('hashtags') or ''}\n\nТеги:\n{sc.get('tags') or req.get('keys') or ''}\n\n"
                 f"Закреплённый комментарий ({sc.get('pin')}):\n{sc.get('pinned') or ''}\n")
+    for h in hist:
+        if away and away != "!" and h.get("file") == bad:
+            h["file"] = away
     hist.insert(0, {"channel": ch["name"], "template": tpl, "bg": bg_id, "hook": sc["lines"][0], "topic": topic, "date": time.strftime("%Y-%m-%d %H:%M"), "file": out, "pace": round(writer.spoken(sc["lines"]) / raw, 3),
                     **{x: look.get(x) for x in ("accent", "sub", "music", "dim")}})
     _save(hp, hist[:400])
     log(f"✓ {os.path.basename(out)} · {dur:.0f} с", 1.0)
-    return {"file": out, "dir": out_dir, "pub": pub, "cover_note": note, "dir_note": dir_note, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}
+    return {"kit": saved, "away": away, "file": out, "dir": out_dir, "pub": pub, "cover_note": note, "dir_note": dir_note, "title": sc.get("title") or base, "duration": dur, "template": t["name"], "channel": ch["name"], "lines": sc["lines"]}

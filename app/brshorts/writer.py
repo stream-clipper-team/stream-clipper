@@ -175,7 +175,34 @@ def check(tpl, d, source=""):
     return None
 
 
-def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68)):
+def redo_note(old, note):
+    """Просьба к ИИ при пересъёмке: прошлый текст не понравился, вот почему."""
+    out = "\n- esta é uma REGRAVAÇÃO: a versão anterior não agradou. Escreva outro texto, com outro gancho, outros exemplos e outra ordem de ideias."
+    if old:
+        out += f" Versão anterior (não repita): «{' '.join(old)[:900]}»."
+    if note:
+        out += f" O editor explicou o que não gostou (pode estar em russo): «{note[:400]}». Corrija isso, sem quebrar as outras regras."
+    return out
+
+
+def scene(sc, what, note, api_key, model):
+    """Новое описание фона или обложки к тому же тексту. what: bg | cover."""
+    import anthropic
+    old = {k: sc.get(k) for k in (("footage", "bg_image") if what == "bg" else ("cover_image",))}
+    ask = ("fundo do vídeo. footage: 3 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos, coisas concretas ligadas direto ao assunto, nada de desenho ou brinquedo; bg_image: em inglês, 1–2 frases, lugar ou objeto real, no Brasil quando fizer sentido" if what == "bg"
+           else "capa. cover_image: em inglês, 1–2 frases, um assunto claro ligado direto ao tema")
+    p = (f"Um YouTube Short brasileiro foi rejeitado pelo editor por causa da imagem de {ask}. Sem texto, sem números, sem marcas, sem pessoas reais.\nTítulo: {sc.get('title') or ''}\nFala: {' '.join(sc['lines'])[:900]}\n"
+         f"Versão rejeitada: {json.dumps(old, ensure_ascii=False)}\n" + (f"Comentário do editor (pode estar em russo): «{note[:400]}»\n" if note else "") + "Proponha algo claramente diferente e mais ligado ao assunto. Responda só com JSON com os mesmos campos.")
+    r = anthropic.Anthropic(api_key=api_key).messages.create(model=model, max_tokens=3000, messages=[{"role": "user", "content": p}])
+    m = re.search(r"\{.*\}", "".join(b.text for b in r.content if getattr(b, "type", "") == "text"), re.S)
+    d = json.loads(m.group(0), strict=False) if m else {}
+    ok = {k: d[k] for k in old if isinstance(d.get(k), list if k == "footage" else str) and d[k]}
+    if not ok:
+        raise ValueError("ИИ не предложил новую картинку")
+    return ok
+
+
+def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68), redo=""):
     t = TEMPLATES[tpl]
     if t["need_source"] and not source:
         raise RuntimeError(f"Шаблону «{t['name']}» нужна новость: вставь ссылку или текст статьи, чтобы факты были настоящими")
@@ -190,7 +217,7 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
         facts = "Sem fonte: use apenas conhecimento geral estável e contas que você possa conferir. Não invente estatísticas, casos, datas ou leis."
     prompt = PROMPT.format(channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
                            n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=words[0] + 2, wmax=words[1] - 3,
-                           avoid=("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "",
+                           avoid=(("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "") + redo,
                            example=json.dumps(dict(t["example"], slots={}) if slots else t["example"], ensure_ascii=False))
     key = (keys or "").split(",")[0].strip()
     cl, msgs, err = anthropic.Anthropic(api_key=api_key), [{"role": "user", "content": prompt}], None

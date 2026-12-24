@@ -21,8 +21,13 @@
   <div class="card" id="baTg"></div>
   <div class="sect"><h2>Google Таблица</h2></div>
   <div class="card" id="baSh"></div>
-  <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small" id="baDraft">📅 Составить на 3 дня</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
+  <div class="sect"><h2>План постоянных тем</h2><div class="spacer"></div><button class="btn small danger" id="baClear">🗑 Очистить план</button> <button class="btn small" id="baDraft">📅 Составить на 3 дня</button> <button class="btn small primary" id="baOk">✅ Утвердить план</button></div>
   <div class="card"><div class="hint" id="baCap" style="margin-bottom:8px"></div><div id="baPlan"></div></div>
+  <div class="sect"><h2>Готовые ролики за три дня</h2></div>
+  <div class="card" id="baMadeC"><div class="hint" style="margin-bottom:8px">Ролик не понравился — нажми «🔁 Переснять» и выбери, что именно. План не сдвинется, а прежний ролик уйдёт в папку «Неудачные», как только будет готов новый.</div><div id="baMade"></div><div class="hint" id="baMH" style="margin-top:8px"></div></div>
+  <div class="sect"><h2>Ключи</h2></div>
+  <div class="card"><div class="hint" style="margin-bottom:8px">Программа берёт ключ отсюда, подбирает к нему шаблон и только потом тему. Если тему убрать, её ключ встаёт первым в очередь.</div><div id="baKeys"></div>
+    <details style="margin-top:12px"><summary>Изменить список</summary><div class="hint" id="baKH" style="margin:8px 0"></div><textarea id="baKT" class="tc" rows="16" spellcheck="false" style="width:100%;font-family:monospace"></textarea><div style="margin-top:8px"><button class="btn small primary" id="baKS">Сохранить ключи</button></div></details></div>
   <div class="sect"><h2>Ближайшие новостные ролики</h2></div>
   <div class="card" id="baQ"></div>
   <div class="sect"><h2>Новости, которые видит программа</h2></div>
@@ -58,6 +63,17 @@
   </div>
     <div class="sect"><h2>Последние ролики</h2></div><div class="card" id="brLast"></div>`;
 
+  let keysDirty = false, openR = "";
+  const MODES = [["text", "✍️ Текст", "та же тема и тот же шаблон, ИИ напишет заново"], ["template", "🧩 Шаблон", "та же тема в другом шаблоне"], ["topic", "💡 Тема", "новая тема под тот же ключ"], ["bg", "🎞 Фон", "текст и озвучка останутся"], ["cover", "🖼 Превью", "текст, озвучка и фон останутся"]];
+  function drawMade() {
+    if (openR && $("baMade").querySelector(".ba-r")) return;      // не стираем то, что пишет человек
+    $("baMade").innerHTML = A.made.length ? `<table class="br-t">${A.made.map(m => `<tr><td class="d">${esc(m.when)} ${esc(m.slot)}<br><b>${esc(m.channel)}</b></td><td>${m.file ? `<a href="#" data-f="${esc(m.file)}">${esc(m.title)}</a>` : esc(m.title)}<div class="hint">${esc(m.template)}${m.redo ? ` · переснят: ${m.redo}` : ""}</div></td><td class="d" style="text-align:right"><button class="btn small" data-re="${m.id}">${openR === m.id ? "Закрыть" : "🔁 Переснять"}</button></td></tr>` + (openR === m.id ? `<tr class="ba-r"><td colspan="3">
+      <input id="baRN" type="text" maxlength="400" placeholder="Что не так? Необязательно, например: скучное начало" style="width:100%;margin-bottom:8px">
+      ${MODES.map(([k, n, h]) => `<div style="margin:6px 0"><button class="btn small" data-rm="${k}" ${(k === "bg" || k === "cover") && !m.kit ? "disabled" : ""}>${k === "topic" && m.news ? "💡 Новость" : n}</button> <span class="hint">${k === "topic" && m.news ? "другая новость: первая из очереди или следующая по важности" : h}${(k === "bg" || k === "cover") && !m.kit ? " (недоступно: у этого ролика они не сохранены)" : ""}</span></div>`).join("")}
+      <div class="hint">Если ролик уже на YouTube, удали его там или скрой, иначе на канале будет два похожих.</div></td></tr>` : "")).join("")}</table>` : `<div class="hint">Здесь появятся ролики, как только снимутся</div>`;
+  }
+  const openMade = id => { openR = openR === id ? "" : id; $("baMade").innerHTML = ""; drawMade(); };
+  const toast2 = (id, t) => { const b = $(id), o = b.textContent; b.textContent = t; setTimeout(() => { b.textContent = o; }, 1500); };
   const post = (o) => api("/api/br/auto", o);
   const fail = r => { if (!r.error) return false; if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return true; };
   const busy = () => S.running && (alert("Дождись окончания текущей обработки"), true);
@@ -95,7 +111,7 @@
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
         <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
-        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
+        ${x.status ? (A.made.some(m => m.id === x.id) ? `<div class="b"><button class="btn small" data-go="${x.id}">🔁 Переснять</button></div>` : "") : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
         : `<div class="hint">Плана ещё нет. Нажми «Составить на 3 дня»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
@@ -103,6 +119,10 @@
       <td>${x.id ? `<a href="${esc(x.link)}" target="_blank" rel="noreferrer">${esc(x.ru)}</a>` : `<span style="opacity:.6">подходящей новости пока нет, программа ищет</span>`}</td>
       <td class="d">${!x.id ? "" : x.mine ? `<span class="br-ok">📌 поставили вы</span>` : `🤖 выбор программы`}</td>
       <td class="d" style="text-align:right">${x.mine && i ? `<button class="btn small" data-nup="${esc(x.id)}" title="Раньше">▲</button> ` : ""}${x.id && !x.mine ? `<button class="btn small" data-nadd="${esc(x.id)}">📌 Закрепить</button> ` : ""}${x.id ? `<button class="btn small danger" data-ndel="${esc(x.id)}">✖ Убрать</button>` : ""}</td></tr>`).join("")}</table>` : `<div class="hint">Нет канала, который ведёт новости</div>`);
+    drawMade();
+    $("baKeys").innerHTML = `<table class="br-t">${A.keys.map(k => `<tr><td>${esc(k.key)}</td><td class="d">${k.vol} тыс. в месяц</td><td class="d">${esc(k.group)}</td><td class="d">${k.n ? `роликов: ${k.n}, последний ${k.last.slice(8)}.${k.last.slice(5, 7)}` : `<span class="br-warn">ещё не использован</span>`}</td><td class="d">${k.wait ? `<span class="br-ok">первый в очереди</span>` : k.plan ? `в плане: ${k.plan}` : ""}</td></tr>`).join("")}</table>`;
+    $("baKH").textContent = `Одна строка — один ключ: ключ; тысяч запросов в месяц; группа. Группы: ${A.groups.join(", ")}. Можно две группы через запятую.`;
+    if (!keysDirty && document.activeElement !== $("baKT")) $("baKT").value = A.keys_text;
     $("baNews").innerHTML = (A.news_note ? `<div class="hint br-warn" style="margin-bottom:8px">⚠ ${esc(A.news_note)}</div>` : "") + (A.news.length ? `<table class="br-t">${A.news.map(n => `<tr><td class="d"><b class="${n.imp >= 8 ? "br-warn" : ""}">${n.imp == null ? "…" : n.imp}</b></td><td><a href="${esc(n.link)}" target="_blank" rel="noreferrer">${esc(n.ru || n.title)}</a></td>
       <td class="d">${esc(n.source)}</td><td class="d">${esc(K[n.kind] || "")}</td><td class="d">${n.age < 1 ? "только что" : n.age + " ч назад"}</td><td class="d">${n.used ? `<span class="br-ok">ролик сделан</span>` : n.person ? `<span class="br-warn">пропуск: обвинение</span>` : A.queue.includes(n.id) ? `<span class="br-ok">📌 в очереди</span>` : `<button class="btn small" data-nadd="${esc(n.id)}">➕ В очередь</button>${n.skip ? " <span style='opacity:.6'>вы убрали</span>" : ""}`}</td></tr>`).join("")}</table><div class="hint" style="margin-top:8px">Цифра слева — важность от 0 до 10. От 8 — ролик сразу, от 5 — в ближайший выпуск. Новости с обвинениями против известных людей программа пропускает.</div>`
       : `<div class="hint">Появятся после включения автовыпуска: программа проверяет сайты раз в час</div>`);
@@ -115,6 +135,9 @@
   $("baPlan").addEventListener("change", async e => { const mv = e.target.dataset.mv; if (mv) { const [date, slot] = e.target.value.split("|"); if (slot) await act({ action: "move", id: mv, date, slot }); return; }
      const r = await post({ action: "edit", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } });
   $("baOk").onclick = async () => { const r = await post({ action: "approve", items: rows() }); dirty = false; if (!fail(r)) { A = r; drawAuto(); } };
+  $("baClear").onclick = async () => { if (busy() || !confirm("Убрать все неснятые темы и старый запас? Готовые ролики и новости останутся, ключи вернутся в очередь.")) return; await act({ action: "clear" }); };
+  $("baKS").onclick = async () => { const r = await post({ action: "keys", text: $("baKT").value }); if (!fail(r)) { A = r; keysDirty = false; drawAuto(); toast2("baKS", "Сохранено ✓"); } };
+  $("baKT").addEventListener("input", () => { keysDirty = true; });
   $("baDraft").onclick = async () => { if (busy()) return; const r = await post({ action: "draft" }); if (!fail(r)) follow("baHint"); };
   $("baRun").onclick = async () => { if (busy()) return; const r = await post({ action: "run" }); if (!fail(r)) follow("baHint"); };
   $("pageBrauto").addEventListener("click", async e => {
@@ -124,6 +147,10 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
+    else if (d.re) openMade(d.re);
+    else if (d.go) { openR = ""; openMade(d.go); $("baMadeC").scrollIntoView({ behavior: "smooth" }); }
+    else if (d.f) { e.preventDefault(); reveal(d.f); }
+    else if (d.rm) { if (busy()) return; const r = await post({ action: "retake", id: openR, mode: d.rm, note: $("baRN").value }); if (!fail(r)) { openMade(openR); follow("baMH"); } }
     else if (d.nadd) await act({ action: "news_add", id: d.nadd });
     else if (d.ndel) await act({ action: "news_del", id: d.ndel });
     else if (d.nup) await act({ action: "news_up", id: d.nup });
