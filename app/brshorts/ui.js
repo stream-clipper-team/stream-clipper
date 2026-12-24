@@ -103,7 +103,7 @@
       const w = A.plan.filter(x => !x.ok && !x.status && !x.off).length;
       $("baOk").disabled = !w; $("baOk").textContent = w ? `✅ Утвердить план (${w})` : "✅ План утверждён";
       if (!A.plan.length) $("baOk").textContent = "✅ Утвердить план";
-      $("baCap").textContent = A.plan.length ? `Тем впереди: ${A.used} из ${A.cap}, это 3 дня. Больше не добавится: чтобы вписать свою, убери лишнюю или впиши поверх неё. Ролики по новостям идут сверх этого, их программа выбирает сама.` : "";
+      $("baCap").textContent = A.plan.length ? `Тем впереди: ${A.used} из ${A.cap}, это 3 дня. Снятые ролики уходят отсюда в «Готовые». Больше трёх дней не добавится: чтобы вписать свою, убери лишнюю или впиши поверх неё. Ролики по новостям идут сверх этого, их программа выбирает сама.` : "";
       const dis = x => x.status ? "disabled" : "";
       $("baPlan").innerHTML = A.plan.length ? A.plan.map(x => `<div class="br-p" data-id="${x.id}">
         <div class="d">${esc(x.when)} ${x.slot === "day" ? "☀️ день" : "🌙 вечер"}<br><b>${esc(x.channel)}</b></div>
@@ -111,7 +111,7 @@
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
         <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
-        ${x.status ? (A.made.some(m => m.id === x.id) ? `<div class="b"><button class="btn small" data-go="${x.id}">🔁 Переснять</button></div>` : "") : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
+        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
         : `<div class="hint">Плана ещё нет. Нажми «Составить на 3 дня»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
@@ -148,7 +148,6 @@
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
     else if (d.re) openMade(d.re);
-    else if (d.go) { openR = ""; openMade(d.go); $("baMadeC").scrollIntoView({ behavior: "smooth" }); }
     else if (d.f) { e.preventDefault(); reveal(d.f); }
     else if (d.rm) { if (busy()) return; const r = await post({ action: "retake", id: openR, mode: d.rm, note: $("baRN").value }); if (!fail(r)) { openMade(openR); follow("baMH"); } }
     else if (d.nadd) await act({ action: "news_add", id: d.nadd });

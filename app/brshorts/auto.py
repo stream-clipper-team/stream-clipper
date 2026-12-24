@@ -26,6 +26,7 @@ PUB = {"day": ["12:00", "12:30", "13:00"], "evening": ["18:00", "19:00", "20:00"
 DEF = {"enabled": False, "day": "11:00", "evening": "15:00", "lead": 90, "breaking": True, "breaking_max": 2, "radar": 60, "tg_token": "", "tg_chat": "", "tg_name": "", "tg_code": "", "sheet": "", "sheet_url": ""}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 DAYS = 3        # на столько дней вперёд держим план: больше не висит
+NEWS_OLD = 72   # часов: новость старше уже не актуальна
 NEWS_DAY = 3    # новостных роликов в день, вместе с важными
 LOCK = threading.RLock()
 order = lambda p: (p[0], p[1] != "day")     # (дата, выпуск) по порядку
@@ -203,7 +204,7 @@ class Auto:
             x["when"] = f"{WD[d.weekday()]} {d:%d.%m}"
         return out
 
-    def pick_news(self, items, max_h=72):
+    def pick_news(self, items, max_h=NEWS_OLD):
         used = [n["title"] for n in items if n.get("used")]
         inq = {q["id"] for q in self.queue()}
         ok = [n for n in items if n["id"] not in inq and not n.get("skip") and n.get("imp", 0) >= 5 and n.get("person") is False and not n.get("used") and not n.get("bad") and news.age_h(n) <= max_h and not any(news.alike(n["title"], u) for u in used)]
@@ -879,7 +880,12 @@ class Auto:
         """Когда выпуск можно делать: от старта (срок минус запас) до конца окна."""
         c, day = self.cfg(), day or now().date()
         start = at(day, c[slot]) - dt.timedelta(minutes=int(c["lead"]))
-        end = at(day, c["evening"]) - dt.timedelta(minutes=int(c["lead"])) if slot == "day" else at(day, "22:30")
+        if slot == "day":
+            return start, at(day, c["evening"]) - dt.timedelta(minutes=int(c["lead"]))
+        end, d = at(day, "22:30"), dt.date.fromisoformat(day) if isinstance(day, str) else day
+        night = dt.datetime.combine(d + dt.timedelta(days=1), dt.time(0)).astimezone()      # в полночь у пользователя вчерашний выпуск закрывается
+        if night > start + dt.timedelta(hours=2):
+            end = min(end, night)
         return start, end
 
     def due(self):
@@ -908,6 +914,11 @@ class Auto:
             self.next_tg = time.time() + 15
             self.poll()
         self.trim()
+        old = [q for q in self.queue() if news.age_h(q) > NEWS_OLD]
+        for q in old:
+            self.queue_del(q["id"])
+        if old:
+            self.tell("🗞 Убрала из очереди устаревшие новости, им больше трёх дней:\n" + "\n".join("• " + (q.get("ru") or q["title"]) for q in old))
         t = dt.datetime.now()
         week = f"{t.isocalendar()[0]}-{t.isocalendar()[1]}"
         if c["tg_chat"] and t.weekday() == 0 and t.hour >= 10 and self._get("audit.json", {}).get("week") != week:      # раз в неделю, в понедельник
@@ -987,6 +998,8 @@ class Auto:
     def current(self):
         """Выпуск для кнопки «Сделать сейчас»."""
         t = now()
+        if t >= self.window("evening")[1]:      # у пользователя уже следующий день
+            return (t.date() + dt.timedelta(days=1)).isoformat(), "day"
         return t.date().isoformat(), "day" if t < self.window("evening")[0] else "evening"
 
     def loop(self):
@@ -1020,13 +1033,14 @@ class Auto:
                 day = t.date() + dt.timedelta(days=d)
                 r = at(day, c[s])
                 st = runs.get(f"{day} {s}", {})
-                if r > t - dt.timedelta(hours=6) and len(nxt) < 3:
-                    nxt.append({"slot": SLOTS[s], "ready": f"{r:%H:%M}", "local": local(r), "day": "сегодня" if d == 0 else "завтра", "done": len(st.get("done", []))})
-        P = [x for x in self.plan() if x["date"] >= t.date().isoformat()]
+                n = (r.astimezone().date() - t.astimezone().date()).days       # «сегодня» и «завтра» — по часам пользователя
+                if n >= 0 and r > t - dt.timedelta(hours=6) and len(nxt) < 3:
+                    nxt.append({"slot": SLOTS[s], "ready": f"{r:%H:%M}", "local": local(r), "day": "сегодня" if n == 0 else "завтра", "done": len(st.get("done", []))})
+        P = [x for x in self.plan() if not x["status"] and self.window(x["slot"], x["date"])[1] > t]        # снятое и прошедшее из плана уходит
         for x in P:
             d = dt.date.fromisoformat(x["date"])
             x["when"], x["open"] = f"{WD[d.weekday()]} {d:%d.%m}", self.open_slot(x["date"], x["slot"])
-        nw = [{**{q: n.get(q) for q in ("id", "ru", "title", "link", "source", "imp", "kind", "used", "copies", "person", "skip")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < 72]
+        nw = [{**{q: n.get(q) for q in ("id", "ru", "title", "link", "source", "imp", "kind", "used", "copies", "person", "skip")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < NEWS_OLD and not n.get("used")]
         nw.sort(key=lambda n: (bool(n["person"] or n["skip"]), -(n["imp"] or 0), n["age"]))
         return {"cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),
                 "tg_link": f"https://t.me/{c['tg_name']}?start={c['tg_code']}" if c["tg_token"] and not c["tg_chat"] else "", "tg_note": self.note, "sheet": bool(c["sheet"]), "sheet_url": c["sheet_url"], "sheet_note": self.sheet_note, "news_note": self.news_note, "cap": DAYS * len(SLOTS) * len(self.static()), "used": sum(1 for x in P if not x["status"] and x["topic"] and not x.get("off") and self.open_slot(x["date"], x["slot"])), "need": need, "next": nxt, "plan": P,
