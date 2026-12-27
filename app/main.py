@@ -1153,6 +1153,11 @@ def react_job(req):
             gp_len[g] = 0.0
     ctx = {"dir": None, "made": 0}
     req["_used"] = set()  # хуки и концовки не повторяются между моментами, пока есть свежие
+    vprep = None
+    if (req.get("voice_ins") or {}).get("text"):         # своя фраза голосом в нужную секунду (с паузой или поверх)
+        from clipper import voiceline
+        _on_log("Перевожу и озвучиваю голосовую вставку…")
+        vprep = voiceline.prepare(req["voice_ins"], settings, DATA, work)
 
     def out_dir_for(info):
         if not ctx["dir"]:
@@ -1207,6 +1212,11 @@ def react_job(req):
                              "width": 1080, "height": 1920}
                     out = os.path.join(out_dir, f"{rank:02d}-{k:03d}_{_safe_name(m.title or info.get('title') or 'реакция', 30)}.mp4")
                     res = render_clip(media, ts, dur - te, out, opts, rw, None)
+                    if vprep:
+                        from clipper import voiceline
+                        voiceline.apply(out, vprep)
+                        if vprep["pause"]:
+                            res["duration"] = res["duration"] + vprep["dur"]
                     thumb = make_thumbnail(out, os.path.splitext(out)[0] + ".jpg")
                     ctx["made"] += 1
                     with state_lock:
