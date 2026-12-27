@@ -347,6 +347,7 @@ def job(sources, s, timecodes=""):
                     downloaded = [os.path.join(cfg.work_dir, f) for f in os.listdir(cfg.work_dir) if f not in before]
                 n = len(report["clips"])
                 total_clips += n
+                seen_add(source, "clip", n, n, (report.get("video") or {}).get("title"))
                 with state_lock:
                     state["queue"][qi].update(status="done", clips=n, title=(report.get("video") or {}).get("title"))
                     state["out_dir"] = report.get("out_dir")
@@ -1151,7 +1152,7 @@ def react_job(req):
             gp_len[g] = probe_duration_safe(g)
         except Exception:
             gp_len[g] = 0.0
-    ctx = {"dir": None, "made": 0}
+    ctx = {"dir": None, "made": 0, "moms": 0}
     req["_used"] = set()  # хуки и концовки не повторяются между моментами, пока есть свежие
     vprep = None
     if (req.get("voice_ins") or {}).get("text"):         # своя фраза голосом в нужную секунду (с паузой или поверх)
@@ -1174,6 +1175,8 @@ def react_job(req):
 
     def on_moment(rank, total, m, md, words, info):
         out_dir = out_dir_for(info)
+        ctx["moms"] += 1
+        ctx["title"] = info.get("title")
         dur = float(m.end - m.start)
         _on_log(f"Момент {rank} из {total}: ищу камеру стримера…", (rank - 1) / total)
         cam = react.find_cam(md, m.start, m.end)
@@ -1248,6 +1251,8 @@ def react_job(req):
         report = run_pipeline(source, cfg, on_moment=on_moment)
         with state_lock:
             state["queue"][0].update(status="done", clips=ctx["made"], title=(report.get("video") or {}).get("title"))
+        if ctx["made"]:
+            seen_add(source, "react", ctx["moms"], ctx["made"], (report.get("video") or {}).get("title") or ctx.get("title"))
             state["message"] = (f"Готово! Видео: {ctx['made']} → папка «{rel_out(ctx['dir'])}»" if ctx["made"]
                                 else "Ярких моментов не нашлось. Попробуй другой стрим или больше моментов.")
             state["progress"] = 1.0
@@ -1627,6 +1632,154 @@ def _duration_cached(path, mtime):
 
 
 CAP_FILE = os.path.join(DATA, "captions.json")
+SEEN_FILE = os.path.join(DATA, "seen_sources.json")
+seen_lock = threading.Lock()
+
+
+def source_key(src):
+    """Одна и та же запись стрима под разными ссылками → один ключ (YouTube/Twitch по id видео, файл — путь + размер).
+    Ссылки на эфир канала (twitch.tv/имя, kick.com/имя) не запоминаем: там каждый раз новый эфир."""
+    s = (src or "").strip()
+    if not s:
+        return None
+    if os.path.isfile(s):
+        try:
+            return "file:" + os.path.normcase(os.path.abspath(s)) + "|" + str(os.path.getsize(s))
+        except OSError:
+            return None
+    from urllib.parse import urlparse, parse_qs
+    try:
+        u = urlparse(s if "://" in s else "https://" + s)
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    host = host[2:] if host.startswith("m.") else host
+    parts = [x for x in u.path.split("/") if x]
+    if host in ("youtube.com", "music.youtube.com", "youtu.be"):
+        vid = (parse_qs(u.query).get("v") or [None])[0]
+        if host == "youtu.be" and parts:
+            vid = parts[0]
+        elif not vid and len(parts) >= 2 and parts[0] in ("live", "shorts", "embed", "v"):
+            vid = parts[1]
+        return "yt:" + vid if vid else None
+    if host.endswith("twitch.tv"):
+        if len(parts) >= 2 and parts[0] == "videos":
+            return "tw:" + parts[1]
+        if "clip" in parts or host.startswith("clips."):
+            return "twclip:" + parts[-1]
+        if len(parts) >= 3 and parts[1] == "clip":
+            return "twclip:" + parts[2]
+        return None
+    if host.endswith("kick.com") and len(parts) <= 1:
+        return None
+    if not host or not parts:
+        return None
+    return host + "/" + "/".join(parts).lower()
+
+
+def _seen_load():
+    try:
+        with open(SEEN_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def seen_add(src, kind, moments, videos=None, title=None):
+    k = source_key(src)
+    if not k or not moments:
+        return
+    with seen_lock:
+        _seen_seed()
+        d = _seen_load()
+        d.setdefault(k, []).append({"date": time.strftime("%Y-%m-%d %H:%M"), "kind": kind, "moments": int(moments),
+                                    "videos": int(videos or moments), "title": (title or "")[:120], "src": src[:300]})
+        d[k] = d[k][-20:]
+        try:
+            tmp = SEEN_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, SEEN_FILE)
+        except OSError as e:
+            print("Не получилось запомнить ссылку:", e)
+
+
+KIND_RU = {"clip": "нарезка", "react": "реакция + геймплей"}
+
+
+def _plural(n, one, few, many):
+    n = abs(int(n))
+    return one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
+
+
+def _seen_seed():
+    """Первый запуск: подхватить уже сделанные нарезки из папки результатов (report.json), чтобы помнить и старое."""
+    if os.path.exists(SEEN_FILE):
+        return
+    d = {}
+    base = settings.get("output_dir") or ""
+    try:
+        names = os.listdir(base) if os.path.isdir(base) else []
+    except OSError:
+        names = []
+    for name in names:
+        rep = os.path.join(base, name, "report.json")
+        try:
+            with open(rep, encoding="utf-8") as f:
+                r = json.load(f)
+            v = r.get("video") or {}
+            src = v.get("source") or v.get("url") or ""
+            k = source_key(src) or source_key(v.get("url") or "")
+            n = len(r.get("clips") or [])
+            if not k or not n:
+                continue
+            d.setdefault(k, []).append({"date": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(rep))),
+                                        "kind": "clip", "moments": n, "videos": n, "title": (v.get("title") or "")[:120],
+                                        "src": src[:300]})
+        except Exception:
+            continue
+    for k in d:
+        d[k].sort(key=lambda h: h["date"])
+    try:
+        with open(SEEN_FILE, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        if d:
+            print(f"Запомнила старые нарезки, ссылок: {len(d)}")
+    except OSError:
+        pass
+
+
+def seen_warning(sources):
+    """Текст предупреждения, если что-то из этих ссылок/файлов уже делали; иначе None."""
+    with seen_lock:
+        _seen_seed()
+    d = _seen_load()
+    out = []
+    for src in sources:
+        hist = d.get(source_key(src) or "") or []
+        if not hist:
+            continue
+        name = next((h["title"] for h in reversed(hist) if h.get("title")), "") or src
+        lines = []
+        for h in hist[-5:]:
+            dt = h.get("date", "")
+            try:
+                dt = time.strftime("%d.%m.%Y", time.strptime(dt[:10], "%Y-%m-%d"))
+            except ValueError:
+                pass
+            m = h.get("moments", 0)
+            t = f"• {dt} — {m} {_plural(m, 'момент', 'момента', 'моментов')}"
+            if h.get("videos") and h["videos"] != m:
+                v = h["videos"]
+                t += f", {v} {_plural(v, 'видео', 'видео', 'видео')}"
+            t += f" ({KIND_RU.get(h.get('kind'), h.get('kind', ''))})"
+            lines.append(t)
+        out.append(f"«{name[:80]}» уже делали:\n" + "\n".join(lines))
+    if not out:
+        return None
+    return "\n\n".join(out) + "\n\nТочно сделать нарезку ещё раз? Моменты могут повториться."
 _cap_lock = threading.Lock()
 
 
@@ -2980,6 +3133,10 @@ class Handler(BaseHTTPRequestHandler):
                     if not state["running"]:
                         state.update(error=err, message="", progress=None, log=[], started=None, finished=None)
                 return self._json({"error": err}, 400)
+            if not data.get("force"):
+                warn = seen_warning(srcs)
+                if warn:
+                    return self._json({"seen": warn})
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Уже идёт обработка"}, 409)
@@ -3195,6 +3352,10 @@ class Handler(BaseHTTPRequestHandler):
             gameplay = [p for p in gameplay if os.path.isfile(p)]
             if not gameplay:
                 return self._json({"error": "Выбери хотя бы одно видео с геймплеем"})
+            if not data.get("force"):
+                warn = seen_warning([source])
+                if warn:
+                    return self._json({"seen": warn})
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
