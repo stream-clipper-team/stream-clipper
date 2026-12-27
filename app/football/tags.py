@@ -86,7 +86,7 @@ def cta_for(lang):
     """Призыв для языка ролика или None (выключен, не заполнен партнёр/лицензия, или гео без легальной рекламы ставок)."""
     g = CTA_GEOS.get(lang)
     cfg = (CTA or {}).get(g) if g else None
-    if not cfg or not cfg.get("on"):
+    if not cfg or cfg.get("on") is False:          # по умолчанию включено — нужен только партнёр (и лицензия для Польши)
         return None
     partner = str(cfg.get("partner") or "").strip()[:40]
     lic = str(cfg.get("license") or "").strip()[:40]

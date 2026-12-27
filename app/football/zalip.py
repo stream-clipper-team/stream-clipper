@@ -1001,8 +1001,17 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
     if p:
         txt = T["probs"].format(h=h, a=a, ph=round(p["home"] * 100), pd=round(p["draw"] * 100), pa=round(p["away"] * 100))
         ev(t_whistle + 0.9, t_end, "Small", f"{{\\pos(540,1090)\\an5\\fad(200,0)}}{_esc(txt)}", 3)
-    ev(1.0, t_end, "Small", f"{{\\an2\\pos(540,1800)}}{_esc(T['based'])}")
-    ev(t_whistle + 1.2, t_end, "Mid", f"{{\\an2\\pos(540,1740)\\fad(200,0)}}{_esc(cta)}", 3)
+    try:
+        from . import tags as _TG
+        pc = _TG.cta_for(lang)
+    except Exception:
+        pc = None
+    if pc:                                     # призыв «ссылка в профиле канала» + обязательные пометки
+        ev(t_whistle + 1.2, t_end, "Mid", f"{{\\an2\\pos(540,1700)\\fad(200,0)}}{_esc(pc['screen'])}", 3)
+        ev(t_whistle + 1.2, t_end, "Small", f"{{\\an2\\pos(540,1800)\\fad(200,0)}}{_esc(pc['small'])}", 3)
+    else:
+        ev(1.0, t_end, "Small", f"{{\\an2\\pos(540,1800)}}{_esc(T['based'])}")
+        ev(t_whistle + 1.2, t_end, "Mid", f"{{\\an2\\pos(540,1740)\\fad(200,0)}}{_esc(cta)}", 3)
     return "\n".join(L) + "\n", hook, cta
 
 
