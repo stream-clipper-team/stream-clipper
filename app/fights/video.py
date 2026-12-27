@@ -671,7 +671,13 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     ev(t_card, total, "Lab", f"{{\\pos(540,1520)\\fad(200,0)}}{T['winner']}", 6)
     ev(t_card, total, "Stamp", f"{{\\pos(540,1610)\\fad(150,0)\\fs{96 if len(f[win]['name']) < 16 else 72}}}{es(f[win]['name'].upper())}", 6)
     ev(t_card + 0.3, total, "Pick", f"{{\\pos(540,1712)\\fad(200,0)}}{es(T['by'][plan['method']].format(r=plan['r_fin']))}", 6)
-    ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1810)\\fad(200,0)}}{es(T['b_note'].format(event=f.get('event') or T['gala']))}", 6)
+    from football import tags as _TG
+    pc = _TG.cta_for(f.get("lang") or "pl")
+    if pc:
+        ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1770)\\fad(200,0)}}{es(pc['screen'])}", 6)
+        ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1845)\\fad(200,0)\\fs26}}{es(pc['small'])}", 6)
+    else:
+        ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1810)\\fad(200,0)}}{es(T['b_note'].format(event=f.get('event') or T['gala']))}", 6)
 
     tmp = tempfile.mkdtemp(prefix="fbattle_")
     try:
@@ -835,6 +841,11 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
     ev(beats["real"] + 0.3, total, "Pick", f"{{\\pos(540,1340)\\fad(150,0)\\fs50}}{es(f[w]['name'] + (' · ' + METHOD_PL[rm] if rm in METHOD_PL else ''))}", 3)
     ev(beats["verdict"], total, "Stamp", f"{{\\pos(540,1530)\\fad(80,0)\\t(0,160,\\fscx140\\fscy140)\\t(160,380,\\fscx100\\fscy100)}}{T[kind]}", 5)
     ev(beats["rec"], total, "Cta", f"{{\\pos(540,1720)\\fad(200,0)}}{es(T['p_rec'].format(h=stats_['hits'], t=stats_['total']))}", 4)
+    from football import tags as _TG
+    pc = _TG.cta_for(it.get("lang") or "pl")
+    if pc:
+        ev(beats["rec"] + 0.4, total, "Cta", f"{{\\pos(540,1800)\\fad(200,0)}}{es(pc['screen'])}", 4)
+        ev(beats["rec"] + 0.4, total, "Cta", f"{{\\pos(540,1865)\\fad(200,0)\\fs24}}{es(pc['small'])}", 4)
     tmp = tempfile.mkdtemp(prefix="fproof_")
     try:
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
