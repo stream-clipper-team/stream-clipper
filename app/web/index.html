@@ -169,8 +169,18 @@
   .sites { display: flex; gap: 8px; flex-wrap: wrap; }
 
   /* ---------- плитки настроек ---------- */
-  .opts { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(330px, 2fr) minmax(200px, 1.15fr) minmax(220px, 1.25fr); gap: 12px; margin-top: 20px; }
-  @media (max-width: 1150px) { .opts { grid-template-columns: 1fr 1fr; } }
+  .opts { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(230px, 1.15fr) minmax(330px, 1.8fr); gap: 12px; margin-top: 20px;
+    grid-template-areas: "cnt var fmt" "subs ai fmt"; }
+  .opts > .t-cnt { grid-area: cnt; } .opts > .t-var { grid-area: var; } .opts > .t-fmt { grid-area: fmt; align-items: flex-start; }
+  .opts > .t-subs { grid-area: subs; } .opts > .t-ai { grid-area: ai; }
+  @media (max-width: 1150px) { .opts { grid-template-columns: 1fr 1fr; grid-template-areas: "cnt var" "fmt fmt" "subs ai"; } }
+  .tile input.mini { width: 100%; margin-top: 8px; height: 34px; border-radius: 9px; background: rgba(var(--deep-rgb), .7);
+    border: 1px solid var(--line2); padding: 0 10px; outline: none; color: var(--text, #fff); font: inherit; font-size: 15px; font-weight: 700; }
+  .tile input.mini:focus { border-color: rgba(var(--acc2-rgb), .7); }
+  .tile.t-var:not(.on) { border-color: var(--line); background: rgba(255,255,255,.025); }
+  .tile.t-var:not(.on) .ti { background: rgba(var(--acc-rgb), .12); box-shadow: none; border-color: var(--line); }
+  .tile.t-var .opt { font-size: 12.5px; margin-top: 6px; }
+  .tile.t-var .big { font-size: 18px !important; white-space: nowrap; }
   .tile { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line);
     background: rgba(255,255,255,.025); cursor: pointer; user-select: none; transition: .2s; position: relative; }
   .tile:hover { border-color: var(--line2); background: rgba(var(--acc-rgb), .06); }
@@ -1250,17 +1260,15 @@
   </div>
 
   <div class="opts">
-    <div class="tile count">
+    <div class="tile count t-cnt">
       <div class="ti">🎬</div>
-      <div class="tt"><b>Сколько моментов</b><input id="num" type="number" min="1" max="100" step="1" class="mini"
-           style="width:100%;margin-top:8px;font-size:16px" title="Впиши сколько угодно от 1 до 100"
+      <div class="tt"><b>Сколько моментов</b><input id="num" type="number" min="1" max="100" step="1" class="mini" title="Впиши сколько угодно от 1 до 100"
            oninput="numv.textContent=Math.max(1,Math.min(100,Math.round(+this.value||1)));mPerDraw()" onchange="this.value=Math.max(1,Math.min(100,Math.round(+this.value||1)));saveSet()"></div>
-      <div class="big" id="numv"></div>
+      <div class="big" id="numv" style="display:none"></div>
     </div>
-    <div class="tile count" style="cursor:default">
+    <div class="tile count t-var" id="mPerTile" style="cursor:default">
       <div class="ti">🎲</div>
-      <div class="tt"><b>Вариаций на момент</b><input id="mPer" type="number" min="1" max="50" step="1" value="1" class="mini"
-           style="width:100%;margin-top:8px;font-size:16px" title="1 — один клип на момент. Больше — уникальные версии каждого момента"
+      <div class="tt"><b>Вариаций на момент</b><input id="mPer" type="number" min="1" max="50" step="1" value="1" class="mini" title="1 — один клип на момент. Больше — уникальные версии каждого момента"
            oninput="mPerDraw()" onchange="this.value=Math.max(1,Math.min(50,Math.round(+this.value||1)));mPerDraw()">
         <div id="mPerOpts" style="display:none;margin-top:6px">
           <label class="opt"><input type="checkbox" class="cb" id="mPerHooks" checked onchange="mPerDraw()"><span class="sw"></span> Разные хуки</label>
@@ -1268,7 +1276,7 @@
         </div></div>
       <div class="big" id="mPerTotal"></div>
     </div>
-    <div class="tile wide" style="cursor:default">
+    <div class="tile wide t-fmt" style="cursor:default">
       <div class="ti">📐</div>
       <div class="tt"><b>Формат</b>
         <div class="seg" id="fmtSeg">
@@ -1281,7 +1289,7 @@
           <option value="top">Лицо стримера сверху, игра снизу</option></select>
           <div class="hint" style="margin:4px 0 0">Камеру и игру программа берёт из этого же стрима. Если игра вертикальная посреди экрана 16:9 — возьмёт её по центру, без пустых краёв. Камеры нет — сделает вертикальный ролик.</div></div></div>
     </div>
-    <div class="tile" style="cursor:default">
+    <div class="tile t-subs" style="cursor:default">
       <div class="ti">💬</div>
       <div class="tt"><b>Субтитры</b>
         <select id="subs_style" class="mini" onchange="saveSet()">
@@ -1291,7 +1299,7 @@
           <option value="caps">Крупные КАПСОМ</option>
         </select></div>
     </div>
-    <label class="tile"><div class="ti">✨</div><div class="tt"><b>ИИ-отбор</b><span>отсеивает скучное, даёт названия и хуки</span></div>
+    <label class="tile t-ai"><div class="ti">✨</div><div class="tt"><b>ИИ-отбор</b><span>отсеивает скучное, даёт названия и хуки</span></div>
       <input type="checkbox" class="cb" id="ai" onchange="saveSet()"><span class="sw"></span></label>
   </div>
   <details class="more" id="mVoiceBox">
@@ -2427,6 +2435,7 @@ function mPerDraw() {
   const per = Math.max(1, Math.min(50, Math.round(+$("mPer").value || 1)));
   const n = Math.max(1, Math.min(100, Math.round(+$("num").value || 1)));
   $("mPerOpts").style.display = per > 1 ? "block" : "none";
+  $("mPerTile").classList.toggle("on", per > 1);
   $("mPerTotal").textContent = per > 1 ? "до " + n * per : "";
   $("mPerTotal").title = per > 1 ? `до ${n * per} видео: ${n} моментов × ${per} вариаций` : "";
   try { localStorage.setItem("mPer", JSON.stringify({ per, hooks: $("mPerHooks").checked, ends: $("mPerEnds").checked })); } catch (e) {}
