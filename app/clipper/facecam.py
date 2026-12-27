@@ -119,6 +119,73 @@ def _edge(profile, start, stop, step):
     return idx[k] if vals[k] > base * 3.0 else None
 
 
+def _runs(mask, gap):
+    """Сплошные участки True (разрывы короче gap склеиваем) → [(начало, конец)]."""
+    runs, st, last = [], None, None
+    for i, v in enumerate(mask):
+        if v:
+            if st is None:
+                st = i
+            elif i - last > gap:
+                runs.append((st, last + 1))
+                st = i
+            last = i
+    if st is not None:
+        runs.append((st, last + 1))
+    return runs
+
+
+def game_box_from_frames(frames, ah, src_w, src_h, holes=()):
+    """Стример показывает вертикальную игру (телефон, вертикальное окно) посреди кадра 16:9:
+    ищем узкую полосу, где картинка меняется, при том что по бокам всё стоит. → (x, y, w, h) в пикселях или None.
+    holes — прямоугольники (l, t, r, b) в координатах кадра анализа, которые не считаем (вебки)."""
+    if len(frames) < 3:
+        return None
+    st = np.stack([f.astype(np.float32) for f in frames])
+    motion = np.abs(np.diff(st, axis=0)).mean(axis=0)
+    for (l, t, r, b) in holes:
+        motion[int(max(0, t)):int(b), int(max(0, l)):int(r)] = 0
+    W = motion.shape[1]
+    moving = (motion > 6).astype(np.float32)        # пиксель «живой», если заметно менялся между кадрами
+    prof = moving.mean(axis=0)                       # доля живых пикселей по высоте: у игры почти вся колонка
+    k = max(3, W // 100)
+    prof = np.convolve(prof, np.ones(k) / k, mode="same")
+    top = float(np.percentile(prof, 97))
+    if top < 0.35:
+        return None  # нет полосы, которая живёт на всю высоту
+    runs = _runs(prof > max(0.06, top * 0.2), gap=int(W * 0.02))
+    if not runs:
+        return None
+    a, b = max(runs, key=lambda r: prof[r[0]:r[1]].sum())
+    a, b = a + k // 2, b - k // 2  # сглаживание расширило края
+    frac = (b - a) / W
+    if not (0.15 <= frac <= 0.58):
+        return None  # это не вертикальная игра, а обычный широкий кадр
+    inside = float(prof[a:b].mean())
+    outside = float(np.concatenate([prof[:a], prof[b:]]).mean()) if (a > 0 or b < W) else 0.0
+    if outside > inside * 0.3:
+        return None  # по бокам тоже всё движется (размытая копия игры и т.п.) — оставляем как есть
+    rows = moving[:, a:b].mean(axis=1)
+    rows = np.convolve(rows, np.ones(k) / k, mode="same")
+    rr = _runs(rows > float(np.percentile(rows, 97)) * 0.2, gap=int(ah * 0.04))
+    t0, t1 = (max(rr, key=lambda r: r[1] - r[0]) if rr else (0, ah))
+    if (t1 - t0) < ah * 0.5:
+        t0, t1 = 0, ah
+    pad = 0
+    a, b = max(0, a - pad), min(W, b + pad)
+    s = src_w / W
+    return (float(a * s), float(t0 * s), float((b - a) * s), float((t1 - t0) * s))
+
+
+def detect_game_box(media, t0, t1, src_w, src_h):
+    """Без камеры: только поиск вертикальной игры посреди кадра."""
+    frames, ah = _grab_frames(media, t0, t1, src_w, src_h)
+    box = game_box_from_frames(frames, ah, src_w, src_h)
+    if box:
+        log(f"Нашла вертикальную игру посреди кадра — беру её крупно ({int(box[2])}×{int(box[3])})")
+    return box
+
+
 def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
     """Ищет камеру в отрезке [t0, t1] (у стримеров камера может переезжать по ходу стрима).
     Возвращает {"rect": (x, y, w, h) в пикселях исходника, "game_cx": 0..1} или None."""
@@ -216,7 +283,13 @@ def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
         if min(win[1], r2 / AW) - max(win[0], l2 / AW) > 0.005:
             masks.append((l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s))
     found = sum(v is not None for v in (left, right, top, bottom))
+    gbox = game_box_from_frames(frames, ah, src_w, src_h, holes=[(L, T, R, B)] + list(others))
+    if gbox:
+        log(f"Игра вертикальная посреди кадра — беру её по центру ({int(gbox[2])}×{int(gbox[3])})")
+        gx0, gx1 = gbox[0], gbox[0] + gbox[2]
+        allc = [rect] + [(l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s) for (l2, t2, r2, b2) in others]
+        masks = [c for c in allc if min(gx1, c[0] + c[2]) - max(gx0, c[0]) > 4]  # вебка поверх игры — размываем
     cams = [tuple(float(v) for v in rect)] + [(l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s) for (l2, t2, r2, b2) in others]
     return {"rect": tuple(float(v) for v in rect), "game_cx": float(game_cx), "top_h": int(top_h), "cams": cams,
-            "masks": [tuple(float(v) for v in m) for m in masks],
+            "masks": [tuple(float(v) for v in m) for m in masks], "game_box": gbox,
             "by": "frame" if found >= 2 else "face"}

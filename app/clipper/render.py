@@ -631,6 +631,7 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
     fmt = o["format"]
     if fmt == "facecam" and not (facecam and facecam.get("rect")):
         fmt = "vertical"
+    game_box = (facecam or {}).get("game_box")  # вертикальная игра посреди кадра 16:9 → (x, y, w, h) в пикселях
     dur = float(end - start)
     src_w, src_h = media.get("width") or 1920, media.get("height") or 1080
     rot = o.get("rotate") or "none"
@@ -639,6 +640,7 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
     raw_w, raw_h = src_w, src_h          # размеры до поворота (для закрытия старых субтитров)
     if rot in ("cw", "ccw"):
         src_w, src_h = src_h, src_w
+        game_box = None
         if fmt == "facecam":
             fmt = "vertical"             # после поворота рамка камеры уже не там
     speed = min(2.0, max(0.5, float(o.get("speed") or 1.0)))
@@ -783,8 +785,36 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             f.append(f"[{label_in}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=10:2,"
                      f"eq=brightness=-0.08,scale={out_w}:{out_h},setsar=1[{label_out}]")
 
+        def game_fit(label_in, gw, gh, label_out):
+            """Вертикальная игра из середины кадра 16:9: вырезаем её и вписываем в gw×gh.
+            Приближаем не больше чем в 1,25 раза от «целиком влезает», остальное — размытый фон из той же игры."""
+            bx, by, bw, bh = [int(round(v)) for v in game_box]
+            bx, by = max(0, min(bx, src_w - 16)), max(0, min(by, src_h - 16))
+            bw, bh = _even(min(bw, src_w - bx)), _even(min(bh, src_h - by))
+            sc = min(max(gw / bw, gh / bh), min(gw / bw, gh / bh) * 1.25)
+            sw, sh = _even(bw * sc), _even(bh * sc)
+            if sw >= gw and sh >= gh:
+                f.append(f"[{label_in}]crop={bw}:{bh}:{bx}:{by},scale={sw}:{sh},crop={gw}:{gh},setsar=1[{label_out}]")
+                return
+            cw, ch = min(sw, gw), min(sh, gh)
+            f.append(f"[{label_in}]crop={bw}:{bh}:{bx}:{by},split=2[gfa{label_out}][gfb{label_out}];"
+                     f"[gfa{label_out}]scale={max(2, gw // 4 // 2 * 2)}:{max(2, gh // 4 // 2 * 2)}:force_original_aspect_ratio=increase,"
+                     f"crop={max(2, gw // 4 // 2 * 2)}:{max(2, gh // 4 // 2 * 2)},boxblur=8:2,eq=brightness=-0.1,scale={gw}:{gh},setsar=1[gfg{label_out}];"
+                     f"[gfb{label_out}]scale={sw}:{sh},crop={cw}:{ch},setsar=1[gff{label_out}];"
+                     f"[gfg{label_out}][gff{label_out}]overlay=(W-w)/2:(H-h)/2[{label_out}]")
+
+        cam_bottom = o.get("cam_pos") == "bottom"
         top_h = None
-        if fmt == "vertical" and styled:
+        if fmt == "vertical" and game_box and not styled:
+            game_fit("src", 1080, 1920, "lay")
+        elif fmt == "vertical" and game_box:
+            fw, fh = 1080 - 2 * gap, 1920 - 2 * gap
+            f.append("[src]split=2[a][b]")
+            blur_bg("a", "bg")
+            game_fit("b", fw, fh, "fg0")
+            rounded("fg0", fw, fh, "fg")
+            f.append(f"[bg][fg]overlay={gap}:{gap}[lay]")
+        elif fmt == "vertical" and styled:
             fw = 1080 - 2 * gap
             fh = _even(fw * src_h / src_w)
             f.append("[src]split=2[a][b]")
@@ -821,9 +851,13 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             gsrc += f"[{cur}]"
             if not styled:
                 f.append(f"[src]split=2[a][b];"
-                         f"[a]crop={w}:{h}:{x}:{y},scale=1080:{top_h}:force_original_aspect_ratio=increase,crop=1080:{top_h},setsar=1[top];"
-                         f"{gsrc}scale={sw}:{sh},crop=1080:{bot_h}:{cx}:{(sh - bot_h) // 2},setsar=1[bot];"
-                         f"[top][bot]vstack=inputs=2[lay]")
+                         f"[a]crop={w}:{h}:{x}:{y},scale=1080:{top_h}:force_original_aspect_ratio=increase,crop=1080:{top_h},setsar=1[top]")
+                if game_box:
+                    f.append(f"{gsrc}null[gb0]")
+                    game_fit("gb0", 1080, bot_h, "bot")
+                else:
+                    f.append(f"{gsrc}scale={sw}:{sh},crop=1080:{bot_h}:{cx}:{(sh - bot_h) // 2},setsar=1[bot]")
+                f.append("[bot][top]vstack=inputs=2[lay]" if cam_bottom else "[top][bot]vstack=inputs=2[lay]")
             else:
                 iw = 1080 - 2 * gap
                 th = _even(top_h - gap * 1.5)
@@ -834,10 +868,17 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                 f.append("[src]split=3[a][b][c]")
                 blur_bg("c", "bg")
                 f.append(f"[a]crop={w}:{h}:{x}:{y},scale={iw}:{th}:force_original_aspect_ratio=increase,crop={iw}:{th},setsar=1[t0]")
-                f.append(f"{gsrc}scale={sw2}:{sh2},crop={iw}:{bh}:{cx2}:{(sh2 - bh) // 2},setsar=1[b0]")
+                if game_box:
+                    f.append(f"{gsrc}null[gb0]")
+                    game_fit("gb0", iw, bh, "b0")
+                else:
+                    f.append(f"{gsrc}scale={sw2}:{sh2},crop={iw}:{bh}:{cx2}:{(sh2 - bh) // 2},setsar=1[b0]")
                 rounded("t0", iw, th, "t1")
                 rounded("b0", iw, bh, "b1")
-                f.append(f"[bg][t1]overlay={gap}:{gap}[l1];[l1][b1]overlay={gap}:{top_h + gap // 2}[lay]")
+                if cam_bottom:
+                    f.append(f"[bg][b1]overlay={gap}:{gap}[l1];[l1][t1]overlay={gap}:{bot_h + gap // 2}[lay]")
+                else:
+                    f.append(f"[bg][t1]overlay={gap}:{gap}[l1];[l1][b1]overlay={gap}:{top_h + gap // 2}[lay]")
         elif styled:
             iw = out_w - 2 * gap
             ih = _even(iw * out_h / out_w)  # пропорции кадра сохраняем
@@ -881,7 +922,10 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                      f"[{last}][wm]overlay={pos}[wmo]")
             last = "wmo"
 
-        ass = build_ass(rel_words, o["subs_style"], out_w, out_h, fmt, top_h, o.get("subs_y"), o.get("sub_look"))
+        subs_y = o.get("subs_y")
+        if subs_y is None and fmt == "facecam" and cam_bottom and top_h:
+            subs_y = (1920 - top_h) / 1920  # субтитры — на линии раздела игры и камеры
+        ass = build_ass(rel_words, o["subs_style"], out_w, out_h, fmt, top_h, subs_y, o.get("sub_look"))
         if ass:
             with open(os.path.join(tmp, "subs.ass"), "w", encoding="utf-8") as fh:
                 fh.write(ass)

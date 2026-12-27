@@ -241,7 +241,21 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
                         facecam = {}
                     if not facecam:
                         log(f"В клипе {rank} камеру не нашёл — делаю обычный вертикальный")
+                        try:
+                            from .facecam import detect_game_box
+                            gb = detect_game_box(md, m.start, m.end, md["width"], md["height"])
+                            facecam = {"game_box": gb} if gb else {}
+                        except Cancelled:
+                            raise
+                        except Exception:
+                            facecam = {}
                 res = render_clip(md, m.start, m.end, out, opts, words, m.peak, facecam or None)
+                vprep = getattr(cfg, "voice_prep", None)
+                if vprep:  # своя фраза голосом в нужную секунду
+                    from .voiceline import apply as _vl_apply
+                    _vl_apply(out, vprep)
+                    if vprep.get("pause"):
+                        res["duration"] = res["duration"] + vprep["dur"]
                 break
             except Cancelled:
                 raise
