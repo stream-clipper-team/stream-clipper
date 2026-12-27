@@ -419,7 +419,8 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
     ev(t_pick + 0.35, total, "Pick", f"{{\\pos(540,1680)\\fad(200,0)\\fs{50 if len(pt) < 42 else 42}}}{es(pt)}", 5)
     if pc:
         ev(beats["cta"], total, "Cta", f"{{\\pos(540,1760)\\fad(200,0)}}{es(pc['screen'] + ((' • ' + pc['sub']) if pc['sub'] else ''))}", 4)
-        ev(beats["cta"], total, "Cta", f"{{\\pos(540,1840)\\fad(200,0)\\fs26}}{es(pc['small'])}", 4)
+        if pc['small']:
+            ev(beats["cta"], total, "Cta", f"{{\\pos(540,1840)\\fad(200,0)\\fs26}}{es(pc['small'])}", 4)
     else:
         ev(beats["cta"], total, "Cta", f"{{\\pos(540,1800)\\fad(200,0)}}{es(rng.choice(T['cta']))}", 4)
 
@@ -675,7 +676,8 @@ def make_battle_video(f, p, out_path, voice=None, quality="std", seed=None, prog
     pc = _TG.cta_for(f.get("lang") or "pl")
     if pc:
         ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1770)\\fad(200,0)}}{es(pc['screen'])}", 6)
-        ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1845)\\fad(200,0)\\fs26}}{es(pc['small'])}", 6)
+        if pc['small']:
+            ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1845)\\fad(200,0)\\fs26}}{es(pc['small'])}", 6)
     else:
         ev(t_card + 0.6, total, "Cta", f"{{\\pos(540,1810)\\fad(200,0)}}{es(T['b_note'].format(event=f.get('event') or T['gala']))}", 6)
 
@@ -845,7 +847,8 @@ def make_proof_video(it, stats_, out_path, voice=None, quality="std", seed=None,
     pc = _TG.cta_for(it.get("lang") or "pl")
     if pc:
         ev(beats["rec"] + 0.4, total, "Cta", f"{{\\pos(540,1800)\\fad(200,0)}}{es(pc['screen'])}", 4)
-        ev(beats["rec"] + 0.4, total, "Cta", f"{{\\pos(540,1865)\\fad(200,0)\\fs24}}{es(pc['small'])}", 4)
+        if pc['small']:
+            ev(beats["rec"] + 0.4, total, "Cta", f"{{\\pos(540,1865)\\fad(200,0)\\fs24}}{es(pc['small'])}", 4)
     tmp = tempfile.mkdtemp(prefix="fproof_")
     try:
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
