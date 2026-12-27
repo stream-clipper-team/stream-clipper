@@ -2683,7 +2683,7 @@ async function setLoad() {
   $("setAsk").checked = st.ask_no_ai !== false;
   $("setEco").checked = st.ai_economy !== false; setPriceHint();
   const cta = st.cta || {};
-  ["PL", "EN"].forEach(g => { const c = cta[g] || {}; $("cta" + g + "_on").checked = !!c.on;
+  ["PL", "EN"].forEach(g => { const c = cta[g] || {}; $("cta" + g + "_on").checked = c.on !== false;
     ["partner", "license", "offer"].forEach(k => { const el = $("cta" + g + "_" + k); if (el) el.value = c[k] || ""; }); });
   $("setOut").value = st.output_dir || "";
   setDrawKeys();
