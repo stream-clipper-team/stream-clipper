@@ -2132,6 +2132,47 @@ def news_job(prog, req):
     return {"videos": res, "folder": out_dir}
 
 
+def _proof_copies(r, req, out_dir, base_name, lang, prog):
+    """Копии ролика-подтверждения для разных каналов (до 10): кадр, цвет, скорость, зерно/виньетка и свой заголовок
+    и описание. Делаются из готового ролика через ffmpeg — озвучка та же, кредиты ElevenLabs не тратятся."""
+    from football import autopilot as AP, news as NWS
+    n = max(1, min(10, int(req.get("copies") or 1)))
+    out = [r]
+    if n <= 1:
+        return out
+    src = r["file"]
+    r["copy"], r["copies"] = 1, n
+    rng = random.Random()
+    for k in range(1, n):
+        prog(f"Копия для канала {k + 1} из {n}…", k / n)
+        dst = AP.numbered(out_dir, f"{base_name} канал {k + 1}")
+        vf = NWS._uniq_vf(rng).rstrip(",")
+        sp = round(rng.choice([rng.uniform(0.95, 0.98), rng.uniform(1.02, 1.06)]), 3)
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", src, "-vf", f"{vf},setpts=PTS/{sp}", "-af", f"atempo={sp}",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+               "-map_metadata", "-1", dst]
+        subprocess.run(cmd, check=True, **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+        c = dict(r.get("caption") or {k_: r.get(k_) for k_ in ("title", "description", "hashtags", "hashtags_yt") if r.get(k_)})
+        a = NWS._ALT.get(lang) or NWS._ALT["pt"]
+        if c.get("title"):
+            c["title"] = a["t"][(k - 1) % len(a["t"])].format(t=re.sub(r"\s*[🔥⚡‼️😳🤯👀✅]+\s*", " ", c["title"]).strip())[:95]
+        if c.get("description"):
+            qs = {"pt": ["Você também acertou? Conta nos comentários!", "Quem acerta o próximo? Deixa seu palpite!",
+                         "Próximo palpite já vem aí — comenta o seu!", "Acertou junto com a gente? Comenta aí!"],
+                  "pl": ["Też to trafiłeś? Pisz w komentarzu!", "Kto następny? Napisz swój typ!",
+                         "Kolejny typ już wkrótce — zostaw swój w komentarzu!", "Typowałeś tak samo? Daj znać!"],
+                  "en": ["Did you call it too? Tell us below!", "Who's next? Drop your prediction!",
+                         "Next pick coming soon — leave yours in the comments!", "Called it with us? Let us know!"]}.get(lang) or a["q"]
+            c["description"] = c["description"].rstrip() + "\n" + qs[(k - 1) % len(qs)]
+        rk = dict(r, file=dst, copy=k + 1, copies=n)
+        if r.get("caption"):
+            rk["caption"] = c
+        else:
+            rk.update(c)
+        out.append(rk)
+    return out
+
+
 def proof_job(prog, req):
     from football import results as RS, autopilot
     items = RS.load(DATA)
@@ -2143,7 +2184,10 @@ def proof_job(prog, req):
     r = RS.make_proof_video(it, items, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
     it["proof"] = path
     RS.save(DATA, items)
-    return {"videos": [r], "folder": out_dir}
+    from football.leagues import GEOS as _G
+    lang = it.get("lang") or _G.get(it.get("geo") or settings.get("foot_geo") or "BR", _G["BR"]).get("lang", "pt")
+    vids = _proof_copies(r, req, out_dir, f"Подтверждение {autopilot.short_name(it['home'], 2)} {autopilot.short_name(it['away'], 2)}", lang, prog)
+    return {"videos": vids, "folder": out_dir}
 
 
 def mass_proof_job(prog, req):
@@ -2157,7 +2201,8 @@ def mass_proof_job(prog, req):
     r = RS.make_mass_proof_video(g, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
     g["proof"] = path
     RS.save_mass(DATA, groups)
-    return {"videos": [r], "folder": out_dir}
+    vids = _proof_copies(r, req, out_dir, f"Подтверждение массового {g['hits']} из {g['played']}", g.get("lang") or "pt", prog)
+    return {"videos": vids, "folder": out_dir}
 
 
 def autopilot_job(prog, req):
@@ -2344,12 +2389,14 @@ def fight_proof_job(prog, req):
     geo = f.get("geo") or "PL"
     f.setdefault("lang", "pl")
     out_dir = _fight_dir("Подтверждения", geo)
-    path = AP.numbered(out_dir, f"{'Acertamos' if f.get('lang') == 'pt' else 'Trafiliśmy'} {FV.surname(f['a']['name'])} {FV.surname(f['b']['name'])}")
+    base = f"{'Acertamos' if f.get('lang') == 'pt' else 'Trafiliśmy'} {FV.surname(f['a']['name'])} {FV.surname(f['b']['name'])}"
+    path = AP.numbered(out_dir, base)
     r = FV.make_proof_video(it, ledger.stats(ledger.of_geo(items, geo)), path, voice=vcfg, quality=req.get("quality", "std"), progress=prog)
     insert_into(path, req, prog)
     it["proof"] = path
     ledger.save(DATA, items)
-    return {"videos": [r], "folder": out_dir}
+    vids = _proof_copies(r, req, out_dir, base, f.get("lang") or "pl", prog)
+    return {"videos": vids, "folder": out_dir}
 
 
 # ---------------------------------------------------------------- автопилот боёв
