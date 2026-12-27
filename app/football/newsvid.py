@@ -746,7 +746,8 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
         ev(end_t + 0.3, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)\\fs62}}{es(pc['screen'])}", 4)
         if pc["sub"]:
             ev(end_t + 0.6, total, "Tag", f"{{\\pos(540,1170)\\fad(150,0)\\fs44}}{es(pc['sub'])}", 4)
-        ev(end_t + 0.3, total, "Tag", f"{{\\pos(540,1800)\\fad(150,0)\\fs30}}{es(pc['small'])}", 4)
+        if pc['small']:
+            ev(end_t + 0.3, total, "Tag", f"{{\\pos(540,1800)\\fad(150,0)\\fs30}}{es(pc['small'])}", 4)
     else:
         cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ", "en": "COMMENT & FOLLOW FOR MORE"}.get(lang, "")
         ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)

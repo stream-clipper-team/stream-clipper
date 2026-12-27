@@ -1008,7 +1008,8 @@ def build_ass(info, goals_tl, t_whistle, t_end, colors, rng, lang="pt"):
         pc = None
     if pc:                                     # призыв «ссылка в профиле канала» + обязательные пометки
         ev(t_whistle + 1.2, t_end, "Mid", f"{{\\an2\\pos(540,1700)\\fad(200,0)}}{_esc(pc['screen'])}", 3)
-        ev(t_whistle + 1.2, t_end, "Small", f"{{\\an2\\pos(540,1800)\\fad(200,0)}}{_esc(pc['small'])}", 3)
+        ev(t_whistle + 1.2 if pc["small"] else 1.0, t_end, "Small",
+           f"{{\\an2\\pos(540,1800)\\fad(200,0)}}{_esc(pc['small'] or T['based'])}", 3)
     else:
         ev(1.0, t_end, "Small", f"{{\\an2\\pos(540,1800)}}{_esc(T['based'])}")
         ev(t_whistle + 1.2, t_end, "Mid", f"{{\\an2\\pos(540,1740)\\fad(200,0)}}{_esc(cta)}", 3)

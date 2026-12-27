@@ -82,8 +82,26 @@ _CTA_T = {
 }
 
 
+# Призыв к активности — везде, где нет призыва к партнёру (в том числе Бразилия): зайти в комментарии и написать свой прогноз.
+# Комментарии и вовлечённость поднимают ролик в рекомендациях; ставок и букмекеров тут нет.
+_ENGAGE = {
+    "pt": {"screen": "VEJA OS COMENTÁRIOS", "sub": "E DEIXE SEU PALPITE", "voice": "Corre pros comentários e deixa o seu palpite!",
+           "desc": "💬 Veja os comentários e deixe seu palpite! Quem acertar, a gente fixa lá em cima."},
+    "pl": {"screen": "ZAJRZYJ DO KOMENTARZY", "sub": "I NAPISZ SWÓJ TYP", "voice": "Zajrzyj do komentarzy i napisz swój typ!",
+           "desc": "💬 Zajrzyj do komentarzy i napisz swój typ! Najlepsze typy przypinamy na górze."},
+    "en": {"screen": "CHECK THE COMMENTS", "sub": "AND DROP YOUR PREDICTION", "voice": "Check the comments and drop your prediction!",
+           "desc": "💬 Check the comments and drop your prediction! The best ones get pinned."},
+    "ru": {"screen": "ЗАГЛЯНИ В КОММЕНТАРИИ", "sub": "И НАПИШИ СВОЙ ПРОГНОЗ", "voice": "Загляни в комментарии и напиши свой прогноз!",
+           "desc": "💬 Загляни в комментарии и напиши свой прогноз! Лучшие закрепим."},
+}
+
+
 def cta_for(lang):
-    """Призыв для языка ролика или None (выключен, не заполнен партнёр/лицензия, или гео без легальной рекламы ставок)."""
+    """Призыв для языка ролика: к партнёру (если включён и заполнен для легального гео), иначе — зайти в комментарии."""
+    return _partner_cta(lang) or (dict(_ENGAGE[lang], small="", kind="engage") if lang in _ENGAGE else None)
+
+
+def _partner_cta(lang):
     g = CTA_GEOS.get(lang)
     cfg = (CTA or {}).get(g) if g else None
     if not cfg or cfg.get("on") is False:          # по умолчанию включено — нужен только партнёр (и лицензия для Польши)
