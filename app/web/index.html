@@ -2401,12 +2401,17 @@ async function runReact() {
   const src = $("rSrc").value.trim();
   if (!src) { alert("Вставь ссылку на стрим или выбери файл стрима"); return; }
   if (!RGAMES.length) { alert("Добавь хотя бы одно видео с геймплеем"); return; }
-  const r = await api("/api/react", {
+  const rq = {
     source: src, gameplay: RGAMES, moments: rNum("rMoments"), per_moment: rNum("rPer"), layout: $("rLayout").value,
     subs_style: $("rSubs").value, game_vol: +$("rGameVol").value, rand_hooks: $("rHooks").checked, rand_ends: $("rEnds").checked,
     hook_lang: $("rHookLang").value, use_assets: $("rAssets").checked, strip_meta: $("rStrip").checked,
     voice_ins: $("rVText").value.trim() ? { text: $("rVText").value.trim(), lang: $("rVLang").value, at: +$("rVAt").value || 0,
-      pause: $("rVPause").checked, translate: $("rVTr").checked } : null });
+      pause: $("rVPause").checked, translate: $("rVTr").checked } : null };
+  let r = await api("/api/react", rq);
+  if (r.seen) {
+    if (!confirm("⚠ Этот стрим уже нарезали\n\n" + r.seen)) return;
+    r = await api("/api/react", { ...rq, force: true });
+  }
   if (r.error) { alert(r.error); return; }
   closeReact(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
 }
@@ -2420,7 +2425,11 @@ async function start() {
   if (!sources.length) { $("src").focus(); return; }
   const tc = $("tcBox").style.display !== "none" ? $("timecodes").value : "";
   if (tc.trim() && sources.length > 1) { alertBox("Свои таймкоды работают с одной ссылкой. Убери лишние из очереди."); return; }
-  const r = await api("/api/start", { sources, timecodes: tc });
+  let r = await api("/api/start", { sources, timecodes: tc });
+  if (r.seen) {
+    if (!confirm("⚠ Эту ссылку уже нарезали\n\n" + r.seen)) return;
+    r = await api("/api/start", { sources, timecodes: tc, force: true });
+  }
   if (r.error) { alertBox(r.error); return; }
   QUEUE = []; drawQueue(); clearPick();
   $("clips").innerHTML = ""; shownClips = 0; curDir = null; viewingOld = false;
