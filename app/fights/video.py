@@ -362,6 +362,10 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
     if st.get("v_intro") and st.get("v_analysis") and st.get("v_pick"):      # живой текст от ИИ-агента
         lines = [("intro", st["v_intro"]), ("odds", st["v_analysis"]), ("pick", st["v_pick"]),
                  ("cta", st.get("v_cta") or rng.choice(T["v_cta"]))]
+    from football import tags as _TG
+    pc = _TG.cta_for(f.get("lang") or "pl")
+    if pc:                                          # призыв: «ссылка на легального букмекера — в профиле канала»
+        lines[-1] = ("cta", pc["voice"])
     reasons = [r for r in (st.get("reasons") or []) if r][:3]
     beats, clips, t = {}, [], 0.4
     for name, text in lines:
@@ -413,7 +417,11 @@ def make_pick_video(f, p, out_path, voice=None, quality="std", seed=None, progre
     ev(t_pick, total, "Stamp", f"{{\\pos(540,1560)\\fad(80,0)\\t(0,160,\\fscx135\\fscy135)\\t(160,380,\\fscx100\\fscy100)}}{T['pick']}", 5)
     pt = pick_text(f, p)
     ev(t_pick + 0.35, total, "Pick", f"{{\\pos(540,1680)\\fad(200,0)\\fs{50 if len(pt) < 42 else 42}}}{es(pt)}", 5)
-    ev(beats["cta"], total, "Cta", f"{{\\pos(540,1800)\\fad(200,0)}}{es(rng.choice(T['cta']))}", 4)
+    if pc:
+        ev(beats["cta"], total, "Cta", f"{{\\pos(540,1760)\\fad(200,0)}}{es(pc['screen'] + ((' • ' + pc['sub']) if pc['sub'] else ''))}", 4)
+        ev(beats["cta"], total, "Cta", f"{{\\pos(540,1840)\\fad(200,0)\\fs26}}{es(pc['small'])}", 4)
+    else:
+        ev(beats["cta"], total, "Cta", f"{{\\pos(540,1800)\\fad(200,0)}}{es(rng.choice(T['cta']))}", 4)
 
     tmp = tempfile.mkdtemp(prefix="fpick_")
     try:
