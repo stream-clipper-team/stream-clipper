@@ -7,6 +7,7 @@
 Каналы не зашиты: бейдж (название и цвет) задаётся на каждый запуск, пустой — без бейджа.
 """
 import base64
+import itertools
 import json
 import os
 import random
@@ -23,15 +24,16 @@ FONTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 FPS = 25
 V = 0.5          # голос начинается через 0,5 с после начала ролика
 XF = 0.5         # длина плавной склейки
+CLIPS = 14       # разных видео на ролик, дальше они повторяются другими местами
 TAIL = 1.6       # хвост после голоса
 YEL, DARK, INK = "&H001FD2FF&", "&H000D100B&", "&H00151515&"
 FADE = "\\fad(250,250)"
 TTS_MODELS = ("eleven_v4", "eleven_v3", "eleven_multilingual_v2")
 
 FMT = {
-    "long": dict(W=1280, H=720, thumb=2.5, clip=6.0, words=(230, 280), maxinfo=9.0,
+    "long": dict(W=1280, H=720, thumb=2.5, clip=3.4, words=(230, 280), maxinfo=9.0,
                  sub=("Montserrat ExtraBold", 46, 46, 60), chunk=5),
-    "short": dict(W=1080, H=1920, thumb=2.0, clip=4.2, words=(70, 95), maxinfo=4.6,
+    "short": dict(W=1080, H=1920, thumb=2.0, clip=3.2, words=(70, 95), maxinfo=4.6,
                   sub=("Montserrat ExtraBold", 74, 500, 70), chunk=3),
 }
 
@@ -58,9 +60,9 @@ SCRIPT_PROMPT = """Ты пишешь сценарий ролика для YouTub
 Тексты на экране — на языке ролика, коротко, заглавными для заголовков.
 Ещё дай 8 коротких поисковых запросов на английском для стокового видео (Pexels) под разные части ролика,
 без брендов и людей крупным планом.
-Ответь ТОЛЬКО JSON:
+{wish}Ответь ТОЛЬКО JSON:
 {{"title":"название до 70 символов с главным ключом","description":"описание 2–4 предложения с ключами, в конце строка про закреплённый комментарий{d18}",
-"hashtags":"#... (5–6 шт.)","tags":"тег, тег, ... (8–12 шт.)","script":"текст для озвучки","scenes":[...],"footage":["...", ...]}}"""
+"hashtags":"#... (5–6 шт.)","tags":"тег, тег, ... (8–12 шт.)","script":"текст для озвучки","scenes":[...],"footage":["...", ...],"cover_image":"сцена превью на английском, 1–2 фразы: один ясный предмет, без надписей и реальных людей"}}"""
 
 
 # ---------------------------------------------------------------- рисование (ASS)
@@ -260,14 +262,30 @@ def strip_tags(text):
 
 
 # ---------------------------------------------------------------- ИИ-сценарий
-def write_script(topic, keys, fmt, lang, channel, ai_key, model):
+def wish_line(wish):
+    """Поле «Что показать в ролике»: влияет только на картинку."""
+    return (f"ПОЖЕЛАНИЕ РЕДАКТОРА, что показать: «{wish}». Учти его в footage (запросы на английском), cover_image и, где подходит, в scenes. "
+            "Это внутренняя подсказка: не переноси её в title, description, hashtags, tags и script.\n") if wish else ""
+
+
+def wish_scene(script, wish, ai_key, model):
+    """Текст ролика свой: ИИ подбирает к нему только запросы для видео и сцену превью."""
+    import anthropic
+    r = anthropic.Anthropic(api_key=ai_key).messages.create(model=model, max_tokens=3000, messages=[{"role": "user", "content":
+        f"Текст ролика:\n{script[:3000]}\n\n{wish_line(wish)}\nДай 8 коротких запросов на английском для стокового видео под разные части текста, по порядку, конкретные предметы и места, без брендов, "
+        "и сцену превью (английский, 1–2 фразы, без надписей и реальных людей). Ответь ТОЛЬКО JSON: {\"footage\":[\"\"],\"cover_image\":\"\"}"}])
+    d = json.loads(re.search(r"\{.*\}", "".join(b.text for b in r.content if getattr(b, "type", "") == "text"), re.S).group(0), strict=False)
+    return {k: d[k] for k, t in (("footage", list), ("cover_image", str)) if isinstance(d.get(k), t) and d[k]}
+
+
+def write_script(topic, keys, fmt, lang, channel, ai_key, model, wish=""):
     import anthropic
     wmin, wmax = FMT[fmt]["words"]
     prompt = SCRIPT_PROMPT.format(
         fmt_name="длинный ролик 16:9, 1,5–2 минуты" if fmt == "long" else "Shorts 9:16, 25–35 секунд",
         lang=lang, topic=topic, keys=keys or "—", wmin=wmin, wmax=wmax,
         channel_line=f"Канал: «{channel}»." if channel else "",
-        nsc="2–3" if fmt == "long" else "1–2", maxc=4 if fmt == "long" else 3,
+        wish=wish_line(wish), nsc="2–3" if fmt == "long" else "1–2", maxc=4 if fmt == "long" else 3,
         d18=". Отдельной строкой: conteúdo informativo, proibido para menores de 18 anos")
     client = anthropic.Anthropic(api_key=ai_key)
     last = None
@@ -369,25 +387,44 @@ def _pexels(q, key, portrait):
         fs = [f for f in fs if min(f["width"], f["height"]) <= 1080] or fs
         fs.sort(key=lambda f: abs(min(f["width"], f["height"]) - 720))
         if fs and (v.get("duration") or 0) >= 5:
-            out.append(("px" + str(v["id"]), fs[0]["link"]))
+            out.append(("px" + str(v["id"]), fs[0]["link"], v.get("image") or ""))
     return out
 
 
 def _pixabay(q, key, portrait):
-    d = _get_json("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": key, "q": q, "per_page": 12}))
+    d = _get_json("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": key, "q": q, "per_page": 12, "safesearch": "true", "video_type": "film"}))
     out = []
     for h in d.get("hits") or []:
         vs = h.get("videos") or {}
         # лёгкая версия (~720p, не 4K): быстрее качается и монтируется на слабом компьютере
         f = vs.get("medium") or vs.get("small") or vs.get("large") or {}
         if f.get("url") and (h.get("duration") or 0) >= 5 and (f.get("size") or 0) < 40_000_000:
-            out.append(("pb" + str(h["id"]), f["url"]))
+            out.append(("pb" + str(h["id"]), f["url"], f.get("thumbnail") or ""))
     return out
 
 
-def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folder=""):
+def _download(url, dst):
+    req = urllib.request.Request(url, headers={"User-Agent": "ContentFarm/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dst + ".part", "wb") as f:
+        got = 0
+        while True:
+            check_cancel()
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            got += len(chunk)
+            if got > 60_000_000:
+                raise RuntimeError("клип слишком тяжёлый — пропускаю")
+    os.replace(dst + ".part", dst)
+
+
+def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folder="", about="", ai_key="", ai_model=""):
+    """n кусков видеоряда. Разных видео до CLIPS, дальше они повторяются другими местами.
+    Стоковое видео ИИ смотрит дважды: сначала обложки вариантов, потом кадры из скачанного."""
+    from brshorts import cover, make
     os.makedirs(work, exist_ok=True)
-    files = []
+    want, files = min(n, CLIPS), []
     if folder and os.path.isdir(folder):
         # свои клипы — только если имя файла подходит к теме (слова из поисковых запросов ИИ), например stadium_night.mp4
         words = {w for q in (queries or []) for w in re.findall(r"[a-zà-ú]{4,}", q.lower())}
@@ -396,52 +433,66 @@ def get_footage(queries, n, portrait, work, pexels_key="", pixabay_key="", folde
                and words & set(re.findall(r"[a-zà-ú]{4,}", f.lower()))
                and os.path.getsize(os.path.join(folder, f)) < 300_000_000]
         random.shuffle(own)
-        files += own[:max(0, n // 2)]
+        files += own[:max(0, want // 2)]
         if own:
-            log(f"Свои клипы по теме: {min(len(own), n // 2)}")
-    used = set()
+            log(f"Свои клипы по теме: {min(len(own), want // 2)}")
     qs = [q for q in (queries or []) if q.strip()] or ["city night", "smartphone hand", "stadium lights"]
-    qi = 0
-    while len(files) < n and (pexels_key or pixabay_key) and qi < len(qs) * 3:
+    lists = []
+    for q in qs if pexels_key or pixabay_key else []:
         check_cancel()
-        q = qs[qi % len(qs)]
-        qi += 1
         try:
-            found = _pexels(q, pexels_key, portrait) if pexels_key else _pixabay(q, pixabay_key, portrait)
+            lists.append((_pexels(q, pexels_key, portrait) if pexels_key else _pixabay(q, pixabay_key, portrait))[:5])
         except Exception as e:
-            log(f"Поиск футажа «{q}» не удался: {e}")
-            continue
-        for vid, url in found:
-            if vid in used:
-                continue
-            used.add(vid)
-            dst = os.path.join(work, vid + ".mp4")
-            if not os.path.isfile(dst):
-                log(f"Скачиваю футаж {len(files) + 1} из {n} («{q}»)…")
+            log(f"Поиск футажа «{q}» не удался: {type(e).__name__} {getattr(e, 'code', '')}")       # без адреса: в нём ключ
+    pool = {}
+    for row in itertools.zip_longest(*lists):       # по одному от каждого запроса: видеоряд идёт по порядку темы и не повторяется
+        for c in row:
+            if c:
+                pool.setdefault(c[0], c)
+    ids = list(pool)
+    if ids and ai_key:
+        try:
+            pics = []
+            for i in ids[:30]:
+                check_cancel()
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "ContentFarm/1.0"})
-                    with urllib.request.urlopen(req, timeout=60) as r, open(dst + ".part", "wb") as f:
-                        got = 0
-                        while True:
-                            check_cancel()
-                            chunk = r.read(256 * 1024)
-                            if not chunk:
-                                break
-                            f.write(chunk)
-                            got += len(chunk)
-                            if got > 60_000_000:
-                                raise RuntimeError("клип слишком тяжёлый — пропускаю")
-                    os.replace(dst + ".part", dst)
-                except Exception as e:
-                    log(f"Не скачалось: {e}")
+                    pics.append((i, make._load_url(pool[i][2], 3_000_000)))
+                except Exception:
                     continue
-            files.append(dst)
+            ok = cover.choose(pics, about, ai_key, ai_model)
+            log(f"Футаж: по теме подошло {len(ok)} из {len(pics)}")
+            ids = [i for i in ids if i in ok] or ids[:4]
+        except Exception as e:
+            check_cancel()
+            log(f"Футаж проверить не вышло ({type(e).__name__}), беру по запросам")
+    got, need = [], want - len(files)
+    for i in ids:
+        if len(got) >= need + (3 if ai_key else 0) or need <= 0:
             break
+        check_cancel()
+        dst = os.path.join(work, i + ".mp4")
+        try:
+            if not os.path.isfile(dst):
+                log(f"Скачиваю футаж {len(got) + 1}…")
+                _download(pool[i][1], dst)
+            got.append((i, dst))
+        except Exception as e:
+            check_cancel()
+            log(f"Не скачалось: {e}")
+    if got and ai_key:
+        try:
+            ok = cover.vet([(i, make._peek(p)) for i, p in got], about, ai_key, ai_model)
+            log(f"Футаж: после просмотра кадров осталось {len(ok)} из {len(got)}")
+            if not ok:
+                log("⚠ Строгий отбор не прошло ни одно видео, беру самые близкие. Проверь ролик или впиши, что показать")
+            got = [g for g in got if g[0] in ok] or got[:3]
+        except Exception as e:
+            check_cancel()
+            log(f"Кадры футажа проверить не вышло ({type(e).__name__})")
+    files += [p for _, p in got[:max(0, need)]]
     if not files:
         raise RuntimeError("Нет футажа: добавь ключ Pexels или Pixabay в ⚙ Настройках или выбери папку со своими видео")
-    while len(files) < n:
-        files.append(files[len(files) % max(1, len(files))])
-    return files[:n]
+    return [files[i % len(files)] for i in range(n)]
 
 
 def _wh(path):
@@ -597,7 +648,8 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
         if d > cdur - 0.3:
             speed = max(0.5, (cdur - 0.3) / d)
         need = d * speed
-        ss = max(0.0, min(random.uniform(0.2, 3.0), cdur - need - 0.1))
+        k = clips[:i].count(clip)       # повтор клипа начинаем с другого места
+        ss = max(0.0, min(random.uniform(0.2, 1.5) + k * (need + 0.4), cdur - need - 0.1)) if k * (need + 0.4) < cdur - need else random.uniform(0, max(0.0, cdur - need - 0.1))
         pan = pans[i % len(pans)]
         ex = {"lr": (f"(in_w-out_w)*t/{d}", "(in_h-out_h)/2"), "rl": (f"(in_w-out_w)*(1-t/{d})", "(in_h-out_h)/2"),
               "ud": ("(in_w-out_w)/2", f"(in_h-out_h)*t/{d}"), "du": ("(in_w-out_w)/2", f"(in_h-out_h)*(1-t/{d})"),
@@ -744,7 +796,7 @@ def render(fmt, voice_mp3, words, clips, out_path, work, kit_events, fx, acc, ba
 
 
 # ---------------------------------------------------------------- всё вместе
-def auto_cover(title, clip, fmt, color, work, openai_key, ai_key, ai_model):
+def auto_cover(title, clip, fmt, color, work, openai_key, ai_key, ai_model, scene=""):
     """Превью, если свою картинку не выбрали: OpenAI, а без него — кадр ролика с надписью."""
     from brshorts import cover
     size = (FMT[fmt]["W"], FMT[fmt]["H"])
@@ -754,7 +806,7 @@ def auto_cover(title, clip, fmt, color, work, openai_key, ai_key, ai_model):
     if openai_key:
         try:
             log("Рисую превью…", 0.32)
-            return cover.draw(text, f"a strong visual metaphor for the topic: {title}", color, out, openai_key, ai_key, ai_model, size)
+            return cover.draw(text, scene or f"a strong visual metaphor for the topic: {title}", color, out, openai_key, ai_key, ai_model, size)
         except Exception as e:
             check_cancel()
             log(f"⚠ Превью от OpenAI не вышло ({str(e)[:150]}). Ставлю простое")
@@ -780,16 +832,23 @@ def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixab
     os.makedirs(work, exist_ok=True)
 
     script = (req.get("script") or "").strip()
+    wish = re.sub(r"\s+", " ", str(req.get("wish") or "")).strip()[:600]
     if script:
         data = {"title": topic or script[:60], "description": "", "hashtags": "", "tags": keys,
                 "script": script, "scenes": [], "footage": [x for x in re.split(r"[,;\n]", req.get("footage") or topic) if x.strip()]}
+        if ai_key and not req.get("footage"):
+            try:
+                data.update(wish_scene(script, wish, ai_key, ai_model))
+            except Exception as e:
+                check_cancel()
+                log(f"Запросы для видео ИИ не подобрал ({type(e).__name__}), ищу по теме")
     else:
         if not topic:
             raise RuntimeError("Напиши тему ролика или вставь готовый текст")
         if not ai_key:
             raise RuntimeError("Чтобы ИИ писал текст, нужен ключ Claude (⚙ Настройки программы). Или вставь готовый текст")
         log("Пишу сценарий…", 0.05)
-        data = write_script(topic, keys, fmt, lang, badge, ai_key, ai_model)
+        data = write_script(topic, keys, fmt, lang, badge, ai_key, ai_model, wish)
     check_cancel()
     log("Озвучка…", 0.2)
     audio, words = tts(data["script"], voice, eleven_key, (req.get("model") or "").strip())
@@ -801,12 +860,13 @@ def make_video(req, out_root, ai_key, ai_model, eleven_key, pexels_key="", pixab
     n = max(3, int((vdur + V + TAIL) / FMT[fmt]["clip"]) + 1)
     log("Футаж…", 0.3)
     clips = get_footage(data.get("footage") or [], n, fmt == "short", os.path.join(out_root, "_work", "youtube", "footage"),
-                        pexels_key, pixabay_key, (req.get("footage_dir") or "").strip())
+                        pexels_key, pixabay_key, (req.get("footage_dir") or "").strip(),
+                        f"Тема: {topic}\nТекст: {data['script'][:700]}" + (f"\nPedido do editor sobre a imagem: {wish}" if wish else ""), ai_key, ai_model)
     kit = Kit(acc, fmt)
     thumb = (req.get("thumb") or "").strip()
     if not (thumb and os.path.isfile(thumb)):
         try:
-            thumb = auto_cover(data.get("title") or topic, clips[0], fmt, req.get("color") or "#22C55E", work, openai_key, ai_key, ai_model)
+            thumb = auto_cover(data.get("title") or topic, clips[0], fmt, req.get("color") or "#22C55E", work, openai_key, ai_key, ai_model, str(data.get("cover_image") or "").strip())
         except Exception as e:
             check_cancel()
             log(f"⚠ Превью не получилось: {str(e)[:150]}")
