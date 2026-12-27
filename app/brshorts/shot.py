@@ -162,15 +162,13 @@ def probe():
             p.close()
 
 
-def bg_name(i, count):
-    """Фон короче ролика — идёт вперёд и назад, без рывка на стыке."""
-    if count < 2:
-        return "bg/00001.jpg"
-    k = i % (2 * count - 2)
-    return f"bg/{(k if k < count else 2 * count - 2 - k) + 1:05d}.jpg"
+def bounce(i, count):
+    """Видео короче плана идёт вперёд и назад, без рывка на стыке. → номер кадра"""
+    k = i % (2 * count - 2) if count > 1 else 0
+    return k if k < count else 2 * count - 2 - k
 
 
-def render(page, dur, bg_count, out, progress=lambda p: None):
+def render(page, dur, bg, out, progress=lambda p: None):
     total = int(round(dur * FPS))
     p = popen(["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "pipe:0",
                "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
@@ -179,7 +177,7 @@ def render(page, dur, bg_count, out, progress=lambda p: None):
     try:
         for i in range(total):
             check_cancel()
-            p.stdin.write(page.frame(i / FPS, bg_name(i, bg_count)))
+            p.stdin.write(page.frame(i / FPS, bg[min(i, len(bg) - 1)]))
             if i % 15 == 0:
                 progress(i / total)
         p.stdin.close()

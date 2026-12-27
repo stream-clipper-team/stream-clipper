@@ -1,9 +1,11 @@
 """Сборка одного шортса: тема → сценарий → голос → фон → кадры → звук → готовый файл и тексты для публикации."""
+import itertools
 import json
 import os
 import random
 import re
 import shutil
+import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -21,6 +23,9 @@ MAX_VOICE, TAIL = 24.3, .7        # голос вместе с концовко�
 MIN_VOICE = 19.4
 KIT_DAYS = 14        # столько дней храним заготовки для пересъёмки
 TPL_VER = 2
+BG_MAX = 4         # разных видео на один ролик
+SHOT_FIRST, SHOT_MAX = 2.6, 3.8     # картинка не стоит дольше четырёх секунд, а первая сменяется ещё быстрее
+PIC = (".jpg", ".jpeg", ".png", ".webp")
 
 
 # ---------------------------------------------------------------- настройки и память раздела
@@ -115,22 +120,26 @@ def _load_url(url, limit=0):
         return r.read(limit) if limit else r.read()
 
 
-def find_video(queries, key, cache, used, rng, about="", api_key="", ai_model=""):
-    """→ (id, путь) или ("", None). Кадры вариантов сначала смотрит ИИ и отбрасывает всё, что не по теме."""
-    pool = {}
+def find_video(queries, key, cache, used, about="", api_key="", ai_model=""):
+    """→ [(id, путь)], до BG_MAX разных видео. Отбор в два прохода: ИИ смотрит обложки вариантов, потом кадры из начала, середины и конца скачанных."""
+    lists = []
     for q in queries:
         try:
-            for c in _pixabay(q, key)[:6]:
-                pool.setdefault(c[0], c)
+            lists.append(_pixabay(q, key)[:8])
         except Exception as e:
             log(f"Pixabay не ответил ({type(e).__name__} {getattr(e, 'code', '')})")      # без адреса: в нём ключ
             break
+    pool = {}
+    for row in itertools.zip_longest(*lists):       # по одному от каждого запроса: видеоряд получается разным
+        for c in row:
+            if c:
+                pool.setdefault(c[0], c)
     if not pool:
-        return "", None
+        return []
     ids = list(pool)
     if api_key:
         pics = []
-        for i in ids[:16]:
+        for i in ids[:20]:
             try:
                 pics.append((i, _load_url(pool[i][2], 3_000_000)))
             except Exception:
@@ -142,10 +151,12 @@ def find_video(queries, key, cache, used, rng, about="", api_key="", ai_model=""
             log(f"Фон проверить не вышло ({type(e).__name__})")
             ids = []
         log(f"Фон: по теме подошло видео {len(ids)} из {len(pics)}")
-    top = ids[:4]
-    while top:
-        pid = _fresh(top, used, rng) if any(t in used for t in top) else top[0]
-        top.remove(pid)
+    ids = [i for i in ids if i not in used] + [i for i in ids if i in used]      # что недавно было на канале — в конец
+    got = []
+    for pid in ids[:BG_MAX * 2]:
+        if len(got) > BG_MAX:
+            break
+        check_cancel()
         path = os.path.join(cache, pid.replace(":", "_") + ".mp4")
         try:
             if not os.path.isfile(path):
@@ -153,64 +164,114 @@ def find_video(queries, key, cache, used, rng, about="", api_key="", ai_model=""
                 with open(path + ".part", "wb") as f:
                     f.write(_load_url(pool[pid][1]))
                 os.replace(path + ".part", path)
-            return pid, path
+            got.append((pid, path))
         except Exception as e:
             log(f"Фон не скачался ({type(e).__name__})")
-    return "", None
+    if got and api_key:
+        try:
+            ok = cover.vet([(i, _peek(p)) for i, p in got], about, api_key, ai_model)
+            log(f"Фон: после просмотра кадров осталось {len(ok)} из {len(got)}")
+            got = sorted((g for g in got if g[0] in ok), key=lambda g: ok.index(g[0]))
+        except Exception as e:
+            check_cancel()
+            log(f"Кадры видео проверить не вышло ({type(e).__name__}), верю отбору по обложкам")
+    return got[:BG_MAX]
+
+
+def _length(path):
+    r = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], stdout=subprocess.PIPE)
+    try:
+        return float(r.stdout.decode().strip())
+    except ValueError:
+        return 0.0
+
+
+def _peek(path):
+    """Три кадра видео: по одной обложке не видно, что через секунду появится чужой флаг или надпись."""
+    n, out = _length(path), []
+    for k in (.08, .5, .9):
+        r = run(["ffmpeg", "-v", "error", "-ss", f"{n * k:.2f}", "-i", path, "-frames:v", "1", "-vf", "scale=512:512:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"], stdout=subprocess.PIPE)
+        if r.stdout:
+            out.append(r.stdout)
+    return out
 
 
 def own_bg(folder, used, rng):
     if folder and os.path.isdir(folder):
-        fs = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".jpg", ".jpeg", ".png", ".webp"))]
-        if fs:
-            p = _fresh(fs, used, rng)
-            return p, p
-    return "", None
+        fs = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith((".mp4", ".mov", ".webm", ".mkv") + PIC)]
+        rng.shuffle(fs)
+        fs.sort(key=lambda p: -used.index(p) if p in used else -999)
+        return [(p, p) for p in fs[:BG_MAX]]
+    return []
 
 
-def find_bg(sc, t, topic, cfg, keys, ai_model, cache, work, used, rng):
-    """Фон по теме: видео Pixabay, которое одобрил ИИ → картинка OpenAI под сюжет → своя папка."""
+def find_bg(sc, t, topic, cfg, keys, ai_model, cache, work, used, rng, wish=""):
+    """Видеоряд по теме → [(id, путь)]: видео Pixabay, которые одобрил ИИ → картинка OpenAI под сюжет → своя папка."""
     qs = [q for q in (sc.get("footage") or []) if isinstance(q, str) and q.strip()] + [t["footage"]]
-    about = f"Título: {sc.get('title') or topic}\nFala: {' '.join(sc['lines'])[:600]}"
+    about = f"Título: {sc.get('title') or topic}\nFala: {' '.join(sc['lines'])[:600]}" + (f"\nPedido do editor sobre a imagem (pode estar em russo): {wish}" if wish else "")
     if keys.get("pixabay_key"):
-        i, p = find_video(qs, keys["pixabay_key"], cache, used, rng, about, keys.get("api_key") or "", ai_model)
-        if p:
-            return i, p
+        got = find_video(qs, keys["pixabay_key"], cache, used, about, keys.get("api_key") or "", ai_model)
+        if got:
+            return got
     if keys.get("openai_key"):
         log("Подходящего видео нет, рисую фон под тему…")
         try:
-            out = cover.backdrop(str(sc.get("bg_image") or sc.get("cover_image") or "").strip() or f"{t['footage']}, documentary, night", os.path.join(work, "bgpic.jpg"), keys["openai_key"])
-            return "openai", out
+            return [("openai", cover.backdrop(str(sc.get("bg_image") or sc.get("cover_image") or "").strip() or f"{t['footage']}, documentary, night", os.path.join(work, "bgpic.jpg"), keys["openai_key"]))]
         except Exception as e:
             check_cancel()
             log(f"⚠ Фон от OpenAI не вышел ({str(e)[:120]})")
     return own_bg(cfg["footage_dir"], used, rng)
 
 
-def make_bg(path, work, dur, start=0.0):
-    """Кадры фона 1080×1920. Картинка превращается в медленный наезд. Возвращает число кадров."""
+def shots(lines, dur):
+    """Когда менять картинку: по началу фраз, первый раз быстро, дальше не реже чем раз в SHOT_MAX секунд. → [начало плана]"""
+    line = [l["a"] - .08 for l in lines]
+    part = [l["w"][i][1] - .05 for l in lines for i in range(1, len(l["w"])) if re.search(r"[,:;.?!]$", l["w"][i - 1][0])]
+    word = [x[1] - .03 for l in lines for x in l["w"]]
+    out = [0.0]
+    while dur - out[-1] > SHOT_MAX:
+        a, top = out[-1], SHOT_FIRST if len(out) == 1 else SHOT_MAX
+        out.append(next((max(q) for q in ([x for x in c if a + 1.3 <= x <= a + top] for c in (line, part, word)) if q), a + top))
+    return [round(x, 3) for x in out]
+
+
+CROPS = ((1.0, .5, .5), (1.25, .35, .4), (1.12, .65, .5), (1.32, .55, .6))      # крупность и сдвиг: одно и то же видео во второй раз выглядит другим планом
+
+
+def make_bg(paths, work, dur, cuts=(0.0,), start=0.0):
+    """Кадры фона 1080×1920: на каждый план своё видео или другая крупность. → имя файла для каждого кадра ролика."""
+    paths = [paths] if isinstance(paths, str) else list(paths or [])
     d = os.path.join(work, "bg")
     os.makedirs(d, exist_ok=True)
-    fit = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
-    n = int(min(dur, 12) * shot.FPS)
-    out = ["-start_number", "1", "-q:v", "3", os.path.join(d, "%05d.jpg")]
-    if not path:
-        run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x141a26:s=1080x1920", "-frames:v", "1", *out])
-    elif path.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
-        run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(shot.FPS), "-i", path, "-vf",
-             f"scale=1620:2880:force_original_aspect_ratio=increase,crop=1620:2880,zoompan=z='1+0.0008*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps={shot.FPS}",
-             "-frames:v", str(n), *out])
-    else:
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", path, "-an", "-vf", f"{fit},fps={shot.FPS}", "-frames:v", str(n), *out])
-    cnt = len(os.listdir(d))
-    if not cnt:
-        raise RuntimeError("Не удалось прочитать фоновое видео")
-    shutil.copy(os.path.join(d, f"{max(1, cnt // 3):05d}.jpg"), os.path.join(work, "cover.jpg"))
-    return cnt
+    total, names = int(round(dur * shot.FPS)), []
+    if not paths:
+        run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x141a26:s=1080x1920", "-frames:v", "1", os.path.join(d, "x.jpg")])
+        names = ["bg/x.jpg"] * total
+    size = {p: 0 if p.lower().endswith(PIC) else _length(p) for p in paths}
+    ends = [int(round(c * shot.FPS)) for c in cuts[1:]] + [total]
+    for i, end in enumerate(ends if paths else []):
+        n, p, again = end - len(names), paths[i % len(paths)], i // len(paths)
+        if n <= 0:
+            continue
+        z, x, y = CROPS[(again + (i if len(paths) == 1 else 0)) % len(CROPS)]
+        W, H = int(1080 * z) // 2 * 2, int(1920 * z) // 2 * 2
+        vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)*{x}:(ih-1920)*{y}"
+        out = ["-q:v", "3", os.path.join(d, f"{i:02d}_%04d.jpg")]
+        if p.lower().endswith(PIC):
+            run(["ffmpeg", "-v", "error", "-y", "-i", p, "-vf", vf, "-frames:v", "1", *out])
+        else:
+            room = max(0.0, size[p] - n / shot.FPS - .1)
+            run(["ffmpeg", "-v", "error", "-y", "-ss", f"{(start + again * 4.3) % room if room > .5 else 0:.2f}", "-i", p, "-an", "-vf", f"{vf},fps={shot.FPS}", "-frames:v", str(n), *out])
+        cnt = len([f for f in os.listdir(d) if f.startswith(f"{i:02d}_")])
+        if not cnt:
+            raise RuntimeError("Не удалось прочитать фоновое видео")
+        names += [f"bg/{i:02d}_{shot.bounce(k, cnt) + 1:04d}.jpg" for k in range(n)]
+    shutil.copy(os.path.join(work, names[min(len(names) - 1, shot.FPS)]), os.path.join(work, "cover.jpg"))
+    return names
 
 
 # ---------------------------------------------------------------- страница и ролик
-def build_page(tpl, data, work):
+def build_page(tpl, data, work, first="cover.jpg"):
     for f in os.listdir(os.path.join(HERE, "assets")):
         if not f.endswith(".txt"):
             shutil.copy(os.path.join(HERE, "assets", f), work)
@@ -220,7 +281,7 @@ def build_page(tpl, data, work):
     page = os.path.join(work, "index.html")
     with open(page, "w", encoding="utf-8") as f:
         f.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><script src="gsap.min.js"></script><link rel="stylesheet" href="core.css"></head>'
-                f'<body><div id="root"><img id="bg" src="bg/00001.jpg"><div id="dim"></div>{body}</div><script>window.DATA={js}</script><script>{code}'
+                f'<body><div id="root"><img id="bg" src="{first}"><div id="dim"></div>{body}</div><script>window.DATA={js}</script><script>{code}'
                 '<script src="core.js"></script></body></html>')
     return "file:///" + urllib.parse.quote(os.path.abspath(page).replace("\\", "/").lstrip("/"), safe="/:")
 
@@ -229,18 +290,19 @@ def assemble(tpl, sc, audio, lines, look, bg_path, work, out, music=None, thumb=
     """Готовый сценарий и голос → mp4. Возвращает длительность."""
     dur = round(lines[-1]["b"] + TAIL, 2)
     log("Готовлю фон…", .4)
-    cnt = make_bg(bg_path, work, dur, look.get("bg_start", 0))
+    cuts = shots(lines, dur)
+    bg = make_bg(bg_path, work, dur, cuts, look.get("bg_start", 0))
     data = {k: sc.get(k) for k in ("slots", "question", "pin", "cover")}
-    data.update(L=lines, D=dur, accent=look["accent"], dim=look.get("dim"), sub=look.get("sub", 0), badge=look.get("badge") or "")
+    data.update(L=lines, D=dur, B=cuts, accent=look["accent"], dim=look.get("dim"), sub=look.get("sub", 0), badge=look.get("badge") or "")
     if thumb:
         cover.fit(thumb, os.path.join(work, "thumb.jpg"))
         data["thumb"] = True
-    page = shot.Page(build_page(tpl, data, work))
+    page = shot.Page(build_page(tpl, data, work, bg[0]))
     try:
         sfx = json.loads(page.js("JSON.stringify(window.SFX)"))
         log("Рисую ролик…", .45)
         v = os.path.join(work, "v.mp4")
-        shot.render(page, dur, cnt, v, lambda p: log(f"Рисую ролик… {p * 100:.0f}%", .45 + p * .45))
+        shot.render(page, dur, bg, v, lambda p: log(f"Рисую ролик… {p * 100:.0f}%", .45 + p * .45))
     finally:
         page.close()
     log("Звук…", .92)
@@ -275,11 +337,13 @@ def save_kit(data_dir, d, audio, thumb, bg, work):
     if thumb and os.path.isfile(thumb):
         d["thumb"] = "thumb" + os.path.splitext(thumb)[1].lower()
         shutil.copy(thumb, os.path.join(p, d["thumb"]))
-    if bg and os.path.abspath(bg).startswith(os.path.abspath(work)):
-        d["bg"] = "bgpic" + os.path.splitext(bg)[1].lower()
-        shutil.copy(bg, os.path.join(p, d["bg"]))
-    else:
-        d["bg"] = bg or ""
+    d["bg"] = []
+    for i, x in enumerate(bg):
+        if os.path.abspath(x).startswith(os.path.abspath(work)):
+            n = f"bgpic{i}" + os.path.splitext(x)[1].lower()
+            shutil.copy(x, os.path.join(p, n))
+            x = n
+        d["bg"].append(x)
     with open(os.path.join(p, "kit.json"), "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, default=float)
     return name
@@ -291,9 +355,10 @@ def load_kit(data_dir, name):
     if not d or not os.path.isfile(os.path.join(p, "voice.npy")):
         return None
     d["voice"] = os.path.join(p, "voice.npy")
-    for k in ("thumb", "bg"):
-        d[k] = os.path.join(p, d[k]) if d.get(k) else ""       # полный путь join не меняет
-        d[k] = d[k] if os.path.isfile(d[k]) else ""
+    full = lambda x: x if (x := os.path.join(p, x)) and os.path.isfile(x) else ""       # полный путь join не меняет
+    d["thumb"] = full(d["thumb"]) if d.get("thumb") else ""
+    bg = d.get("bg") or []
+    d["bg"] = [f for x in ([bg] if isinstance(bg, str) else bg) if (f := full(x))]        # в старых заготовках фон один
     return d
 
 
@@ -316,7 +381,7 @@ def put_away(path, root):
 
 def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     """req: channel, template ('' — по очереди), topic, keys, source, script (готовый JSON),
-    again (bg | cover — переснять из kit, меняя только фон или превью), kit, note, old (прошлые реплики), replace (файл неудачного ролика). keys: api_key, eleven_key, pixabay_key, openai_key."""
+    again (bg | cover — переснять из kit, меняя только фон или превью), kit, note, old (прошлые реплики), replace (файл неудачного ролика), wish (что показать в ролике, своими словами: только для картинки). keys: api_key, eleven_key, pixabay_key, openai_key."""
     cfg, rng = get_config(data_dir), random.Random()
     ch = next((c for c in cfg["channels"] if c["name"] == req.get("channel")), None) or (cfg["channels"] or [None])[0]
     if not ch:
@@ -325,6 +390,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     hist = _load(hp, [])
     mine = [h for h in hist if h.get("channel") == ch["name"]][:10]   # свежие — в начале
     used = lambda k: [h.get(k) for h in mine]
+    used_bg = [x for h in mine for x in (h["bg"] if isinstance(h.get("bg"), list) else [h.get("bg")]) if x]
     topic, src = (req.get("topic") or "").strip(), writer.material(req.get("source"))
     tpl = req.get("template") or ""
     if tpl not in TEMPLATES:
@@ -338,6 +404,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     t = TEMPLATES[tpl]
     again = req.get("again") or ""
     kit = load_kit(data_dir, req.get("kit")) if again else None
+    wish = re.sub(r"\s+", " ", str(req.get("wish") or (kit or {}).get("wish") or "")).strip()[:600]
     if again and not kit:
         raise RuntimeError("Текст и озвучка этого ролика не сохранились. Переснять можно с новым текстом")
     if not topic and not src and tpl != "poker" and not req.get("script") and not kit:
@@ -361,7 +428,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     else:
         log("Пишу сценарий…", .05)
         hand = poker.deal(rng) if tpl == "poker" else None
-        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine), writer.redo_note(req.get("old"), req.get("note") or "") if req.get("replace") is not None else "", "" if tpl == "poker" else (req.get("title") or "").strip()[:95])
+        sc = writer.write(tpl, topic, (req.get("keys") or "").strip(), ch["name"], src, keys.get("api_key"), ai_model, hand, [h.get("hook") or "" for h in mine], log, words_for(mine), writer.redo_note(req.get("old"), req.get("note") or "") if req.get("replace") is not None else "", "" if tpl == "poker" else (req.get("title") or "").strip()[:95], wish)
     if (req.get("title") or "").strip() and not kit:      # заголовок из утверждённого плана
         sc["title"] = req["title"].strip()[:95]
     nw = req.get("news")
@@ -386,7 +453,13 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
     os.makedirs(work, exist_ok=True)
     try:
         log("Ищу фон…", .35)
-        bg_id, bg = again == "cover" and kit["bg"] and (kit.get("bg_id"), kit["bg"]) or req.get("bg") and ("file", req["bg"]) or find_bg(sc, t, topic, cfg, keys, ai_model, os.path.join(out_root, "_work", "brshorts", "footage"), work, used("bg"), rng)
+        if again == "cover" and kit["bg"]:
+            bg_id, bg = kit.get("bg_id"), kit["bg"]
+        elif req.get("bg"):
+            bg_id, bg = "file", [req["bg"]] if isinstance(req["bg"], str) else list(req["bg"])
+        else:
+            got = find_bg(sc, t, topic, cfg, keys, ai_model, os.path.join(out_root, "_work", "brshorts", "footage"), work, used_bg, rng, wish)
+            bg_id, bg = [i for i, _ in got], [p for _, p in got]
         if not bg:
             log("Фон не найден: добавь ключ Pixabay или OpenAI в ⚙ Настройках либо папку с видео. Пока делаю на тёмном фоне")
         look = {"badge": ch["name"], "accent": _fresh(ch["colors"], used("accent"), rng), "sub": _fresh(range(3), used("sub"), rng),
@@ -434,7 +507,7 @@ def make_short(req, data_dir, out_root, keys, ai_model, speak=None):
         shutil.move(tmp, out)
         saved = ""
         try:
-            saved = save_kit(data_dir, {"tpl": tpl, "sc": sc, "lines": lines, "raw": raw, "look": look, "bg_id": bg_id, "topic": topic, "source": src, "news": req.get("news")}, audio, thumb, bg, work)
+            saved = save_kit(data_dir, {"tpl": tpl, "sc": sc, "lines": lines, "raw": raw, "look": look, "bg_id": bg_id, "topic": topic, "source": src, "wish": wish, "news": req.get("news")}, audio, thumb, bg, work)
         except OSError as e:
             log(f"⚠ Заготовка для пересъёмки не сохранилась: {str(e)[:100]}")
     finally:

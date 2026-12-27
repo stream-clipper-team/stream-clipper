@@ -129,22 +129,49 @@ Strictly no text, letters, digits, logos, brand names, flags of other countries 
     return out
 
 
-def choose(cands, about, api_key, model):
-    """Смотрит на кадры видео глазами Claude. → id подходящих, лучшие первыми. cands: [(id, байты jpg)]."""
-    import anthropic
-    body = []
-    for i, (_, jpg) in enumerate(cands):
-        body += [{"type": "text", "text": f"Imagem {i}:"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
-    body.append({"type": "text", "text": f"""São quadros de vídeos de banco de imagens. Escolha os que servem de fundo para este Short brasileiro:
-{about}
+RULES = """O vídeo vai para o público do Brasil. Aprove SOMENTE filmagem real em que a ligação com o assunto fica clara para quem assiste sem som. Na dúvida, recuse.
+Recuse sempre: desenho, 3D, brinquedo, animação; tela com texto, logotipo ou marca; cidade, bandeira, uniforme, dinheiro, placa, táxi ou letreiro reconhecível de OUTRO país (Tóquio, Seul, Nova York, Las Vegas etc.); criptomoeda, bitcoin ou gráfico de bolsa quando o assunto não é esse; clima alegre em assunto sério; pessoa olhando ou acenando para a câmera como em anúncio; imagem genérica sem relação, escura demais ou parada como uma foto.
+Se o editor fez um pedido sobre a imagem, ele vale mais que o seu gosto. Prefira vídeos bem diferentes entre si: eles vão se alternar na tela. Se nenhum servir, lista vazia."""
 
-Serve só se for filmagem real e tiver ligação clara com o assunto para quem vê sem som. Recuse: desenho, 3D, brinquedo, animação, tela com texto ou logotipo, bandeira, uniforme, dinheiro ou placa claramente de outro país, clima alegre em assunto sério, tema genérico sem relação. Seja exigente: se nenhum servir, lista vazia.
-Responda só com JSON: {{"ok": [números, do melhor para o pior]}}"""})
+
+def _ok(body, api_key, model):
+    import anthropic
     r = anthropic.Anthropic(api_key=api_key).messages.create(model=model, max_tokens=3000, messages=[{"role": "user", "content": body}])
     m = re.search(r'"ok"\s*:\s*\[([\d,\s]*)\]', "".join(b.text for b in r.content if getattr(b, "type", "") == "text"))
     if not m:
         raise RuntimeError("нет ответа")
-    return [cands[int(i)][0] for i in re.findall(r"\d+", m[1]) if int(i) < len(cands)]
+    return list(dict.fromkeys(int(i) for i in re.findall(r"\d+", m[1])))
+
+
+def _pic(jpg):
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}
+
+
+def vet(videos, about, api_key, model):
+    """Второй, строгий просмотр: кадры из начала, середины и конца каждого видео. → id подходящих, лучшие первыми. videos: [(id, [jpg])]"""
+    body = []
+    for i, (_, fr) in enumerate(videos):
+        body += [{"type": "text", "text": f"Vídeo {i} (começo, meio e fim):"}] + [_pic(j) for j in fr]
+    body.append({"type": "text", "text": f"""Confira os vídeos de fundo antes de entrarem neste Short brasileiro:
+{about}
+
+{RULES}
+Um único quadro ruim já elimina o vídeo.
+Responda só com JSON: {{"ok": [números, do melhor para o pior]}}"""})
+    return [videos[i][0] for i in _ok(body, api_key, model) if i < len(videos)]
+
+
+def choose(cands, about, api_key, model):
+    """Смотрит на кадры видео глазами Claude. → id подходящих, лучшие первыми. cands: [(id, байты jpg)]."""
+    body = []
+    for i, (_, jpg) in enumerate(cands):
+        body += [{"type": "text", "text": f"Imagem {i}:"}, _pic(jpg)]
+    body.append({"type": "text", "text": f"""São quadros de vídeos de banco de imagens. Escolha os que servem de fundo para este Short brasileiro:
+{about}
+
+{RULES}
+Responda só com JSON: {{"ok": [números, do melhor para o pior]}}"""})
+    return [cands[i][0] for i in _ok(body, api_key, model) if i < len(cands)]
 
 
 def simple(text, bg, accent, work, out, size=(1080, 1920)):

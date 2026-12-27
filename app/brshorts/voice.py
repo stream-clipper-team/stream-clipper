@@ -31,6 +31,19 @@ def _call(text, voice, key, model):
     raise RuntimeError(last or "ElevenLabs не ответил")
 
 
+def balance(key):
+    """Сколько символов озвучки осталось. → {left, limit, reset} или {note}"""
+    req = urllib.request.Request("https://api.elevenlabs.io/v1/user/subscription", headers={"xi-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.loads(r.read().decode())
+        return {"left": max(0, int(d.get("character_limit") or 0) - int(d.get("character_count") or 0)), "limit": int(d.get("character_limit") or 0), "reset": int(d.get("next_character_count_reset_unix") or 0)}
+    except urllib.error.HTTPError as e:
+        return {"note": "остаток не виден: у ключа ElevenLabs нет права «User: Read»" if e.code in (401, 403) else f"ElevenLabs ответил ошибкой {e.code}"}
+    except Exception as e:
+        return {"note": f"ElevenLabs не ответил ({type(e).__name__})"}
+
+
 def _words(d):
     al = d.get("alignment") or d.get("normalized_alignment") or {}
     out, cur, a, b = [], "", None, None

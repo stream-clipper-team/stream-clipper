@@ -24,7 +24,7 @@ def job(req, data_dir, settings, ai_model, a):
         return {"error": "Нет ключа ElevenLabs — добавь его в ⚙ Настройках программы", "need_key": "eleven_key"}, None
     if not s["api_key"]:
         return {"error": "Нет ключа Claude — добавь его в ⚙ Настройках программы", "need_key": "api_key"}, None
-    r = {k: str(req.get(k) or "") for k in ("channel", "template", "topic", "keys", "source", "thumb")}
+    r = {k: str(req.get(k) or "") for k in ("channel", "template", "topic", "keys", "source", "thumb", "wish")}
 
     def run():
         res = make.make_short(r, data_dir, settings["output_dir"], s, ai_model)

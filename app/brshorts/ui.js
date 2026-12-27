@@ -15,6 +15,7 @@
       <label class="opt" style="display:inline-flex;margin:0"><input type="checkbox" class="cb" id="baHot"><span class="sw"></span> Важные новости — сразу, вне расписания</label></div>
     <div id="baNeed" class="hint br-warn" style="margin-top:10px"></div>
     <div id="baNext" class="br-row" style="margin-top:12px"></div>
+    <div class="br-row ba-el" style="margin-top:10px"></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="baRun">🎬 Сделать выпуск сейчас</button><span class="hint" id="baHint" style="margin-left:10px"></span></div>
   </div>
   <div class="sect"><h2>Telegram</h2></div>
@@ -56,18 +57,28 @@
     <div class="field"><label>Тема ролика</label><input id="brTopic" type="text" placeholder="Например: почему сайт просит ещё один депозит перед выводом"></div>
     <div class="field"><label>Ключи (через запятую, главный — первым)</label><input id="brKeys" type="text" placeholder="casas de apostas, golpe do pix"></div>
     <div class="field"><label id="brSrcL">Новость: ссылка или текст статьи</label><textarea id="brSrc" class="tc" rows="3" placeholder="https://… или вставь текст. Факты берутся только отсюда"></textarea></div>
+    <div class="field"><label>Что показать в ролике (необязательно)</label><textarea id="brWish" class="tc" rows="3" maxlength="600" placeholder="Своими словами, по-русски. Например: на фоне ночной стадион и телефон в руке, на превью два телефона, целый и разбитый"></textarea><div class="hint">Влияет только на картинку: фон, надписи на экране и превью. В описание и теги этот текст не попадает.</div></div>
     <div class="field"><label>Своё превью (необязательно)</label><div class="inline"><input id="brThumb" type="text" placeholder="Пусто — нарисует OpenAI"><button class="btn small" id="brThumbB">Выбрать…</button></div></div>
     <div class="hint">Превью всегда вшито последним кадром: при публикации выбери этот кадр как обложку.</div>
     <div class="hint" id="brTip" style="margin-top:6px"></div>
+    <div class="br-row ba-el" style="margin-top:10px"></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="brGo">🎬 Сделать шортс</button><span class="hint" id="brHint" style="margin-left:10px"></span></div>
   </div>
     <div class="sect"><h2>Последние ролики</h2></div><div class="card" id="brLast"></div>`;
 
   let keysDirty = false, openR = "";
+  const openT = new Set();        // у каких роликов раскрыт текст
+  const textBtn = m => (m.lines || []).length ? `<button class="btn small" data-tx="${esc(m.id)}">${openT.has(m.id) ? "Скрыть текст" : "📄 Текст"}</button>` : "";
+  const textBox = m => openT.has(m.id) && (m.lines || []).length ? `<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.28);line-height:1.6;user-select:text">${m.lines.map(esc).join("<br>")}</div>` : "";
+  function drawEleven() {
+    const e = A.eleven || {}, low = e.left != null && e.left < Math.max(2000, e.limit * .1);
+    const d = e.reset ? new Date(e.reset * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "";
+    document.querySelectorAll(".ba-el").forEach(x => { x.innerHTML = e.left != null ? `<span class="br-pill">🎙 Озвучка ElevenLabs: осталось <b class="${low ? "br-warn" : "br-ok"}">${e.left.toLocaleString("ru-RU")}</b> из ${e.limit.toLocaleString("ru-RU")} кредитов${d ? ` · обновятся ${esc(d)}` : ""}</span>` : e.note ? `<span class="hint">🎙 ${esc(e.note)}</span>` : ""; });
+  }
   const MODES = [["text", "✍️ Текст", "та же тема и тот же шаблон, ИИ напишет заново"], ["template", "🧩 Шаблон", "та же тема в другом шаблоне"], ["topic", "💡 Тема", "новая тема под тот же ключ"], ["bg", "🎞 Фон", "текст и озвучка останутся"], ["cover", "🖼 Превью", "текст, озвучка и фон останутся"]];
   function drawMade() {
     if (openR && $("baMade").querySelector(".ba-r")) return;      // не стираем то, что пишет человек
-    $("baMade").innerHTML = A.made.length ? `<table class="br-t">${A.made.map(m => `<tr><td class="d">${esc(m.when)} ${esc(m.slot)}<br><b>${esc(m.channel)}</b></td><td>${m.file ? `<a href="#" data-f="${esc(m.file)}">${esc(m.title)}</a>` : esc(m.title)}<div class="hint">${esc(m.template)}${m.redo ? ` · переснят: ${m.redo}` : ""}</div></td><td class="d" style="text-align:right"><button class="btn small" data-re="${m.id}">${openR === m.id ? "Закрыть" : "🔁 Переснять"}</button></td></tr>` + (openR === m.id ? `<tr class="ba-r"><td colspan="3">
+    $("baMade").innerHTML = A.made.length ? `<table class="br-t">${A.made.map(m => `<tr><td class="d">${esc(m.when)} ${esc(m.slot)}<br><b>${esc(m.channel)}</b></td><td>${m.file ? `<a href="#" data-f="${esc(m.file)}">${esc(m.title)}</a>` : esc(m.title)}<div class="hint">${esc(m.template)}${m.redo ? ` · переснят: ${m.redo}` : ""}</div>${textBox(m)}</td><td class="d" style="text-align:right">${textBtn(m)} <button class="btn small" data-re="${m.id}">${openR === m.id ? "Закрыть" : "🔁 Переснять"}</button></td></tr>` + (openR === m.id ? `<tr class="ba-r"><td colspan="3">
       <input id="baRN" type="text" maxlength="400" placeholder="Что не так? Необязательно, например: скучное начало" style="width:100%;margin-bottom:8px">
       ${MODES.map(([k, n, h]) => `<div style="margin:6px 0"><button class="btn small" data-rm="${k}" ${(k === "bg" || k === "cover") && !m.kit ? "disabled" : ""}>${k === "topic" && m.news ? "💡 Новость" : n}</button> <span class="hint">${k === "topic" && m.news ? "другая новость: первая из очереди или следующая по важности" : h}${(k === "bg" || k === "cover") && !m.kit ? " (недоступно: у этого ролика они не сохранены)" : ""}</span></div>`).join("")}
       <div class="hint">Если ролик уже на YouTube, удали его там или скрой, иначе на канале будет два похожих.</div></td></tr>` : "")).join("")}</table>` : `<div class="hint">Здесь появятся ролики, как только снимутся</div>`;
@@ -90,6 +101,7 @@
   const act = async o => { const r = await post(o); dirty = false; if (!fail(r)) { A = r; drawAuto(); } else loadAuto(); };
   function drawAuto() {
     const c = A.cfg;
+    drawEleven();
     $("baOn").checked = c.enabled; $("baHot").checked = c.breaking; $("baDay").value = c.day; $("baEve").value = c.evening; $("baLead").value = c.lead; $("baMax").value = c.breaking_max; $("baRad").value = c.radar;
     $("baNeed").innerHTML = A.need.length ? "Чтобы заработало, добавь: " + A.need.map(esc).join(", ") + ". Ключи — в ⚙ Настройках, голоса — внизу страницы" : "";
     $("baNext").innerHTML = A.next.map(n => `<span class="br-pill">${esc(n.day)}, ${esc(n.slot)} выпуск: готов к <b>${esc(n.local)}</b> (${esc(n.ready)} в Бразилиа)${n.done ? ` · <span class="br-ok">сделано ${n.done}</span>` : ""}</span>`).join("");
@@ -103,7 +115,7 @@
       const w = A.plan.filter(x => !x.ok && !x.status && !x.off).length;
       $("baOk").disabled = !w; $("baOk").textContent = w ? `✅ Утвердить план (${w})` : "✅ План утверждён";
       if (!A.plan.length) $("baOk").textContent = "✅ Утвердить план";
-      $("baCap").textContent = A.plan.length ? `Тем впереди: ${A.used} из ${A.cap}, это 3 дня. Снятые ролики уходят отсюда в «Готовые». Больше трёх дней не добавится: чтобы вписать свою, убери лишнюю или впиши поверх неё. Ролики по новостям идут сверх этого, их программа выбирает сама.` : "";
+      $("baCap").textContent = A.plan.length ? `Тем впереди: ${A.used} из ${A.cap}, это 3 дня. Снятые ролики видны здесь до конца дня, потом остаются в «Готовых». Больше трёх дней не добавится: чтобы вписать свою, убери лишнюю или впиши поверх неё. Ролики по новостям идут сверх этого, их программа выбирает сама.` : "";
       const dis = x => x.status ? "disabled" : "";
       $("baPlan").innerHTML = A.plan.length ? A.plan.map(x => `<div class="br-p" data-id="${x.id}">
         <div class="d">${esc(x.when)} ${x.slot === "day" ? "☀️ день" : "🌙 вечер"}<br><b>${esc(x.channel)}</b></div>
@@ -111,7 +123,7 @@
           <input data-k="title" type="text" style="margin-top:6px" placeholder="Заголовок на португальском (пусто — придумает ИИ)" value="${esc(x.title || "")}" ${dis(x)}>
           <div class="k"><select data-k="template" ${dis(x)}>${A.static_templates.map(t => `<option value="${t.id}" ${t.id === x.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select><input data-k="keys" type="text" value="${esc(x.keys)}" ${dis(x)}></div></div>
         <div class="s">${x.status ? `<span class="br-ok">${esc(x.status)}</span>` : x.off ? `<span class="br-warn">отменён</span>` : x.ok ? `<span class="br-ok">утверждено</span>` : `<span style="opacity:.7">черновик</span>`}</div>
-        ${x.status ? "" : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
+        ${x.status ? `<div class="b">${x.file ? `<button class="btn small" data-f="${esc(x.file)}">📂 Показать ролик</button>` : ""}${textBtn(x)}</div>${openT.has(x.id) ? `<div class="b" style="display:block">${textBox(x)}</div>` : ""}` : `<div class="b">${x.off ? `<button class="btn small" data-back="${x.id}">↩ Вернуть</button>` : `<button class="btn small" data-redo="${x.id}">${x.topic ? "🔄 Другая тема" : "✨ Подобрать тему"}</button>${x.open ? `<select data-mv="${x.id}"><option value="">📅 Перенести…</option>${places(x)}</select>` : ""}${x.topic ? `<button class="btn small danger" data-cut="${x.id}">✖ Убрать</button>` : ""}`}</div>`}</div>`).join("")
         : `<div class="hint">Плана ещё нет. Нажми «Составить на 3 дня»: темы появятся здесь и придут в Telegram с кнопкой «Утвердить». Дальше программа сама предложит следующий план, когда этот будет заканчиваться.</div>`;
     }
     const K = { oficial: "факт", declaracao: "заявление", rumor: "слух" };
@@ -147,6 +159,7 @@
     else if (d.a === "shon") { e.target.disabled = true; const r = await post({ action: "sheet", link: $("baLnk").value }); e.target.disabled = false; if (!fail(r)) { A = r; drawAuto(); } }
     else if (d.a === "shoff") { if (confirm("Отключить таблицу? Сама таблица останется")) { A = await post({ action: "sheet", link: "" }); drawAuto(); } }
     else if (d.a === "test") { const r = await post({ action: "test" }); fail(r); }
+    else if (d.tx) { openT.has(d.tx) ? openT.delete(d.tx) : openT.add(d.tx); const n = ($("baRN") || {}).value; $("baMade").innerHTML = ""; const o = dirty; dirty = false; const L = o ? rows() : []; if (o) { const r = await post({ action: "edit", items: L }); if (!fail(r)) A = r; } drawAuto(); if (n && $("baRN")) $("baRN").value = n; }
     else if (d.re) openMade(d.re);
     else if (d.f) { e.preventDefault(); reveal(d.f); }
     else if (d.rm) { if (busy()) return; const r = await post({ action: "retake", id: openR, mode: d.rm, note: $("baRN").value }); if (!fail(r)) { openMade(openR); follow("baMH"); } }
@@ -207,10 +220,10 @@
   $("brThumbB").onclick = async () => { const r = await api("/api/pick", { kind: "image" }); if (r.path) $("brThumb").value = r.path; };
   $("brGo").onclick = async () => {
     if (busy() || !await keyGate(["api_key"], "Шортсы") || !await keyGate(["eleven_key"], "Шортсы")) return;
-    const r = await api("/api/br/make", { channel: $("brCh").value, template: $("brTpl").value, topic: $("brTopic").value.trim(), keys: $("brKeys").value.trim(), source: $("brSrc").value.trim(), thumb: $("brThumb").value.trim() });
+    const r = await api("/api/br/make", { channel: $("brCh").value, template: $("brTpl").value, topic: $("brTopic").value.trim(), keys: $("brKeys").value.trim(), source: $("brSrc").value.trim(), thumb: $("brThumb").value.trim(), wish: $("brWish").value.trim() });
     if (fail(r)) return;
     $("brGo").disabled = true;
-    follow("brHint", s => { $("brGo").disabled = false; const d = s.result && s.result.kind === "brshort" && s.result.data; if (d) { $("brHint").innerHTML = `✓ ${esc(d.template)} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}">показать в папке</a>`; if (d.cover_note) $("brHint").innerHTML += `<br><span class="br-warn">Превью простое: ${esc(d.cover_note)}</span>`; $("brThumb").value = ""; } });
+    follow("brHint", s => { $("brGo").disabled = false; const d = s.result && s.result.kind === "brshort" && s.result.data; if (d) { $("brHint").innerHTML = `✓ ${esc(d.template)} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}">показать в папке</a>`; if (d.cover_note) $("brHint").innerHTML += `<br><span class="br-warn">Превью простое: ${esc(d.cover_note)}</span>`; $("brThumb").value = ""; $("brWish").value = ""; } });
   };
 
   // голоса по умолчанию: ищем в аккаунте ElevenLabs по имени; то, что выбрано вручную, не трогаем

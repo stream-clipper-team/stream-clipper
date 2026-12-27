@@ -17,7 +17,7 @@ import traceback
 from clipper.utils import Cancelled, log
 
 from . import keys as K
-from . import make, news, sheet, tg
+from . import make, news, sheet, tg, voice
 from .specs import IDEAS, TEMPLATES, VOLUME
 
 BR = dt.timezone(dt.timedelta(hours=-3))   # Бразилиа, без перехода на летнее время
@@ -64,6 +64,7 @@ class Auto:
         self.dir = os.path.join(data_dir, "brshorts")
         self.offset, self.next_radar, self.next_tg, self.note = 0, 0, 0, ""
         self.next_sheet, self.sheet_at, self.sheet_hash, self.sheet_note, self.news_note = 0, 0, "", "", ""
+        self.eleven, self.eleven_at, self.eleven_key = {}, 0, ""
         base = K.default(dict(VOLUME)) if not K.VOL else K.parse(K.text())
         try:
             K.apply(K.parse(make._load(self._p("keys.json"), {}).get("text") or K.text(base)), VOLUME)
@@ -93,6 +94,22 @@ class Auto:
     def keys(self):
         s = self.settings()
         return {k: (s.get(k) or "").strip() for k in ("api_key", "eleven_key", "pixabay_key", "openai_key")}
+
+    def credits(self):
+        """Остаток озвучки ElevenLabs. Спрашиваем в фоне раз в пять минут и после каждого ролика, страницу это не задерживает."""
+        k = self.keys()["eleven_key"]
+        if not k:
+            return {}
+        if k != self.eleven_key or time.time() - self.eleven_at > 300:
+            self.eleven = self.eleven if k == self.eleven_key else {}
+            self.eleven_key, self.eleven_at = k, time.time()
+
+            def ask():
+                got = voice.balance(k)
+                if k == self.eleven_key:
+                    self.eleven = got
+            threading.Thread(target=ask, daemon=True).start()
+        return self.eleven
 
     def channels(self):
         return make.get_config(self.data)["channels"]
@@ -693,11 +710,12 @@ class Auto:
                     f.write(f"\nИсточник новости: {r['link']}\n")
             except OSError as e:
                 quiet(e)
+        self.eleven_at = 0
         with LOCK:
             L = self._get("made.json", [])
             tid = next((k for k, v in TEMPLATES.items() if v["name"] == r["template"]), "")
             L.insert(0, {"id": (it or {}).get("id") or secrets.token_hex(4), "date": day, "slot": slot, "channel": r["channel"], "template": tid, "topic": r.get("ru") or (it or {}).get("topic") or r.get("topic") or "",
-                         "title": r.get("title") or "", "keys": (it or {}).get("keys") or r.get("keys") or "", "link": r.get("link") or "", "status": "готов", "file": r.get("file") or "", "kit": r.get("kit") or ""})
+                         "title": r.get("title") or "", "keys": (it or {}).get("keys") or r.get("keys") or "", "link": r.get("link") or "", "status": "готов", "file": r.get("file") or "", "kit": r.get("kit") or "", "lines": r.get("lines") or []})
             self._put("made.json", L[:600])
 
     # ---------------------------------------------------------------- пересъёмка
@@ -718,7 +736,7 @@ class Auto:
         kit, old = make.load_kit(self.data, x.get("kit")), self._file(x)
         src = x.get("link") or (kit or {}).get("source") or ""
         isn, key = TEMPLATES.get(x["template"], {}).get("need_source") or bool(src), K.main(x["keys"])
-        req = {"channel": x["channel"], "template": x["template"], "topic": x["topic"], "keys": x["keys"], "note": note, "replace": old, "old": kit["sc"]["lines"] if kit else None}
+        req = {"channel": x["channel"], "template": x["template"], "topic": x["topic"], "keys": x["keys"], "note": note, "replace": old, "old": kit["sc"]["lines"] if kit else None, "wish": (kit or {}).get("wish") or ""}
         if isn:
             req.update(source=(kit or {}).get("source") or src, topic=(kit or {}).get("topic") or x["topic"], news=(kit or {}).get("news"))
         go = lambda q: make.make_short(q, self.data, self.settings()["output_dir"], self.keys(), self.model())
@@ -769,6 +787,7 @@ class Auto:
             new = {"topic": t, "keys": ks}
             with LOCK:
                 self._put("dropped.json", ([x["topic"]] + self._get("dropped.json", []))[:150])
+        self.eleven_at = 0
         new.update(template=next((k for k, v in TEMPLATES.items() if v["name"] == r["template"]), x["template"]), title=r.get("title") or "")
         link = new.get("link") or x.get("link")
         if link and r.get("pub"):
@@ -782,7 +801,7 @@ class Auto:
             for m in M:
                 if m["id"] == iid:
                     m["redo"] = (m.get("redo") or []) + [{"mode": mode, "note": note, "template": x["template"], "at": now().isoformat(timespec="minutes")}]
-                    m.update(new, status="готов", file=r.get("file") or "", kit=r.get("kit") or "")
+                    m.update(new, status="готов", file=r.get("file") or "", kit=r.get("kit") or "", lines=r.get("lines") or [])
             for p in P:
                 if p["id"] == iid:
                     p.update({k: v for k, v in new.items() if k != "link"})
@@ -790,6 +809,10 @@ class Auto:
             self._put("plan.json", P)
         self.tell(f"🔁 Переснято\n\n{r['channel']}: {r.get('title') or r['template']}\nПапка: {r['dir']}" + ("" if r.get("away") else f"\n\nПрежний ролик программа не убрала, проверьте папку: «{x['title'] or x['topic']}»"))
         return {"message": f"Переснято: {r.get('title') or r['template']}", "dir": r["dir"], "files": [r["file"]]}
+
+    def text(self, x):
+        """Что говорит диктор в готовом ролике. У снятых раньше берём из заготовки."""
+        return x.get("lines") or (make._load(os.path.join(make.kits(self.data), os.path.basename(x.get("kit") or "-"), "kit.json"), {}).get("sc") or {}).get("lines") or []
 
     def made_view(self):
         """Готовые ролики за три дня: их можно переснять."""
@@ -799,7 +822,7 @@ class Auto:
                 continue
             d = dt.date.fromisoformat(x["date"])
             out.append({"id": x["id"], "when": f"{WD[d.weekday()]} {d:%d.%m}", "slot": {"day": "☀️ день", "evening": "🌙 вечер"}.get(x["slot"], x["slot"]), "channel": x["channel"], "title": x.get("title") or x["topic"], "topic": x["topic"], "template": TEMPLATES.get(x["template"], {}).get("name", ""),
-                        "news": bool(x.get("link")), "kit": bool(x.get("kit") and os.path.isfile(os.path.join(make.kits(self.data), x["kit"], "voice.npy"))), "redo": len(x.get("redo") or []), "file": self._file(x)})
+                        "news": bool(x.get("link")), "kit": bool(x.get("kit") and os.path.isfile(os.path.join(make.kits(self.data), x["kit"], "voice.npy"))), "redo": len(x.get("redo") or []), "file": self._file(x), "lines": self.text(x)})
         return out
 
     @staticmethod
@@ -1036,13 +1059,17 @@ class Auto:
                 n = (r.astimezone().date() - t.astimezone().date()).days       # «сегодня» и «завтра» — по часам пользователя
                 if n >= 0 and r > t - dt.timedelta(hours=6) and len(nxt) < 3:
                     nxt.append({"slot": SLOTS[s], "ready": f"{r:%H:%M}", "local": local(r), "day": "сегодня" if n == 0 else "завтра", "done": len(st.get("done", []))})
-        P = [x for x in self.plan() if not x["status"] and self.window(x["slot"], x["date"])[1] > t]        # снятое и прошедшее из плана уходит
+        today, made = t.date().isoformat(), {x["id"]: x for x in self._get("made.json", [])}
+        P = [x for x in self.plan() if (x["date"] == today if x["status"] else self.window(x["slot"], x["date"])[1] > t)]        # снятое видно до конца дня, прошедшее уходит сразу
         for x in P:
+            if x["status"] and x["id"] in made:
+                x["lines"], x["file"] = self.text(made[x["id"]]), self._file(made[x["id"]])
+                x["title"] = made[x["id"]].get("title") or x.get("title") or ""
             d = dt.date.fromisoformat(x["date"])
             x["when"], x["open"] = f"{WD[d.weekday()]} {d:%d.%m}", self.open_slot(x["date"], x["slot"])
         nw = [{**{q: n.get(q) for q in ("id", "ru", "title", "link", "source", "imp", "kind", "used", "copies", "person", "skip")}, "age": round(news.age_h(n))} for n in self._get("news.json", []) if news.age_h(n) < NEWS_OLD and not n.get("used")]
         nw.sort(key=lambda n: (bool(n["person"] or n["skip"]), -(n["imp"] or 0), n["age"]))
-        return {"cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),
+        return {"eleven": self.credits(), "cfg": {q: c[q] for q in ("enabled", "day", "evening", "lead", "breaking", "breaking_max", "radar", "tg_name")}, "tg": "ok" if c["tg_chat"] else ("wait" if c["tg_token"] else ""),
                 "tg_link": f"https://t.me/{c['tg_name']}?start={c['tg_code']}" if c["tg_token"] and not c["tg_chat"] else "", "tg_note": self.note, "sheet": bool(c["sheet"]), "sheet_url": c["sheet_url"], "sheet_note": self.sheet_note, "news_note": self.news_note, "cap": DAYS * len(SLOTS) * len(self.static()), "used": sum(1 for x in P if not x["status"] and x["topic"] and not x.get("off") and self.open_slot(x["date"], x["slot"])), "need": need, "next": nxt, "plan": P,
                 "news": nw[:12], "made": self.made_view(), "keys": self.key_stats(), "keys_text": K.text(), "groups": list(K.GROUPS), "lineup": self.lineup(), "queue": [q["id"] for q in self.queue()], "static_templates": [{"id": q, "name": v["name"]} for q, v in TEMPLATES.items() if not v["need_source"]]}
 

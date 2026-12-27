@@ -32,13 +32,13 @@ Regras:
 - title: até 70 letras, com a palavra-chave de preferência no começo. Bons: «Site de apostas pediu outro Pix? Pare agora», «Cassino: a conta que ninguém te mostra», «Roleta: 5 vermelhos seguidos. E agora?». Ruins, porque só dão nome ao tema: «Site de apostas: sinais de golpe», «Cassino: mito ou verdade». {title}
 - description 2–3 frases, com a linha «Conteúdo informativo. Proibido para menores de 18 anos.»; hashtags 3–5; tags separadas por vírgula; pinned: texto pronto do comentário fixado, sem links;
 - cover_image: em inglês, 1–2 frases: a cena da capa do vídeo (um assunto claro, sem texto, sem números, sem marcas, sem pessoas reais);
-- footage: 3 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos: coisas concretas que se veem e ligam direto ao assunto (ex.: slot machine casino, brazilian congress, man smartphone night); nada abstrato, nada de desenho;
+- footage: 4 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos, cada uma mostra uma coisa DIFERENTE e segue a ordem da fala: coisas concretas que se veem e ligam direto ao assunto (ex.: slot machine casino, brazilian congress, man smartphone night); nada abstrato, nada de desenho;
 - bg_image: em inglês, 1–2 frases: o lugar ou objeto real do fundo do vídeo, no Brasil quando fizer sentido, sem texto e sem rostos reconhecíveis; diferente da capa.
 {avoid}
 Exemplo do MESMO formato (copie a estrutura, não o conteúdo):
 {example}
 
-Responda só com JSON: {{"lines": [...], "slots": {{...}}, "question": "", "pin": "", "cover": "", "title": "", "description": "", "hashtags": "", "tags": "", "pinned": "", "cover_image": "", "bg_image": "", "footage": ["", "", ""]}}"""
+Responda só com JSON: {{"lines": [...], "slots": {{...}}, "question": "", "pin": "", "cover": "", "title": "", "description": "", "hashtags": "", "tags": "", "pinned": "", "cover_image": "", "bg_image": "", "footage": ["", "", "", ""]}}"""
 
 
 JUNK = re.compile(r"navegador|cookies?\b|assine|newsletter|WhatsApp|Compartilhe|todos os direitos|política de privacidade|Leia também|clique aqui", re.I)
@@ -205,11 +205,17 @@ def redo_note(old, note):
     return out
 
 
+def wish_note(wish):
+    """Поле «Что показать в ролике»: влияет только на картинку, в тексты для публикации не попадает."""
+    return (f"\n- PEDIDO DO EDITOR sobre o que mostrar na tela (pode estar em russo): «{wish}». Siga em footage, bg_image, cover_image e, quando couber no formato, nos textos curtos da tela (slots). "
+            "É uma instrução interna: não copie nem mencione em title, description, hashtags, tags, pinned e não mude por causa dela os fatos da fala.") if wish else ""
+
+
 def scene(sc, what, note, api_key, model):
     """Новое описание фона или обложки к тому же тексту. what: bg | cover."""
     import anthropic
     old = {k: sc.get(k) for k in (("footage", "bg_image") if what == "bg" else ("cover_image",))}
-    ask = ("fundo do vídeo. footage: 3 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos, coisas concretas ligadas direto ao assunto, nada de desenho ou brinquedo; bg_image: em inglês, 1–2 frases, lugar ou objeto real, no Brasil quando fizer sentido" if what == "bg"
+    ask = ("fundo do vídeo. footage: 4 buscas em inglês (2–3 palavras) por filmagem REAL de banco de vídeos, cada uma de uma coisa diferente, concreta e ligada direto ao assunto, nada de desenho ou brinquedo; bg_image: em inglês, 1–2 frases, lugar ou objeto real, no Brasil quando fizer sentido" if what == "bg"
            else "capa. cover_image: em inglês, 1–2 frases, um assunto claro ligado direto ao tema")
     p = (f"Um YouTube Short brasileiro foi rejeitado pelo editor por causa da imagem de {ask}. Sem texto, sem números, sem marcas, sem pessoas reais.\nTítulo: {sc.get('title') or ''}\nFala: {' '.join(sc['lines'])[:900]}\n"
          f"Versão rejeitada: {json.dumps(old, ensure_ascii=False)}\n" + (f"Comentário do editor (pode estar em russo): «{note[:400]}»\n" if note else "") + "Proponha algo claramente diferente e mais ligado ao assunto. Responda só com JSON com os mesmos campos.")
@@ -222,7 +228,7 @@ def scene(sc, what, note, api_key, model):
     return ok
 
 
-def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68), redo="", title=""):
+def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(), log=print, words=(50, 68), redo="", title="", wish=""):
     t = TEMPLATES[tpl]
     if t["need_source"] and not source:
         raise RuntimeError(f"Шаблону «{t['name']}» нужна новость: вставь ссылку или текст статьи, чтобы факты были настоящими")
@@ -238,7 +244,7 @@ def write(tpl, topic, keys, channel, source, api_key, model, slots=None, avoid=(
     fixed = f"O título deste vídeo JÁ está aprovado, copie-o sem mudar: «{title}». A linha 0 abre a mesma curiosidade e o roteiro responde exatamente a ele;" if title else ""
     prompt = PROMPT.format(title=fixed, channel=channel or "—", today=dt.date.today().strftime("%d/%m/%Y"), topic=topic or "escolha a partir do material", keys=keys or "—", tpl=t["name"],
                            n=len(t["roles"]), roles="\n".join(f"{i}. {r}" for i, r in enumerate(t["roles"])), slots=t["slots"], facts=facts, wmin=words[0] + 2, wmax=words[1] - 3,
-                           avoid=(("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "") + redo,
+                           avoid=(("- não repita ganchos e perguntas já usados: " + " | ".join(avoid[:10])) if avoid else "") + redo + wish_note(wish),
                            example=json.dumps(dict(t["example"], slots={}) if slots else t["example"], ensure_ascii=False))
     key = (keys or "").split(",")[0].strip()
     cl, msgs, err = anthropic.Anthropic(api_key=api_key), [{"role": "user", "content": prompt}], None
