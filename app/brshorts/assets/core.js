@@ -28,6 +28,8 @@ function finish(){const n=L.length-1,R=$('#root');
  F('#end',{opacity:0,scale:1.12},{opacity:1,scale:1,duration:.22,ease:'power3.out'},A[n]);cut(A[n]);
  const cm=w(n,'comentários comenta comente escreva',.75)-.45;tl.set('#pin',{x:-1200},0);F('#pin',{x:-1200},{x:0,duration:.35,ease:'power3.out'},cm);fx(cm+.05,'wh',.2);fx(cm+.33,'pop',.2);
  tl.set('#cover',{opacity:1},E);
+ // фон всё время в движении: на каждом плане медленный наезд или отъезд, первый план — быстрый
+ (X.B||[0]).forEach((a,i,b)=>{const e=i+1<b.length?b[i+1]:D,q=i%2;F('#bg',{scale:q?1.1:i?1.01:1.22},{scale:q?1.01:i?1.1:1.04,duration:Math.max(.1,e-a-.01),ease:i?'none':'power2.out'},a)});
  const on=(s,t)=>X.sub==1?tl.set(s,{backgroundColor:X.accent,color:'#101214'},t):X.sub==2?tl.set(s,{color:X.accent,scale:1.05},t):tl.set(s,{color:X.accent},t),off=(s,t)=>tl.set(s,{color:'#fff',backgroundColor:'rgba(0,0,0,0)',scale:1},t),en=/[,:;?.!]$/;
  L.forEach((l,i)=>{const W=l.w,ch=[];let q=[];W.forEach((x,z)=>{q.push(x);if(en.test(x[0])&&q.length>1||q.length>=(W[z+1]&&en.test(W[z+1][0])?6:5)){ch.push(q);q=[]}});if(q.length)(q.length==1&&ch.length?ch[ch.length-1].push(...q):ch.push(q));
  const nx=i<n?Math.min(L[i+1].a,l.b+.5):E;ch.forEach((g,j)=>{const a=g[0][1],b=j<ch.length-1?ch[j+1][0][1]:nx;const d=document.createElement('div');d.className='ph';$('#subs').append(d);const S=g.map((x,k)=>{if(k)d.append(' ');const s=document.createElement('span');s.textContent=k==g.length-1?x[0].replace(/[:,.;]$/,''):x[0];d.append(s);return s});fit(d,960,300,48);
