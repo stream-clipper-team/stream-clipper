@@ -1754,6 +1754,9 @@
       <div class="field"><label>Модель озвучки</label><select id="ytModel" onchange="ytSave()">
         <option value="eleven_v4">Eleven v4 (эмоции)</option><option value="eleven_v3">Eleven v3 (эмоции)</option><option value="eleven_multilingual_v2">Multilingual v2</option></select></div>
     </div>
+    <div class="field"><label>Что показать в ролике (необязательно)</label>
+      <textarea id="ytWish" class="tc" rows="3" maxlength="600" placeholder="Своими словами, по-русски. Например: ночной стадион, телефон в руке, на карточках крупные цифры, на превью два телефона"></textarea>
+      <div class="hint">Влияет только на картинку: видеофон, карточки и превью. В описание и теги этот текст не попадает.</div></div>
     <div class="field"><label>Своё превью (необязательно: пусто — нарисует OpenAI). Всегда вшито последним кадром</label>
       <div class="inline"><input id="ytThumb" type="text" placeholder="Картинка превью" onchange="ytSave()"><button class="btn small" onclick="ytPick('ytThumb','image')">Выбрать…</button></div></div>
     <div class="field"><label>Фоновая музыка (необязательно, звучит тихо). Папка — случайный трек в каждый ролик</label>
@@ -1765,6 +1768,7 @@
     <div class="egrid">
       <div class="field" style="grid-column:1/-1"><label>Ключи</label><div class="keyhint" data-keys="eleven_key,pixabay_key,api_key"></div></div>
     </div>
+    <div class="br-row ba-el" style="margin-top:10px"></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn primary" id="ytGo" onclick="ytGo()">🎬 Сделать ролик</button>
       <span class="hint" id="ytHint" style="margin-left:10px"></span></div>
   </div>
@@ -2300,7 +2304,7 @@ async function ytGo() {
   const r = await api("/api/ytvideo", { fmt: $("ytFmt").value, lang: $("ytLang").value.trim(), topic: $("ytTopic").value.trim(),
     keys: $("ytKeys").value.trim(), badge: $("ytBadge").value.trim(), color: $("ytColor").value, voice: $("ytVoice").value.trim(),
     model: $("ytModel").value, thumb: $("ytThumb").value.trim(), music: $("ytMusic").value.trim(), footage_dir: $("ytDir").value.trim(),
-    script: $("ytScript").value.trim(), });
+    script: $("ytScript").value.trim(), wish: $("ytWish").value.trim() });
   if (r.error) { if (r.need_key) keyGate([r.need_key], ""); else alert(r.error); return; }
   $("ytGo").disabled = true; $("ytHint").textContent = "Делаю ролик…"; refresh();
   waitJob("ytvideo", d => { $("ytGo").disabled = false; $("ytHint").innerHTML = `✓ ${esc(fileName(d.file))} · ${Math.round(d.duration)} с · <a href="#" data-f="${esc(d.file)}" onclick="reveal(this.dataset.f);return false">показать в папке</a>`; });
