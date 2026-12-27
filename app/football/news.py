@@ -894,6 +894,10 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
             sc["scenes"] = NV.clean_scenes(sc, True, sport)
         lang = GEOS[geo]["lang"]
         five, yt = TG.build(sc.get("hashtags") or [], sport, lang)
+        cta = TG.cta_for(lang)
+        if cta and cta["voice"] not in sc["script"]:          # призыв в конце озвучки: «ссылка в профиле канала»
+            sc["script"] = sc["script"].rstrip() + " " + cta["voice"]
+            sc["scenes"][-1]["text"] = sc["scenes"][-1]["text"].rstrip() + " " + cta["voice"]
 
         from . import voice as VC
         cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
@@ -967,7 +971,10 @@ def make_news_videos(item, out_paths, geo="BR", settings=None, progress=None, se
             total, n_shots = NV.render(item, s_k, out_path, lang, ctmp, ph, shot_img, stock, words, vclip, vdur, rs,
                                        karaoke, (_sfx_whoosh, _sfx_boom), crng, cp)
             num = (s_k.get("number") or {}).get("value") or ""
-            results.append({"file": out_path, "title": s_k.get("title"), "description": s_k.get("description"),
+            desc = (s_k.get("description") or "").strip()
+            if cta:
+                desc = cta["desc"] + "\n\n" + desc
+            results.append({"file": out_path, "title": s_k.get("title"), "description": desc,
                             "hashtags": list(five), "hashtags_yt": list(yt), "copy": k + 1, "copies": n_cp,
                             "hook": s_k.get("hook"), "tag": s_k.get("tag"), "script": s_k.get("script"), "facts": s_k.get("facts") or [],
                             "number": num, "quote": s_k.get("quote"), "question": s_k.get("question"), "source": item["source"],

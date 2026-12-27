@@ -740,8 +740,16 @@ def render(item, sc, out_path, lang, tmp, photos, shot_img, stock, words, vclip,
         ev(a_, b_, "Cap", txt, 1)
     question = (sc.get("question") or {"pl": "Co o tym myślisz?", "en": "What do you think?"}.get(lang, "O que você acha?")).upper()
     ev(end_t, total, "Ask", f"{{\\pos(540,800){pop}}}{es(question)}", 4)
-    cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ", "en": "COMMENT & FOLLOW FOR MORE"}.get(lang, "")
-    ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)
+    from . import tags as _TG
+    pc = _TG.cta_for(lang)
+    if pc:                                         # призыв перейти по ссылке в профиле канала + обязательные пометки
+        ev(end_t + 0.3, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)\\fs62}}{es(pc['screen'])}", 4)
+        if pc["sub"]:
+            ev(end_t + 0.6, total, "Tag", f"{{\\pos(540,1170)\\fad(150,0)\\fs44}}{es(pc['sub'])}", 4)
+        ev(end_t + 0.3, total, "Tag", f"{{\\pos(540,1800)\\fad(150,0)\\fs30}}{es(pc['small'])}", 4)
+    else:
+        cta = {"pt": "COMENTA AÍ E SEGUE PRA MAIS", "pl": "SKOMENTUJ I OBSERWUJ", "en": "COMMENT & FOLLOW FOR MORE"}.get(lang, "")
+        ev(end_t + 0.4, total, "Tag", f"{{\\pos(540,1060)\\fad(150,0)}}{es(cta)}", 4)
     zalip.copy_fonts(tmp)
     ass = "\n".join(L) + "\n"
     uq = settings.get("_uq") or {}

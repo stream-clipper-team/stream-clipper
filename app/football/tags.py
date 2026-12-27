@@ -52,11 +52,52 @@ def build(tags, sport="football", lang="pt"):
 
 
 def apply(cap, sport="football", lang="pt"):
-    """Дописывает в подпись (dict с hashtags) пятёрку и набор для YouTube. Возвращает тот же dict."""
+    """Дописывает в подпись (dict с hashtags) пятёрку и набор для YouTube, а если для языка включён призыв —
+    первой строкой описания призыв перейти в профиль канала и обязательные предупреждения. Возвращает тот же dict."""
     if isinstance(cap, dict):
         five, yt = build(cap.get("hashtags") or [], sport, lang)
         cap["hashtags"], cap["hashtags_yt"] = five, yt
+        c = cta_for(lang)
+        if c and c["desc"] not in (cap.get("description") or ""):
+            cap["description"] = c["desc"] + "\n\n" + (cap.get("description") or "").strip()
+            cap["cta"] = True
     return cap
+
+
+# ---------- Призыв перейти по ссылке (CTA) ----------
+# Ссылки в описании и комментариях Shorts YouTube делает НЕкликабельными — кликабельна только ссылка в профиле канала,
+# поэтому призыв ведёт «в профиль канала». Реклама ставок разрешена не везде:
+#   Польша — только легальные букмекеры с лицензией Минфина, с предупреждением о риске, 18+, названием и номером лицензии;
+#   Англия — с пометкой 18+ и ссылкой на помощь (BeGambleAware), без обращения к несовершеннолетним;
+#   Бразилия — с 25.09.2026 (MP 1.394/2026) реклама и посредничество в ставках запрещены, призыв не делаем.
+CTA = {}            # из настроек: {"PL": {"on": True, "partner": "...", "license": "...", "offer": "..."}, "EN": {...}}
+CTA_GEOS = {"pl": "PL", "en": "EN"}
+_CTA_T = {
+    "pl": {"screen": "LINK W PROFILU KANAŁU", "voice": "Chcesz obstawić? Link do legalnego bukmachera masz w profilu kanału. Tylko dla pełnoletnich.",
+           "line": "👉 Link w profilu kanału", "legal": "Reklama. {partner} – legalny bukmacher, zezwolenie Ministra Finansów nr {license}. "
+           "Tylko 18+. Hazard może uzależniać – graj odpowiedzialnie.", "small": "18+ • HAZARD UZALEŻNIA • {partner_u}"},
+    "en": {"screen": "LINK IN CHANNEL PROFILE", "voice": "Fancy a bet on this? The link is in the channel profile. Eighteen plus only.",
+           "line": "👉 Link in the channel profile", "legal": "Ad. {partner}. 18+ only. Please gamble responsibly – BeGambleAware.org",
+           "small": "18+ • BEGAMBLEAWARE.ORG • {partner_u}"},
+}
+
+
+def cta_for(lang):
+    """Призыв для языка ролика или None (выключен, не заполнен партнёр/лицензия, или гео без легальной рекламы ставок)."""
+    g = CTA_GEOS.get(lang)
+    cfg = (CTA or {}).get(g) if g else None
+    if not cfg or not cfg.get("on"):
+        return None
+    partner = str(cfg.get("partner") or "").strip()[:40]
+    lic = str(cfg.get("license") or "").strip()[:40]
+    if not partner or (lang == "pl" and not lic):
+        return None
+    t = _CTA_T[lang]
+    offer = str(cfg.get("offer") or "").strip()[:60]
+    fm = {"partner": partner, "license": lic, "partner_u": partner.upper()}
+    return {"screen": t["screen"], "sub": offer.upper() if offer else "", "voice": t["voice"],
+            "small": t["small"].format(**fm),
+            "desc": t["line"] + (f" – {offer}" if offer else "") + ".\n" + t["legal"].format(**fm)}
 
 
 TAGS_RULE = {
