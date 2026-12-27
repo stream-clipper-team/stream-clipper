@@ -1252,9 +1252,21 @@
   <div class="opts">
     <div class="tile count">
       <div class="ti">🎬</div>
-      <div class="tt"><b>Сколько клипов</b><input id="num" type="range" min="1" max="30" style="width:100%;margin-top:8px"
-           oninput="numv.textContent=this.value" onchange="saveSet()"></div>
+      <div class="tt"><b>Сколько моментов</b><input id="num" type="number" min="1" max="100" step="1" class="mini"
+           style="width:100%;margin-top:8px;font-size:16px" title="Впиши сколько угодно от 1 до 100"
+           oninput="numv.textContent=Math.max(1,Math.min(100,Math.round(+this.value||1)));mPerDraw()" onchange="this.value=Math.max(1,Math.min(100,Math.round(+this.value||1)));saveSet()"></div>
       <div class="big" id="numv"></div>
+    </div>
+    <div class="tile count" style="cursor:default">
+      <div class="ti">🎲</div>
+      <div class="tt"><b>Вариаций на момент</b><input id="mPer" type="number" min="1" max="50" step="1" value="1" class="mini"
+           style="width:100%;margin-top:8px;font-size:16px" title="1 — один клип на момент. Больше — уникальные версии каждого момента"
+           oninput="mPerDraw()" onchange="this.value=Math.max(1,Math.min(50,Math.round(+this.value||1)));mPerDraw()">
+        <div id="mPerOpts" style="display:none;margin-top:6px">
+          <label class="opt"><input type="checkbox" class="cb" id="mPerHooks" checked onchange="mPerDraw()"><span class="sw"></span> Разные хуки</label>
+          <label class="opt"><input type="checkbox" class="cb" id="mPerEnds" checked onchange="mPerDraw()"><span class="sw"></span> Разные концовки</label>
+        </div></div>
+      <div class="big" id="mPerTotal"></div>
     </div>
     <div class="tile wide" style="cursor:default">
       <div class="ti">📐</div>
@@ -1262,8 +1274,12 @@
         <div class="seg" id="fmtSeg">
           <button data-f="horizontal" onclick="setFormat('horizontal')">16:9 обычный</button>
           <button data-f="vertical" onclick="setFormat('vertical')">9:16 вертикальный</button>
-          <button data-f="facecam" onclick="setFormat('facecam')" title="Программа сама найдёт камеру стримера: сверху лицо, снизу игра">📷 Камера + игра</button>
-        </div></div>
+          <button data-f="facecam" onclick="setFormat('facecam')" title="Программа сама найдёт камеру стримера и игру в этом же стриме и поставит их друг над другом">📷 Камера + игра</button>
+        </div>
+        <div id="camPosBox" style="margin-top:8px;display:none"><select id="cam_pos" class="mini" onchange="saveSet()">
+          <option value="bottom">Игра сверху, лицо стримера снизу</option>
+          <option value="top">Лицо стримера сверху, игра снизу</option></select>
+          <div class="hint" style="margin:4px 0 0">Камеру и игру программа берёт из этого же стрима. Если игра вертикальная посреди экрана 16:9 — возьмёт её по центру, без пустых краёв. Камеры нет — сделает вертикальный ролик.</div></div></div>
     </div>
     <div class="tile" style="cursor:default">
       <div class="ti">💬</div>
@@ -1278,6 +1294,22 @@
     <label class="tile"><div class="ti">✨</div><div class="tt"><b>ИИ-отбор</b><span>отсеивает скучное, даёт названия и хуки</span></div>
       <input type="checkbox" class="cb" id="ai" onchange="saveSet()"><span class="sw"></span></label>
   </div>
+  <details class="more" id="mVoiceBox">
+    <summary><span class="chev">▸</span> 🎙 Голосовая вставка — своя фраза голосом <b id="mVOn" style="color:var(--acc,#3c6);margin-left:6px"></b></summary>
+    <div style="padding:10px 4px 4px">
+      <div class="hint" style="margin:0 0 8px">Напиши фразу (можно по-русски) — программа переведёт её на выбранный язык, озвучит голосом ElevenLabs и вставит в каждый клип в нужную секунду. Озвучка делается один раз на все клипы.</div>
+      <div class="field"><label>Фраза (пусто — без вставки)</label><input id="mVText" placeholder="например: Оставь свой комментарий — какой момент лучший?" oninput="mVSave()"></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:180px"><label>Язык озвучки</label><select id="mVLang" onchange="mVSave()"><option value="pt-BR">Português (Brasil)</option><option value="en">English</option><option value="es-ES">Español</option><option value="pl">Polski</option><option value="ru">Русский</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option><option value="tr">Türkçe</option></select></div>
+        <div class="field" style="flex:1;min-width:150px"><label>На какой секунде вставить</label><input id="mVAt" type="number" min="0" step="0.5" value="5" oninput="mVSave()"></div>
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap">
+        <label class="opt"><input type="checkbox" class="cb" id="mVPause" checked onchange="mVSave()"><span class="sw"></span> Ставить видео на паузу, пока звучит фраза</label>
+        <label class="opt"><input type="checkbox" class="cb" id="mVTr" checked onchange="mVSave()"><span class="sw"></span> Перевести фразу на язык озвучки</label>
+      </div>
+      <div class="hint" style="margin:6px 0 0">Без паузы фраза звучит поверх видео, звук клипа на это время тише. Нужен ключ ElevenLabs в ⚙ Настройках.</div>
+    </div>
+  </details>
   <div id="keynote" class="note" style="display:none">
     ✨ Чтобы включить ИИ-отбор, добавь ключ Claude в <a href="#" onclick="showPage('settings');return false">⚙ Настройках программы</a>. Без ключа моменты тоже находятся: по звуку, чату и речи.
   </div>
@@ -1979,6 +2011,7 @@
         <label class="opt"><input type="checkbox" class="cb" id="rEnds" checked><span class="sw"></span> Разные концовки</label>
         <label class="opt" title="Водяной знак и музыка из раздела «Оформление клипов»"><input type="checkbox" class="cb" id="rAssets"><span class="sw"></span> Мой водяной знак и музыка</label>
       </div>
+      <div class="hint" style="margin-top:12px">💡 Нужен геймплей из <b>этого же стрима</b> (игра + лицо стримера)? Закрой это окно и в «Нарезке стримов» выбери формат «📷 Камера + игра» — там тоже есть количество моментов и голосовая вставка.</div>
       <details class="rvoice" style="margin-top:12px" open><summary style="cursor:pointer;font-weight:700">🎙 Голосовая вставка — своя фраза голосом</summary>
         <div class="hint" style="margin:6px 0 8px">Напиши фразу (можно по-русски) — программа переведёт её на выбранный язык, озвучит голосом ElevenLabs и вставит в каждое видео в нужную секунду. Озвучка делается один раз на все видео.</div>
         <div class="field"><label>Фраза (пусто — без вставки)</label><input id="rVText" placeholder="например: Оставь свой комментарий — какой момент лучший?" oninput="rVSave()"></div>
@@ -2161,7 +2194,7 @@ if (!THEMES[document.documentElement.dataset.theme]) document.documentElement.da
 drawThemes();
 
 function fillSettings(s, hasKey) {
-  $("num").value = s.num; $("numv").textContent = s.num;
+  $("num").value = s.num; $("numv").textContent = s.num; if (window.mPerDraw && $("mPer")) mPerDraw();
   ["ai", "delete_source", "download_full", "zoom", "jumpcut", "vignette", "grain"].forEach(k => $(k).checked = !!s[k]);
   $("strip_meta").checked = s.strip_meta !== false;
   $("look").value = s.look || "none";
@@ -2180,6 +2213,7 @@ function fillSettings(s, hasKey) {
   $("wmVal").textContent = ASSETS.watermark ? fileName(ASSETS.watermark) : "не выбран";
   $("musicVal").textContent = ASSETS.music ? fileName(ASSETS.music) : "не выбрана";
   FMT = s.format || "vertical";
+  if ($("cam_pos")) { $("cam_pos").value = s.cam_pos || "bottom"; $("camPosBox").style.display = FMT === "facecam" ? "block" : "none"; }
   document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === FMT));
   document.querySelectorAll(".pchip").forEach(b => b.classList.toggle("on", b.dataset.p === s.platform));
   $("keynote").style.display = ((s.ai || s.hook_mode === "ai") && !hasKey) ? "block" : "none";
@@ -2196,6 +2230,7 @@ function collect() {
     music_vol: (+$("music_vol").value || 18) / 100, watermark: ASSETS.watermark, music: ASSETS.music,
     look: $("look").value, radius: +$("radius").value, gap: +$("gap").value,
     vignette: $("vignette").checked, grain: $("grain").checked, strip_meta: $("strip_meta").checked,
+    cam_pos: $("cam_pos").value,
   };
   if (q !== "off") s.quality = q;
   if (subs !== "off" && q === "off") { s.transcribe = true; s.quality = "small"; $("quality").value = "small"; }
@@ -2209,6 +2244,7 @@ async function saveSet(extra) {
 function setFormat(f) {
   FMT = f;
   document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === f));
+  $("camPosBox").style.display = f === "facecam" ? "block" : "none";
   saveSet();
 }
 const PRESETS = {
@@ -2387,6 +2423,30 @@ function drawReact() {
   $("rTotal").innerHTML = `до <b>${n}</b> видео`;
   $("rGo").textContent = `🎮 Сделать до ${n} видео`;
 }
+function mPerDraw() {
+  const per = Math.max(1, Math.min(50, Math.round(+$("mPer").value || 1)));
+  const n = Math.max(1, Math.min(100, Math.round(+$("num").value || 1)));
+  $("mPerOpts").style.display = per > 1 ? "block" : "none";
+  $("mPerTotal").textContent = per > 1 ? "до " + n * per : "";
+  $("mPerTotal").title = per > 1 ? `до ${n * per} видео: ${n} моментов × ${per} вариаций` : "";
+  try { localStorage.setItem("mPer", JSON.stringify({ per, hooks: $("mPerHooks").checked, ends: $("mPerEnds").checked })); } catch (e) {}
+}
+function mPerLoad() {
+  try { const v = JSON.parse(localStorage.getItem("mPer") || "null");
+    if (v) { $("mPer").value = v.per || 1; $("mPerHooks").checked = v.hooks !== false; $("mPerEnds").checked = v.ends !== false; } } catch (e) {}
+  mPerDraw();
+}
+function mVSave() {
+  try { localStorage.setItem("mVoice", JSON.stringify({ text: $("mVText").value, lang: $("mVLang").value, at: $("mVAt").value,
+    pause: $("mVPause").checked, tr: $("mVTr").checked })); } catch (e) {}
+  $("mVOn").textContent = $("mVText").value.trim() ? "— включена" : "";
+}
+function mVLoad() {
+  try { const v = JSON.parse(localStorage.getItem("mVoice") || "null");
+    if (v) { $("mVText").value = v.text || ""; if (v.lang) $("mVLang").value = v.lang; if (v.at != null) $("mVAt").value = v.at;
+      $("mVPause").checked = v.pause !== false; $("mVTr").checked = v.tr !== false; } } catch (e) {}
+  $("mVOn").textContent = $("mVText").value.trim() ? "— включена" : "";
+}
 function rVSave() {
   try { localStorage.setItem("rVoice", JSON.stringify({ text: $("rVText").value, lang: $("rVLang").value, at: $("rVAt").value,
     pause: $("rVPause").checked, tr: $("rVTr").checked })); } catch (e) {}
@@ -2425,10 +2485,13 @@ async function start() {
   if (!sources.length) { $("src").focus(); return; }
   const tc = $("tcBox").style.display !== "none" ? $("timecodes").value : "";
   if (tc.trim() && sources.length > 1) { alertBox("Свои таймкоды работают с одной ссылкой. Убери лишние из очереди."); return; }
-  let r = await api("/api/start", { sources, timecodes: tc });
+  const vt = $("mVText").value.trim();
+  const voice_ins = vt ? { text: vt, lang: $("mVLang").value, at: +$("mVAt").value || 0, pause: $("mVPause").checked, translate: $("mVTr").checked } : null;
+  const variants = { per: Math.max(1, Math.min(50, Math.round(+$("mPer").value || 1))), hooks: $("mPerHooks").checked, ends: $("mPerEnds").checked };
+  let r = await api("/api/start", { sources, timecodes: tc, voice_ins, variants });
   if (r.seen) {
     if (!confirm("⚠ Эту ссылку уже нарезали\n\n" + r.seen)) return;
-    r = await api("/api/start", { sources, timecodes: tc, force: true });
+    r = await api("/api/start", { sources, timecodes: tc, voice_ins, variants, force: true });
   }
   if (r.error) { alertBox(r.error); return; }
   QUEUE = []; drawQueue(); clearPick();
@@ -4326,7 +4389,7 @@ document.addEventListener("visibilitychange", () => {
   let pg = "main"; try { pg = localStorage.getItem("cf_page") || "main"; } catch (e) {}
   showPage(pg);
 })();
-rVLoad();
+rVLoad(); mVLoad(); mPerLoad();
 ["nCopies", "fnCopies", "cCopies", "frCopies"].forEach(id => { try { const v = localStorage.getItem(id); if (v && $(id)) $(id).value = v; } catch (e) {} });
 </script>
 <script src="/br/ui.js"></script>
