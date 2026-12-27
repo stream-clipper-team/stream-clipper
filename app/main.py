@@ -3034,7 +3034,7 @@ class Handler(BaseHTTPRequestHandler):
             if not (pk or xk or os.path.isdir((data.get("footage_dir") or "").strip())):
                 return self._json({"error": "Нужен футаж: вставь ключ Pexels или Pixabay или выбери папку со своими видео"})
             req = {k: data.get(k) for k in ("fmt", "topic", "keys", "script", "lang", "voice", "model", "badge", "color",
-                                            "thumb", "music", "footage_dir", "footage")}
+                                            "thumb", "music", "footage_dir", "footage", "wish")}
             print("Одиночный ролик:", json.dumps({k: v for k, v in req.items() if k != "script"}, ensure_ascii=False)[:400])
 
             def job(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
