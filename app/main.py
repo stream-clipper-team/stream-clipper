@@ -111,6 +111,7 @@ DEFAULTS = {
     "vignette": False,
     "grain": False,
     "strip_meta": True,      # убирать метаданные из готовых клипов
+    "cam_pos": "bottom",     # «Камера + игра»: камера стримера снизу (игра сверху) или сверху
     "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
     "deepl_key": "",         # ключ DeepL API (Free) — перевод для локализации
@@ -304,7 +305,7 @@ def make_cfg(s):
     cfg = Config()
     cfg.work_dir = os.path.join(DATA, "downloads")
     cfg.output_dir = s["output_dir"]
-    cfg.num_clips = int(s["num"])
+    cfg.num_clips = max(1, min(100, int(s["num"] or 10)))
     cfg.vertical = s["format"] != "horizontal"
     cfg.burn_subs = False
     cfg.transcribe = bool(s["transcribe"]) or s["subs_style"] != "off"
@@ -316,7 +317,7 @@ def make_cfg(s):
     cfg.post_roll = float(s["post"])
     cfg.hook_mode = s.get("hook_mode", "off")
     cfg.render = {k: s.get(k) for k in ("format", "subs_style", "endcard", "watermark", "wm_pos", "zoom",
-                                        "jumpcut", "music", "music_vol", "look", "radius", "gap", "vignette", "grain")}
+                                        "jumpcut", "music", "music_vol", "look", "radius", "gap", "vignette", "grain", "cam_pos")}
     if s["api_key"].strip():
         os.environ["ANTHROPIC_API_KEY"] = s["api_key"].strip()
     else:
@@ -324,16 +325,48 @@ def make_cfg(s):
     return cfg
 
 
-def job(sources, s, timecodes=""):
+def make_variant_maker(var):
+    """Сколько вариаций на каждый момент нарезки (1 — как раньше). Первая — с твоими настройками, остальные — случайные."""
+    import random as _random
+    per = max(1, min(MAX_RANDOM, int((var or {}).get("per") or 1)))
+    if per <= 1:
+        return None
+    rnd = _random.Random()
+    used = set()
+
+    def maker(base_opts, words, rank):
+        base = {"subs_style": base_opts.get("subs_style") or "off", "hook": base_opts.get("hook", ""),
+                "endcard": base_opts.get("endcard", "")}
+        vs = random_variants(base, per - 1, rnd)
+        fill_texts(vs, words, {"rand_hooks": var.get("hooks", True), "rand_ends": var.get("ends", True),
+                               "hook_lang": var.get("hook_lang") or "auto", "_used": used})
+        skip = {"cover", "inserts", "format", "overlays", "cover_img", "cover_imgs", "cover_pos", "cover_secs"}
+        if base_opts.get("format") == "facecam":
+            skip.add("subs_y")  # субтитры остаются на линии раздела камеры и игры
+        return [{k: v[k] for k in OWN_KEYS if k in v and k not in skip} for v in vs]
+    return maker
+
+
+def job(sources, s, timecodes="", voice_ins=None, var=None):
     """Очередь: ссылки/файлы обрабатываются по очереди."""
     utils.cancel_event.clear()
     utils.add_log_listener(_on_log)
     total_clips, errors = 0, 0
+    vprep = None
     try:
+        if (voice_ins or {}).get("text"):  # своя фраза голосом — переводим и озвучиваем один раз на все клипы
+            from clipper import voiceline
+            _on_log("Перевожу и озвучиваю голосовую вставку…")
+            try:
+                vprep = voiceline.prepare(voice_ins, s, DATA, os.path.join(DATA, "downloads"))
+            except Exception as e:
+                _on_log(f"⚠ Голосовую вставку не сделала ({str(e)[:150]}) — режу без неё")
         for qi, source in enumerate(sources):
             with state_lock:
                 state["queue"][qi]["status"] = "run"
             cfg = make_cfg(s)
+            cfg.voice_prep = vprep
+            cfg.variant_maker = make_variant_maker(var)
             if timecodes and len(sources) == 1:
                 cfg.manual = parse_timecodes(timecodes)
             downloaded = []
@@ -347,7 +380,7 @@ def job(sources, s, timecodes=""):
                     downloaded = [os.path.join(cfg.work_dir, f) for f in os.listdir(cfg.work_dir) if f not in before]
                 n = len(report["clips"])
                 total_clips += n
-                seen_add(source, "clip", n, n, (report.get("video") or {}).get("title"))
+                seen_add(source, "clip", len({c.get("rank") for c in report["clips"]}), n, (report.get("video") or {}).get("title"))
                 with state_lock:
                     state["queue"][qi].update(status="done", clips=n, title=(report.get("video") or {}).get("title"))
                     state["out_dir"] = report.get("out_dir")
@@ -1732,7 +1765,7 @@ def _seen_seed():
             v = r.get("video") or {}
             src = v.get("source") or v.get("url") or ""
             k = source_key(src) or source_key(v.get("url") or "")
-            n = len(r.get("clips") or [])
+            n = len({c.get("rank") for c in (r.get("clips") or [])})
             if not k or not n:
                 continue
             d.setdefault(k, []).append({"date": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(rep))),
@@ -3143,7 +3176,8 @@ class Handler(BaseHTTPRequestHandler):
                 state.update(running=True, message="Начинаю…", progress=None, log=[], clips=[], result=None,
                              error=None, out_dir=None, title=None, started=time.time(), finished=None,
                              queue=[{"source": x, "status": "wait"} for x in srcs], task="clip")
-            threading.Thread(target=job, args=(srcs, dict(settings), data.get("timecodes", "")), daemon=True).start()
+            threading.Thread(target=job, args=(srcs, dict(settings), data.get("timecodes", ""), data.get("voice_ins"),
+                                               data.get("variants")), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path == "/api/compose":
