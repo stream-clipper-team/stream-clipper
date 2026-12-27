@@ -1572,6 +1572,19 @@
     <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="setEco" onchange="setSave()"><span class="sw"></span> 💰 Экономный режим — все тексты пишет Haiku 5.5 (в ~20 раз дешевле Sonnet), новости — по самой статье без веб-поиска, прогнозам на бои — 2 поиска вместо 4. Выбор модели выше работает, когда режим выключен.</label>
     <label class="opt" style="margin-top:10px"><input type="checkbox" class="cb" id="setAsk" onchange="setSave()"><span class="sw"></span> Спрашивать перед роликами, если ключа Claude нет («сделать без ключа?»)</label>
   </div>
+  <div class="card"><h3 style="margin:0 0 8px">📣 Призыв «ссылка в профиле канала»</h3>
+    <div class="hint" style="margin:0 0 10px">В конце ролика голосом и на экране: «ссылка в профиле канала», первой строкой описания — то же и обязательные пометки.
+      Ссылки в описании и комментариях Shorts YouTube делает некликабельными, кликабельна только ссылка в профиле канала — её и ставь туда.
+      Включается только для гео, где реклама ставок легальна, и только для лицензированного партнёра.</div>
+    <div class="ctarow" data-g="PL"><label class="opt"><input type="checkbox" class="cb" id="ctaPL_on" onchange="ctaSave()"><span class="sw"></span> 🇵🇱 Польша (бои)</label>
+      <div class="grid2"><div class="field"><label>Букмекер-партнёр (легальный в Польше)</label><input id="ctaPL_partner" placeholder="например: название из списка Минфина" onchange="ctaSave()"></div>
+      <div class="field"><label>Номер лицензии Минфина (обязателен)</label><input id="ctaPL_license" placeholder="номер zezwolenia" onchange="ctaSave()"></div></div>
+      <div class="field"><label>Предложение на экране (необязательно, только правда из оферты)</label><input id="ctaPL_offer" placeholder="например: bonus powitalny" onchange="ctaSave()"></div></div>
+    <div class="ctarow" data-g="EN" style="margin-top:10px"><label class="opt"><input type="checkbox" class="cb" id="ctaEN_on" onchange="ctaSave()"><span class="sw"></span> 🇬🇧 Англия (футбол)</label>
+      <div class="grid2"><div class="field"><label>Букмекер-партнёр (с лицензией UK Gambling Commission)</label><input id="ctaEN_partner" onchange="ctaSave()"></div>
+      <div class="field"><label>Предложение на экране (необязательно)</label><input id="ctaEN_offer" onchange="ctaSave()"></div></div></div>
+    <div class="hint" style="margin:10px 0 0">🇧🇷 Бразилия — недоступно: с 25.09.2026 (MP 1.394/2026) в Бразилии запрещены ставки, их реклама и посредничество, в том числе через иностранные сайты.
+      YouTube тоже удаляет ролики со ссылками и упоминаниями сайтов ставок, не одобренных Google.</div></div>
   <div class="card"><h3 style="margin:0 0 8px">📁 Папка для готовых роликов</h3>
     <div class="inline"><input id="setOut" readonly><button class="btn small" onclick="pickFolder().then(setLoad)">Выбрать…</button></div>
     <div class="hint" style="margin:6px 0 0">Сюда складываются нарезки, локализация, футбол («Футбол/…») и бои («Бои/Страна/дата/…»).</div></div>
@@ -2669,6 +2682,9 @@ async function setLoad() {
   $("setModel").value = st.claude_model || "claude-sonnet-5-5";
   $("setAsk").checked = st.ask_no_ai !== false;
   $("setEco").checked = st.ai_economy !== false; setPriceHint();
+  const cta = st.cta || {};
+  ["PL", "EN"].forEach(g => { const c = cta[g] || {}; $("cta" + g + "_on").checked = !!c.on;
+    ["partner", "license", "offer"].forEach(k => { const el = $("cta" + g + "_" + k); if (el) el.value = c[k] || ""; }); });
   $("setOut").value = st.output_dir || "";
   setDrawKeys();
 }
@@ -2679,6 +2695,15 @@ function setPriceHint() {
     : { "claude-haiku-5-5": "Haiku: новость с поиском ≈ 2–3 ¢ · прогноз на бой ≈ 4–5 ¢",
         "claude-opus-5-5": "Opus: новость с поиском ≈ 15–25 ¢ · прогноз на бой ≈ 25–40 ¢" }[$("setModel").value]
       || "Sonnet: новость с поиском ≈ 8–15 ¢ · прогноз на бой ≈ 12–20 ¢ · проверка результата ≈ 3–5 ¢";
+}
+async function ctaSave() {
+  const cta = {};
+  ["PL", "EN"].forEach(g => { cta[g] = { on: $("cta" + g + "_on").checked };
+    ["partner", "license", "offer"].forEach(k => { const el = $("cta" + g + "_" + k); if (el) cta[g][k] = el.value.trim(); }); });
+  if (cta.PL.on && (!cta.PL.partner || !cta.PL.license)) footToast("Для Польши нужны букмекер и номер лицензии — без них призыв не включится");
+  else if (cta.EN.on && !cta.EN.partner) footToast("Для Англии укажи букмекера — без него призыв не включится");
+  else footToast("Сохранено");
+  await api("/api/settings", { cta });
 }
 async function setSave() {
   await api("/api/settings", { claude_model: $("setModel").value, ask_no_ai: $("setAsk").checked, ai_economy: $("setEco").checked });
