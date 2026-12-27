@@ -1692,7 +1692,7 @@
 <div id="pageFightres" class="page">
   <div class="phead"><div class="pi">🏆</div><div><h1>Результаты боёв</h1><p>Сбылись ли прогнозы выбранной страны. Программа проверяет сама: UFC/PFL — по ESPN, KSW/Oktagon — по Википедии, FAME и бокс — ИИ-агентом (нужен ключ Claude). Ручной выбор победителя — на всякий случай. Для угаданных — ролик-подтверждение</p></div><div class="fgeo"><span>Страна:</span><select class="xGeoSel" onchange="fightSetGeo(this.value)"></select></div></div>
   <div class="card"><div class="fstats" id="frStats"></div>
-    <div class="mfoot" style="align-items:center"><button class="btn small" onclick="fightCheck(true)">↻ Проверить сейчас</button></div></div>
+    <div class="mfoot" style="align-items:center"><label class="hint" style="margin:0 auto 0 0;display:flex;align-items:center;gap:6px" title="Сколько разных роликов-подтверждений сделать — по одному на канал: свой кадр, цвет, скорость, заголовок и описание; озвучка общая">🎬 Роликов-подтверждений (каналов): <select id="frCopies" style="height:32px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 8px" onchange="try{localStorage.setItem('frCopies',this.value)}catch(e){}"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label><button class="btn small" onclick="fightCheck(true)">↻ Проверить сейчас</button></div></div>
   <div class="card"><div id="frList" class="hint">—</div></div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
@@ -1702,7 +1702,7 @@
 <div id="pageFcheck" class="page">
   <div class="phead"><div class="pi">✅</div><div><h1>Результаты</h1><p>Сбылись ли наши прогнозы. Программа сама сверяет прогноз с реальным счётом после матча, а для сбывшихся делает ролик «ACERTAMOS»</p></div><div class="fgeo"><span>Страна:</span><select class="fGeoSel" onchange="footSetGeo(this.value)"></select></div></div>
   <div class="card"><div class="fstats" id="cStats"></div>
-    <div class="mfoot" style="align-items:center"><span class="hint" style="margin:0 auto 0 0">«Ролики на сегодня» проверяют результаты сами.</span>
+    <div class="mfoot" style="align-items:center"><label class="hint" style="margin:0 auto 0 0;display:flex;align-items:center;gap:6px" title="Сколько разных роликов-подтверждений сделать — по одному на канал: свой кадр, цвет, скорость, заголовок и описание; озвучка общая">🎬 Роликов-подтверждений (каналов): <select id="cCopies" style="height:32px;border-radius:10px;border:1px solid var(--line2);background:rgba(var(--deep-rgb), .7);color:var(--text);padding:0 8px" onchange="try{localStorage.setItem('cCopies',this.value)}catch(e){}"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label><span class="hint" style="margin:0 10px 0 0">«Ролики на сегодня» проверяют результаты сами.</span>
       <button class="btn small" onclick="footCheck(true)">↻ Проверить сейчас</button></div></div>
   <div class="card"><div id="cList" class="hint">—</div></div>
   <div class="card"><h3 style="margin:0 0 6px">🎱 Массовые прогнозы</h3>
@@ -2941,7 +2941,7 @@ async function fightResult(btn) {
 }
 async function fightProof(key) {
   const gx = await genGate({ ai: false }); if (!gx) return;
-  const r = await api("/api/fights/proof", { ...gx, key });
+  const r = await api("/api/fights/proof", { ...gx, key, copies: +$("frCopies").value });
   if (r.error) return vNeed(r); $("frRes").innerHTML = ""; footToast("Делаю ролик «Trafiliśmy»…");
 }
 // --- проверка прогнозов
@@ -2977,13 +2977,13 @@ function massList(list) {
 }
 async function footMassProof(id) {
   const gx = await genGate({ ai: false }); if (!gx) return;
-  const r = await api("/api/football/mass_proof", { ...gx, id });
+  const r = await api("/api/football/mass_proof", { ...gx, id, copies: +$("cCopies").value });
   if (r.error) return vNeed(r);
   $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение массового прогноза…");
 }
 async function footProof(key) {
   const gx = await genGate({ ai: false }); if (!gx) return;
-  const r = await api("/api/football/proof", { ...gx, key });
+  const r = await api("/api/football/proof", { ...gx, key, copies: +$("cCopies").value });
   if (r.error) return vNeed(r);
   $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение…");
 }
@@ -4289,7 +4289,7 @@ document.addEventListener("visibilitychange", () => {
   let pg = "main"; try { pg = localStorage.getItem("cf_page") || "main"; } catch (e) {}
   showPage(pg);
 })();
-["nCopies", "fnCopies"].forEach(id => { try { const v = localStorage.getItem(id); if (v && $(id)) $(id).value = v; } catch (e) {} });
+["nCopies", "fnCopies", "cCopies", "frCopies"].forEach(id => { try { const v = localStorage.getItem(id); if (v && $(id)) $(id).value = v; } catch (e) {} });
 </script>
 <script src="/br/ui.js"></script>
 </body>
