@@ -298,6 +298,56 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
         if on_clip:
             on_clip(clip)
 
+        # вариации одного момента: свой хук, концовка, субтитры, цвет, скорость, старт… (как в «Реакция + геймплей»)
+        vmaker = getattr(cfg, "variant_maker", None)
+        vopts = []
+        if vmaker:
+            try:
+                vopts = vmaker(opts, words, rank) or []
+            except Cancelled:
+                raise
+            except Exception as ve:
+                log(f"Вариации для клипа {rank} не придумались ({str(ve)[:100]})")
+        for k, vo in enumerate(vopts, 2):
+            o2 = dict(opts)
+            o2.update(vo)
+            ts = float(o2.pop("trim_start", 0) or 0)
+            te = float(o2.pop("trim_end", 0) or 0)
+            mdur = float(m.end - m.start)
+            if mdur - ts - te < max(3.0, mdur * 0.8):
+                ts = te = 0.0
+            vname = f"{name}_v{k:02d}"
+            vout = os.path.join(out_dir, vname + ".mp4")
+            log(f"Клип {rank} из {len(moments)}: вариация {k} из {len(vopts) + 1}",
+                (rank - 1 + (k - 1) / (len(vopts) + 1)) / len(moments))
+            try:
+                r2 = render_clip(media(), m.start + ts, m.end - te, vout, o2, words, m.peak, facecam or None)
+                vprep = getattr(cfg, "voice_prep", None)
+                if vprep:
+                    from .voiceline import apply as _vl_apply
+                    _vl_apply(vout, vprep)
+                    if vprep.get("pause"):
+                        r2["duration"] = r2["duration"] + vprep["dur"]
+                thumb2 = make_thumbnail(vout, os.path.join(out_dir, vname + ".jpg"), r2.get("peak"))
+                o2s = dict(o2)
+                if facecam:
+                    o2s["facecam"] = facecam
+                clip2 = dict(clip, file=vout, thumb=thumb2, duration=round(r2["duration"], 2), format=r2["format"],
+                             hook=o2.get("hook", ""), opts=o2s, variant=k,
+                             title=((m.title or "Момент") + f" · вариант {k}"))
+                report["clips"].append(clip2)
+                save_report()
+                if on_clip:
+                    on_clip(clip2)
+            except Cancelled:
+                raise
+            except Exception as e2:
+                log(f"Клип {rank}, вариация {k} не получилась ({str(e2)[:120]})")
+                try:
+                    os.remove(vout)
+                except OSError:
+                    pass
+
     save_report()
     log(f"Готово! Клипов: {len(report['clips'])} → {out_dir}")
     report["out_dir"] = out_dir

@@ -756,7 +756,8 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
         if rot != "none":
             v += "," + ROTATIONS[rot]
         tw = tweak_filter(o.get("tweak"))
-        if tw:
+        tw_late = bool(tw) and (fmt == "facecam" or bool(game_box))  # рамки камеры/игры — в координатах исходника
+        if tw and not tw_late:
             v += "," + tw
         if abs(speed - 1.0) > 1e-3:
             v += f",setpts=PTS/{speed:.4f},fps=30"
@@ -890,6 +891,9 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
         else:
             f.append(f"[src]scale={out_w}:{out_h},setsar=1[lay]")
         last = "lay"
+        if tw_late:  # кроп/наклон/цвет вариации — уже на собранном кадре
+            f.append(f"[{last}]{tw},scale={out_w}:{out_h},setsar=1[twk]")
+            last = "twk"
         if o.get("vignette"):
             f.append(f"[{last}]vignette=angle=PI/5[vg]")
             last = "vg"
