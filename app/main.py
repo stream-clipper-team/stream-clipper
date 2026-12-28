@@ -3228,6 +3228,17 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        """Любая ошибка внутри — показываем её в программе, а не оставляем окно висеть на «Начинаю…»."""
+        try:
+            return self._do_post()
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                return self._json({"error": f"Ошибка программы: {type(e).__name__}: {str(e)[:200]}. Перезапусти и напиши разработчику."}, 500)
+            except Exception:
+                return None
+
+    def _do_post(self):
         u = urllib.parse.urlparse(self.path)
         if not self._authed():
             return self._json({"error": "forbidden"}, 403)
@@ -3362,8 +3373,16 @@ class Handler(BaseHTTPRequestHandler):
                 state.update(running=True, message="Начинаю…", progress=None, log=[], clips=[], result=None,
                              error=None, out_dir=None, title=None, started=time.time(), finished=None,
                              queue=[{"source": x, "status": "wait"} for x in srcs], task="clip")
-            threading.Thread(target=job, args=(srcs, dict(settings), data.get("timecodes", ""), data.get("voice_ins"),
-                                               data.get("variants")), daemon=True).start()
+            try:
+                threading.Thread(target=job, args=(srcs, dict(settings), data.get("timecodes", ""), data.get("voice_ins"),
+                                                   data.get("variants")), daemon=True).start()
+            except Exception as e:  # нарезка не запустилась — не оставляем окно висеть на «Начинаю…»
+                traceback.print_exc()
+                msg = f"Нарезка не запустилась: {type(e).__name__}: {str(e)[:200]}"
+                with state_lock:
+                    state.update(running=False, error=msg, message="", finished=time.time())
+                return self._json({"error": msg}, 500)
+            _on_log(f"Запускаю нарезку: {len(srcs)} " + ("ссылка" if len(srcs) == 1 else "ссылок/файлов"))
             return self._json({"ok": True})
 
         if u.path == "/api/compose":
@@ -3424,7 +3443,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "thumb", "music", "footage_dir", "footage", "wish")}
             print("Одиночный ролик:", json.dumps({k: v for k, v in req.items() if k != "script"}, ensure_ascii=False)[:400])
 
-            def job(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
+            def yjob(req=req, ak=ak, ek=ek, pk=pk, xk=xk):
                 from clipper.ytvideo import make_video
                 return make_video(req, settings["output_dir"], ak, Config().llm_model, ek, pk, xk, (settings.get("openai_key") or "").strip())
             with state_lock:
@@ -3432,7 +3451,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
                 state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
                              error=None, out_dir=None, started=time.time(), finished=None, queue=[], task="ytvideo")
-            threading.Thread(target=task_job, args=("ytvideo", job), daemon=True).start()
+            threading.Thread(target=task_job, args=("ytvideo", yjob), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path == "/api/br/config":
@@ -3442,17 +3461,17 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/br/auto":
             from brshorts import api as br
-            res, job = br.auto(br_auto(), data)
-            if job is None:
+            res, brjob = br.auto(br_auto(), data)
+            if brjob is None:
                 return self._json(res)
-            return self._json({"ok": True} if br_start("brauto", job) else {"error": "Дождись окончания текущей обработки"})
+            return self._json({"ok": True} if br_start("brauto", brjob) else {"error": "Дождись окончания текущей обработки"})
 
         if u.path == "/api/br/make":
             from brshorts import api as br
-            err, job = br.job(data, DATA, settings, Config().llm_model, br_auto())
+            err, brjob = br.job(data, DATA, settings, Config().llm_model, br_auto())
             if err:
                 return self._json(err)
-            if not br_start("brshort", job):
+            if not br_start("brshort", brjob):
                 return self._json({"error": "Дождись окончания текущей обработки"}, 409)
             return self._json({"ok": True})
 
@@ -3472,20 +3491,20 @@ class Handler(BaseHTTPRequestHandler):
                 out_dir = os.path.join(settings["output_dir"], "Превью")
                 print("Превью:", json.dumps({"prompt": data.get("prompt"), "platforms": pls, "count": n}, ensure_ascii=False))
 
-                def job(prompt=data.get("prompt"), pls=pls, n=n, key=key, out_dir=out_dir):
+                def xjob(prompt=data.get("prompt"), pls=pls, n=n, key=key, out_dir=out_dir):
                     from clipper.extras import generate_previews
                     return {"files": generate_previews(prompt, pls, n, key, out_dir), "dir": out_dir}
-                args = ("previews", job)
+                args = ("previews", xjob)
             else:
                 url = (data.get("url") or "").strip()
                 if not re.match(r"^https?://", url):
                     return self._json({"error": "Вставь ссылку на ролик YouTube"})
                 print("Музыка:", url)
 
-                def job(url=url):
+                def xjob(url=url):
                     from clipper.extras import download_music
                     return download_music(url, os.path.join(settings["output_dir"], "Музыка"))
-                args = ("music", job)
+                args = ("music", xjob)
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
