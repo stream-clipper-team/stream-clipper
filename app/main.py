@@ -1610,6 +1610,9 @@ def friendly_error(e):
                 "выбери нужный стрим и вставь ссылку на него (например, twitch.tv/videos/…).")
     if "unsupported url" in low:
         return "Этот сайт не поддерживается или ссылка неверная."
+    if "confirm your age" in low or "inappropriate for some users" in low:
+        from clipper.downloader import LOGIN_HELP
+        return LOGIN_HELP
     if "private" in low or "sign in" in low or "login" in low:
         return "Видео закрыто или требует входа в аккаунт."
     if "error opening input" in low and "no such file" in low:
