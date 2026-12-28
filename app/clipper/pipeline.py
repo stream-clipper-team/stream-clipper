@@ -293,6 +293,15 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
             "opts": opts_saved, "format": res["format"], "words_file": words_file, "thumb": thumb,
             "lang": cfg.language, "whisper": cfg.whisper_model,
         }
+        cmaker = getattr(cfg, "caption_maker", None)
+        vtitle = (report.get("video") or {}).get("title") or ""
+        if cmaker:  # заголовок, описание, хэштеги по словам именно этого отрывка
+            try:
+                clip["caption"] = cmaker(clip, 1, vtitle)
+            except Cancelled:
+                raise
+            except Exception as ce:
+                log(f"Подпись к клипу {rank} не получилась ({str(ce)[:80]})")
         report["clips"].append(clip)
         save_report()
         if on_clip:
@@ -317,7 +326,9 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
             if mdur - ts - te < max(3.0, mdur * 0.8):
                 ts = te = 0.0
             vname = f"{name}_v{k:02d}"
-            vout = os.path.join(out_dir, vname + ".mp4")
+            vdir = os.path.join(out_dir, name)  # вариации момента — в папке с тем же именем, что и сам клип
+            os.makedirs(vdir, exist_ok=True)
+            vout = os.path.join(vdir, vname + ".mp4")
             log(f"Клип {rank} из {len(moments)}: вариация {k} из {len(vopts) + 1}",
                 (rank - 1 + (k - 1) / (len(vopts) + 1)) / len(moments))
             try:
@@ -328,13 +339,18 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
                     _vl_apply(vout, vprep)
                     if vprep.get("pause"):
                         r2["duration"] = r2["duration"] + vprep["dur"]
-                thumb2 = make_thumbnail(vout, os.path.join(out_dir, vname + ".jpg"), r2.get("peak"))
+                thumb2 = make_thumbnail(vout, os.path.join(vdir, vname + ".jpg"), r2.get("peak"))
                 o2s = dict(o2)
                 if facecam:
                     o2s["facecam"] = facecam
                 clip2 = dict(clip, file=vout, thumb=thumb2, duration=round(r2["duration"], 2), format=r2["format"],
                              hook=o2.get("hook", ""), opts=o2s, variant=k,
                              title=((m.title or "Момент") + f" · вариант {k}"))
+                if cmaker:
+                    try:
+                        clip2["caption"] = cmaker(clip, k, vtitle)
+                    except Exception:
+                        clip2.pop("caption", None)
                 report["clips"].append(clip2)
                 save_report()
                 if on_clip:
