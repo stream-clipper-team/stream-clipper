@@ -132,11 +132,12 @@ def download_music(url, out_dir):
         "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}],
     }
     log("Открываю ссылку…")
+    from .downloader import extract_with_login
+    try:
+        info, _, opts = extract_with_login(opts, url)
+    except yt_dlp.utils.DownloadError as e:
+        raise RuntimeError(str(e).replace("ERROR: ", "")) from e
     with yt_dlp.YoutubeDL(opts) as ydl:
-        try:
-            info = ydl.extract_info(url, download=False)
-        except yt_dlp.utils.DownloadError as e:
-            raise RuntimeError(str(e).replace("ERROR: ", "")) from e
         if info.get("_type") in ("playlist", "multi_video"):
             raise RuntimeError("Это ссылка на плейлист или канал — вставь ссылку на одно видео")
         log(f"Скачиваю: {info.get('title') or url}")

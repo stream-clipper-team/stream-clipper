@@ -14,6 +14,14 @@ REACTION_RE = re.compile(
 )
 
 
+def _auth_args():
+    try:
+        from .downloader import cli_auth_args
+        return cli_auth_args()
+    except Exception:
+        return []
+
+
 def audio_loudness(video_path: str | None, duration: float, url: str | None = None) -> np.ndarray:
     """Громкость (dBFS) каждой секунды. Звук читается потоком, поэтому влезают и 10-часовые стримы.
     Если передан url — звук берётся прямо со страницы (yt-dlp → ffmpeg), на диск ничего не пишется."""
@@ -24,7 +32,7 @@ def audio_loudness(video_path: str | None, duration: float, url: str | None = No
         log("Слушаю звук прямо по ссылке, без скачивания…")
         feeder = popen(
             [python_exe(), "-m", "yt_dlp", "-f", "wa[vcodec=none]/ba[vcodec=none]/wa/w",
-             "-o", "-", "-N", "8", "--quiet", "--no-warnings", "--no-part", "--no-playlist", url],
+             "-o", "-", "-N", "8", "--quiet", "--no-warnings", "--no-part", "--no-playlist", *_auth_args(), url],
             stdout=-1, stderr=-3,
         )
         src = ["-i", "pipe:0"]

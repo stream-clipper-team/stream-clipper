@@ -15,6 +15,74 @@ def is_url(s: str) -> bool:
 
 _last = {"t": 0}
 
+# ---------------- вход в YouTube для роликов 18+ / «войдите в аккаунт» ----------------
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DATA = os.path.join(ROOT, "data")
+COOKIE_FILES = ("youtube_cookies.txt", "cookies.txt")
+BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "chromium")
+_AUTH = {"ok": None}          # какой способ входа уже сработал (чтобы не перебирать каждый раз)
+_NEED_LOGIN = re.compile(r"sign in to confirm|confirm your age|age.restricted|inappropriate for some users|"
+                         r"login required|members.only|join this channel|sign in to view|use --cookies", re.I)
+
+
+def needs_login(err) -> bool:
+    return bool(_NEED_LOGIN.search(str(err)))
+
+
+def auth_variants():
+    """Способы войти в YouTube: файл cookies.txt в папке data, потом браузеры на этом компьютере."""
+    out = []
+    for n in COOKIE_FILES:
+        p = os.path.join(DATA, n)
+        if os.path.isfile(p) and os.path.getsize(p) > 50:
+            out.append(("файл " + n, {"cookiefile": p}, ["--cookies", p]))
+    for b in BROWSERS:
+        out.append(("браузер " + b.capitalize(), {"cookiesfrombrowser": (b,)}, ["--cookies-from-browser", b]))
+    if _AUTH["ok"]:
+        out.sort(key=lambda v: v[0] != _AUTH["ok"][0])
+    return out
+
+
+def cli_auth_args():
+    """Для запусков yt-dlp из командной строки: тот же вход, что уже сработал."""
+    return list(_AUTH["ok"][2]) if _AUTH["ok"] else []
+
+
+LOGIN_HELP = ("Это видео 18+ (или только для вошедших), и войти в YouTube не получилось. Как исправить:\n"
+              "1) Открой YouTube в Firefox или Edge и войди в аккаунт с подтверждённым возрастом — прога сама возьмёт вход оттуда. "
+              "Chrome отдаёт вход сторонним программам плохо — с ним лучше способ 2.\n"
+              "2) Или поставь в Chrome расширение «Get cookies.txt LOCALLY», открой youtube.com (войдя в аккаунт), "
+              "нажми расширение → Export, и сохрани файл как youtube_cookies.txt в папку программы: " + DATA + "\n"
+              "Лучше отдельный Google-аккаунт, не основной.")
+
+
+def extract_with_login(opts, url, download=False):
+    """extract_info; если YouTube просит войти — пробуем вход через cookies-файл/браузеры."""
+    import yt_dlp
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=download)
+            return info, (ydl.prepare_filename(info) if download else None), opts
+    except yt_dlp.utils.DownloadError as e:
+        if not needs_login(e):
+            raise
+        first = e
+    for name, extra, _cli in auth_variants():
+        check_cancel()
+        o = dict(opts, **extra)
+        log(f"Видео требует входа в YouTube — пробую войти через {name}…")
+        try:
+            with yt_dlp.YoutubeDL(o) as ydl:
+                info = ydl.extract_info(url, download=download)
+                _AUTH["ok"] = (name, extra, _cli)
+                log(f"Вошла через {name} ✓")
+                return info, (ydl.prepare_filename(info) if download else None), o
+        except Cancelled:
+            raise
+        except Exception as e2:                       # нет браузера, файл блокирован, не вошёл — пробуем следующий
+            log(f"  {name}: не вышло ({str(e2).replace('ERROR: ', '')[:90]})")
+    raise UserFacingError(LOGIN_HELP) from first
+
 
 def _hook(d):
     import time
@@ -46,11 +114,11 @@ def download_video(url: str, work_dir: str, max_height: int = 1080) -> dict:
         "noprogress": True,
     }
     log("Открываю ссылку…")
+    try:
+        info, _, opts = extract_with_login(opts, url)
+    except yt_dlp.utils.DownloadError as e:
+        raise RuntimeError(str(e).replace("ERROR: ", "")) from e
     with yt_dlp.YoutubeDL(opts) as ydl:
-        try:
-            info = ydl.extract_info(url, download=False)
-        except yt_dlp.utils.DownloadError as e:
-            raise RuntimeError(str(e).replace("ERROR: ", "")) from e
         if info.get("_type") in ("playlist", "multi_video"):
             raise UserFacingError("Это ссылка на канал или плейлист. Вставь ссылку на одно конкретное видео или запись стрима.")
         if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
@@ -82,11 +150,10 @@ def _ydl_opts(max_height):
 def resolve_remote(url: str, max_height: int = 1080) -> dict:
     """Узнаёт прямые ссылки на видео- и аудиопоток, ничего не скачивая."""
     import yt_dlp
-    with yt_dlp.YoutubeDL(_ydl_opts(max_height)) as ydl:
-        try:
-            info = ydl.extract_info(url, download=False)
-        except yt_dlp.utils.DownloadError as e:
-            raise RuntimeError(str(e).replace("ERROR: ", "")) from e
+    try:
+        info, _, _o = extract_with_login(_ydl_opts(max_height), url)
+    except yt_dlp.utils.DownloadError as e:
+        raise RuntimeError(str(e).replace("ERROR: ", "")) from e
     if info.get("_type") in ("playlist", "multi_video"):
         raise UserFacingError("Это ссылка на канал или плейлист. Вставь ссылку на одно конкретное видео или запись стрима.")
     if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
