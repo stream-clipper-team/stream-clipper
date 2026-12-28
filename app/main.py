@@ -505,9 +505,14 @@ def job(sources, s, timecodes="", voice_ins=None, var=None):
                 if len(sources) > 1:
                     _on_log(f"Видео {qi + 1} из {len(sources)}")
                 report = run_pipeline(source, cfg, on_clip=_on_clip)
-                if os.path.isdir(cfg.work_dir):
-                    downloaded = [os.path.join(cfg.work_dir, f) for f in os.listdir(cfg.work_dir) if f not in before]
                 n = len(report["clips"])
+                if os.path.isdir(cfg.work_dir) and n:  # стрим удаляем только когда клипы готовы — иначе он пригодится в следующий раз
+                    downloaded = [os.path.join(cfg.work_dir, f) for f in os.listdir(cfg.work_dir) if f not in before]
+                    vp = (report.get("video") or {}).get("path")
+                    if vp and os.path.dirname(os.path.abspath(vp)) == os.path.abspath(cfg.work_dir) and vp not in downloaded:
+                        downloaded.append(vp)  # взятый с диска после прошлой попытки
+                elif not n:
+                    _on_log("Скачанный стрим оставляю — в следующий раз заново качать не придётся")
                 total_clips += n
                 seen_add(source, "clip", len({c.get("rank") for c in report["clips"]}), n, (report.get("video") or {}).get("title"))
                 with state_lock:
