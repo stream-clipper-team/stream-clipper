@@ -2686,10 +2686,18 @@ function capParts(v) {   // заголовок отдельно, описани�
   return { title: c.title || "", desc };
 }
 function capText(v) { const c = capParts(v); return [c.title, c.desc].filter(Boolean).join("\n\n"); }
+// тексты для кнопок «Скопировать» держим здесь, а не в onclick: кавычки в заголовке ломали кнопку
+const CAP_TXT = [];
+const jq = x => JSON.stringify(x).replace(/'/g, "\\u0027").replace(/</g, "\\u003c");  // безопасно внутри onclick='…'
+
+function capCopy(i) {
+  const [t, toast] = CAP_TXT[i] || ["", ""];
+  navigator.clipboard.writeText(t).then(() => footToast(toast)).catch(() => footToast("Не получилось скопировать"));
+}
 function capBlock(v) {
   const c = capParts(v);
   const row = (lab, txt, toast) => txt ? `<div class="capf"><div class="capl"><span>${lab}</span>
-    <button class="btn small" onclick='navigator.clipboard.writeText(${JSON.stringify(txt)}).then(()=>footToast(${JSON.stringify(toast)}))'>📋 Скопировать</button></div>
+    <button class="btn small" onclick="capCopy(${CAP_TXT.push([txt, toast]) - 1})">📋 Скопировать</button></div>
     <div class="cap">${esc(txt).replace(/\n/g, "<br>")}</div></div>` : "";
   const src = v.caption || v;
   const yt = (src.hashtags_yt || []).map(h => "#" + String(h).replace(/^#/, "")).join(" ");
@@ -2732,7 +2740,7 @@ function madeBadge(x) {
 function vidCards(list, kind, folder) {
   if (!list || !list.length) return `<div class="card hint">Роликов нет</div>`;
   return `<div class="card"><div class="inline" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Готово: ${list.length}</h3>
-    <button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(folder || "")}})'>📁 Открыть папку</button></div><div class="fvids">` +
+    <button class="btn small" onclick='api("/api/open",{path:${jq(folder || "")}})'>📁 Открыть папку</button></div><div class="fvids">` +
     list.map(v => `<div class="fvid"><video src="${media(v.file)}" controls preload="metadata"></video>
       <b>${esc(v.match || v.title || fileName(v.file))}</b>
       <div class="hint" style="margin:0">${v.format_name ? esc(v.format_name.split(" — ")[0]) + " · " + esc(v.theme) + " · " : ""}${v.score ? ({ pick: "прогноз ", battle: "прогноз ", proof: "победил " }[v.kind] || "счёт ") + esc(v.score) + " · " : ""}${v.duration ? v.duration + " с" : ""}${v.voice === false ? " · без голоса" : ""}</div>
@@ -3031,8 +3039,8 @@ function fightDrawLedger(r, run) {
   if (run) footToast(r.changed ? `Обновлено: ${r.changed}` : "Новых результатов пока нет");
   $("frList").innerHTML = r.items.length ? r.items.map(it => { const f = it.fight, p = it.pred, w = f[p.winner].name;
     const manual = it.status === "pending";
-    const act = ["hit", "exact"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
-        : `<button class="btn small" onclick='fightProof(${JSON.stringify(it.key)})'>🎬 Ролик-подтверждение</button>`)
+    const act = ["hit", "exact"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${jq(it.proof)},reveal:true})'>📁 Ролик готов</button>`
+        : `<button class="btn small" onclick='fightProof(${jq(it.key)})'>🎬 Ролик-подтверждение</button>`)
       : manual ? `<select class="frRes" data-k="${esc(it.key)}"><option value="">Кто победил?</option><option value="a|ko">${esc(f.a.name)} — нокаут</option><option value="a|sub">${esc(f.a.name)} — поддание</option><option value="a|dec">${esc(f.a.name)} — решение</option><option value="b|ko">${esc(f.b.name)} — нокаут</option><option value="b|sub">${esc(f.b.name)} — поддание</option><option value="b|dec">${esc(f.b.name)} — решение</option><option value="void|">Бой отменён</option></select>
         <button class="btn small" onclick="fightResult(this)">OK</button>` : "";
     return `<div class="crow"><div>${esc(f.when || (f.date || "").slice(0, 10) || "—")}<div class="hint" style="margin:0">прогноз от ${esc(it.made_at.slice(8, 10) + "." + it.made_at.slice(5, 7))}</div></div>
@@ -3068,8 +3076,8 @@ async function footCheck(run) {
       <div><b>${esc(it.home)} x ${esc(it.away)}</b></div><div>прогноз <b>${it.pred[0]}:${it.pred[1]}</b></div>
       <div>${it.real ? "факт <b>" + it.real[0] + ":" + it.real[1] + "</b>" : "—"}</div>
       <div><span class="badge b-${it.status}">${CST[it.status] || it.status}</span></div>
-      <div>${["exact", "outcome"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
-        : `<button class="btn small" id="cGo" onclick='footProof(${JSON.stringify(it.key)})'>🎬 Ролик «ACERTAMOS»</button>`) : ""}</div></div>`).join("")
+      <div>${["exact", "outcome"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${jq(it.proof)},reveal:true})'>📁 Ролик готов</button>`
+        : `<button class="btn small" id="cGo" onclick='footProof(${jq(it.key)})'>🎬 Ролик «ACERTAMOS»</button>`) : ""}</div></div>`).join("")
     : `<div class="hint">Прогнозов пока нет. Они появятся здесь, как только автопилот или «Залипалки» выпустят первый прогноз.</div>`;
   $("cMass").innerHTML = massList(r.mass);
 }
@@ -3078,8 +3086,8 @@ function massList(list) {
   if (!list || !list.length) return `<div class="hint">Массовых прогнозов пока нет — они появятся после первого ролика «Массовый прогноз».</div>`;
   return list.map(g => {
     const rows = g.matches.map(r => `<div class="hint" style="margin:0">${r.result === "exact" || r.result === "outcome" ? "✓" : r.result === "miss" ? "✗" : "·"} ${esc(r.home)} x ${esc(r.away)} — прогноз <b>${r.pred[0]}:${r.pred[1]}</b>${r.real ? " · факт <b>" + r.real[0] + ":" + r.real[1] + "</b>" : ""}</div>`).join("");
-    const btn = ["hit", "close"].includes(g.status) ? (g.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(g.proof)},reveal:true})'>📁 Ролик готов</button>`
-      : `<button class="btn small" onclick='footMassProof(${JSON.stringify(g.id)})'>🎬 Ролик-подтверждение</button>`) : "";
+    const btn = ["hit", "close"].includes(g.status) ? (g.proof ? `<button class="btn small" onclick='api("/api/open",{path:${jq(g.proof)},reveal:true})'>📁 Ролик готов</button>`
+      : `<button class="btn small" onclick='footMassProof(${jq(g.id)})'>🎬 Ролик-подтверждение</button>`) : "";
     return `<div class="crow" style="grid-template-columns:1.2fr 2.6fr 1fr 1fr"><div>от ${esc(g.made_at.slice(8, 10) + "." + g.made_at.slice(5, 7) + "." + g.made_at.slice(0, 4))}<div class="hint" style="margin:0">${esc(g.subtitle || g.title || "")}</div></div>
       <div>${rows}</div><div><span class="badge b-${g.status === "hit" ? "exact" : g.status === "close" ? "outcome" : g.status}">${MST[g.status] || g.status}</span>${g.hits != null ? `<div class="hint" style="margin:4px 0 0">угадано ${g.hits} из ${g.played}</div>` : ""}</div><div>${btn}</div></div>`;
   }).join("");
