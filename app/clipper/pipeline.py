@@ -25,6 +25,11 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
     (например, реакция стримера поверх своего геймплея)."""
     cfg = cfg or Config()
     os.makedirs(cfg.work_dir, exist_ok=True)
+    try:
+        from .utils import hls_cleanup
+        hls_cleanup()  # куски прошлой нарезки больше не нужны
+    except Exception:
+        pass
 
     # 1. Источник
     info = None

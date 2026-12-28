@@ -155,11 +155,11 @@ def audio_loudness(video_path: str | None, duration: float, url: str | None = No
         rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
         out[i] = 20 * np.log10(np.percentile(rms, 90) + 1e-9)
         i += 1
-        if i - last_report >= 300:
+        if i - last_report >= 300:  # раз в 5 минут звука пишем в журнал, что работа идёт
             log(f"Анализирую звук: {i // 60} из {n_sec // 60} мин", i / n_sec)
+            last_report = i
         if i % 60 == 0:
             check_cancel()
-            last_report = i
     if hls:
         hls["stop"] = True
         if hls["bad"]:

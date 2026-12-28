@@ -260,10 +260,112 @@ def hls_extra_args() -> list:
     return list(_HLS_EXTRA)
 
 
+_SEG_CACHE = {}   # url плейлиста → (время, куски)
+_WIN_CACHE = {}   # (плейлист, первый, последний кусок) → локальный .ts
+
+
+def _hls_dir():
+    import tempfile
+    d = os.path.join(tempfile.gettempdir(), "contentfarm_hls")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def hls_cleanup():
+    """Удалить куски прошлых нарезок (вызывается в начале новой)."""
+    import shutil
+    _WIN_CACHE.clear()
+    _SEG_CACHE.clear()
+    shutil.rmtree(_hls_dir(), ignore_errors=True)
+
+
+def _fetch_seg(u, headers=None):
+    import time
+    import urllib.request
+    hdr = {k: v for k, v in (headers or {}).items() if k.lower() not in ("accept-encoding",)}
+    hdr.setdefault("User-Agent", "Mozilla/5.0")
+    err = None
+    for attempt in range(8):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=40) as r:
+                want = int(r.headers.get("Content-Length") or 0)
+                data = r.read()
+            if want and len(data) < want:
+                raise IOError(f"кусок оборвался ({len(data)} из {want})")
+            if len(data) < 2000 and data[:1] != b"G":
+                raise IOError("вместо куска пришла ошибка")
+            return data
+        except Exception as e:
+            err = e
+            time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"Не скачался кусок видео: {str(err)[:120]}")
+
+
+def hls_local_window(url, start, dur, headers=None):
+    """Нужный отрезок HLS-записи (Kick, Twitch) скачиваем сами — целыми кусками, с повторами — в локальный .ts.
+    Так не мешают ни обрывы на CDN, ни заставка с другого сервера, ни строгость новых ffmpeg к ссылкам.
+    Возвращает (путь, сдвиг от начала файла) или None, если поток так не взять (шифрованный/fMP4)."""
+    import concurrent.futures as cf
+    import time
+    from collections import Counter
+    from urllib.parse import urlparse
+    c = _SEG_CACHE.get(url)
+    if not c or time.time() - c[0] > 1800:
+        text = _fetch_text(url, headers)
+        if "#EXT-X-KEY" in text or "#EXT-X-MAP" in text:
+            _SEG_CACHE[url] = (time.time(), None)
+        else:
+            _SEG_CACHE[url] = (time.time(), hls_segments(url, headers) if "#EXT-X-STREAM-INF" in text else _parse_media(url, text))
+        c = _SEG_CACHE[url]
+    segs = c[1]
+    if not segs:
+        return None
+    main_host = Counter(urlparse(x[2]).netloc for x in segs).most_common(1)[0][0]
+    end = start + dur
+    idx = [k for k, x in enumerate(segs) if x[0] + x[1] > start and x[0] < end and urlparse(x[2]).netloc == main_host]
+    if not idx:
+        idx = [k for k, x in enumerate(segs) if urlparse(x[2]).netloc == main_host][-1:]
+    key = (url.split("?")[0], idx[0], idx[-1])
+    path = _WIN_CACHE.get(key)
+    if not path or not os.path.exists(path):
+        with cf.ThreadPoolExecutor(4) as ex:
+            parts = list(ex.map(lambda k: _fetch_seg(segs[k][2], headers), idx))
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="win_", suffix=".ts", dir=_hls_dir())
+        with os.fdopen(fd, "wb") as f:
+            for p_ in parts:
+                f.write(p_)
+        _WIN_CACHE[key] = path
+    return path, max(0.0, start - segs[idx[0]][0])
+
+
+def _parse_media(url, text):
+    from urllib.parse import urljoin
+    segs, t, d = [], 0.0, 0.0
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith("#EXTINF"):
+            try:
+                d = float(ln.split(":", 1)[1].split(",")[0])
+            except ValueError:
+                d = 0.0
+        elif ln and not ln.startswith("#"):
+            segs.append((t, d, urljoin(url, ln).replace("-unmuted.", "-muted.")))
+            t += d
+    return segs
+
+
 def ff_input(src, start=None, headers=None, dur=None) -> list:
     """Аргументы ffmpeg для одного входа: локальный файл или ссылка (с переподключением и заголовками)."""
     args = []
     if is_remote(src) and ".m3u8" in src.split("?")[0] and start is not None and dur:
+        try:
+            got = hls_local_window(src, start, dur, headers)
+        except Exception as e:
+            log(f"Куски видео не скачались сами ({str(e)[:100]}) — пробую через ffmpeg")
+            got = None
+        if got:
+            return ["-ss", f"{got[1]:.2f}", "-i", got[0]]
         local, offset = hls_window(src, start, dur, headers)
         # куски берёт вложенный http-клиент ffmpeg; CDN Twitch/Kick заголовков не требуют
         return ["-protocol_whitelist", "file,http,https,tcp,tls,crypto", *hls_extra_args(), "-ss", f"{offset:.2f}", "-i", local]
