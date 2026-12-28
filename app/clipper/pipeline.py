@@ -73,12 +73,24 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
     else:
         # 2. Сигналы по всему видео
         if remote:
-            try:
-                loud = audio_loudness(None, duration, url=source)
-            except Cancelled:
-                raise
-            except Exception as e:
-                log(f"Звук по ссылке не читается ({str(e)[:120]}) — скачиваю видео целиком")
+            loud = None
+            # 1) ffmpeg сам читает поток (hls/mp4) по прямой ссылке  2) через загрузчик  3) скачиваем файл
+            for how in ("direct", "pipe"):
+                try:
+                    if how == "direct":
+                        d = info.get("audio_scan") or info.get("audio") or info.get("video")
+                        if not d:
+                            continue
+                        loud = audio_loudness(None, duration, direct=d)
+                    else:
+                        loud = audio_loudness(None, duration, url=source)
+                    break
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    log(f"Звук по ссылке ({'напрямую' if how == 'direct' else 'через загрузчик'}) не читается: {str(e)[:200]}")
+            if loud is None:
+                log("Скачиваю видео целиком, чтобы найти моменты по звуку")
                 info = download_video(source, cfg.work_dir, cfg.max_height)
                 remote = False
                 duration = probe_duration(info["path"])
@@ -106,6 +118,9 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
         n_cand = cfg.num_clips * (cfg.candidates_factor if use_llm else 1)
         moments = pick_moments(score, zs, n_cand, cfg.pre_roll, cfg.post_roll,
                                cfg.min_gap, cfg.min_score, duration)
+        if not moments and np.isfinite(score).any():
+            log("Ярких всплесков мало — беру самые заметные моменты, какие есть")
+            moments = pick_moments(score, zs, n_cand, cfg.pre_roll, cfg.post_roll, cfg.min_gap, -1e9, duration)
         log(f"Найдено кандидатов: {len(moments)}")
         if not moments:
             log("Ярких моментов не нашлось — попробуйте снизить --min-score")

@@ -1,5 +1,6 @@
 """Посекундные сигналы по ВСЕМУ видео: громкость звука и активность чата."""
 import json
+import os
 import re
 import numpy as np
 from .utils import log, popen, check_cancel, python_exe
@@ -22,14 +23,25 @@ def _auth_args():
         return []
 
 
-def audio_loudness(video_path: str | None, duration: float, url: str | None = None) -> np.ndarray:
+def _hdr(headers):
+    h = "".join(f"{k}: {v}\r\n" for k, v in (headers or {}).items() if k.lower() not in ("accept-encoding",))
+    return ["-headers", h] if h else []
+
+
+def audio_loudness(video_path: str | None, duration: float, url: str | None = None, direct: dict | None = None) -> np.ndarray:
     """Громкость (dBFS) каждой секунды. Звук читается потоком, поэтому влезают и 10-часовые стримы.
     Если передан url — звук берётся прямо со страницы (yt-dlp → ffmpeg), на диск ничего не пишется."""
     n_sec = int(np.ceil(duration))
     out = np.full(n_sec, -90.0, dtype=np.float32)
     feeder = None
-    if url:
+    import tempfile
+    errf = tempfile.TemporaryFile()  # что ответил ffmpeg — чтобы при ошибке было видно причину
+    net = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "20", "-rw_timeout", "30000000"]
+    if direct and direct.get("url"):
         log("Слушаю звук прямо по ссылке, без скачивания…")
+        src = [*net, *_hdr(direct.get("headers")), "-i", direct["url"]]
+    elif url:
+        log("Слушаю звук прямо по ссылке (через загрузчик)…")
         feeder = popen(
             [python_exe(), "-m", "yt_dlp", "-f", "wa[vcodec=none]/ba[vcodec=none]/wa/w",
              "-o", "-", "-N", "8", "--quiet", "--no-warnings", "--no-part", "--no-playlist", *_auth_args(), url],
@@ -38,10 +50,13 @@ def audio_loudness(video_path: str | None, duration: float, url: str | None = No
         src = ["-i", "pipe:0"]
     else:
         log("Анализирую звук по всему видео…")
+        if not video_path or not os.path.exists(video_path):
+            raise RuntimeError(f"Скачанный файл не найден: {video_path}")
         src = ["-i", video_path]
     proc = popen(
-        ["ffmpeg", "-v", "error", *src, "-vn", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"],
-        stdin=feeder.stdout if feeder else None, stdout=-1, stderr=-3,  # PIPE, DEVNULL
+        ["ffmpeg", "-v", "error", "-err_detect", "ignore_err", "-fflags", "+discardcorrupt", *src,
+         "-map", "0:a:0?", "-vn", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"],
+        stdin=feeder.stdout if feeder else None, stdout=-1, stderr=errf,
     )
     if feeder:
         feeder.stdout.close()  # чтобы feeder получил сигнал, если ffmpeg завершится
@@ -75,8 +90,21 @@ def audio_loudness(video_path: str | None, duration: float, url: str | None = No
     if feeder:
         feeder.kill()
         feeder.wait()
-    if url and i < n_sec * 0.9:
-        raise RuntimeError(f"Звук по ссылке прочитался не полностью ({i // 60} из {n_sec // 60} мин)")
+    tail = ""
+    try:
+        errf.seek(0)
+        lines = [ln for ln in errf.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        # одинаковые ошибки битых кусков не повторяем
+        tail = " | ".join(list(dict.fromkeys(lines))[-3:])[:300]
+    except Exception:
+        pass
+    finally:
+        errf.close()
+    if (url or direct) and i < n_sec * 0.9:
+        raise RuntimeError(f"Звук по ссылке прочитался не полностью ({i // 60} из {n_sec // 60} мин)" + (f": {tail}" if tail else ""))
+    if not url and not direct and i < max(10, n_sec * 0.5):
+        raise RuntimeError(f"Звук из файла прочитался только на {i // 60} из {n_sec // 60} мин" +
+                           (" — в файле нет звуковой дорожки" if (not tail or "does not contain any stream" in tail) else f" (ffmpeg: {tail})"))
     return out
 
 

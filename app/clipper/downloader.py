@@ -125,12 +125,39 @@ def _hook(d):
             log(f"Скачиваю видео: {done / 1e6:.0f} МБ ({speed:.1f} МБ/с)")
 
 
+def _find_downloaded(work_dir, vid, duration):
+    """Готовый файл этого видео в папке загрузок (после прошлой, в т.ч. неудачной, нарезки) — чтобы не качать заново."""
+    if not vid or not os.path.isdir(work_dir):
+        return None
+    best = None
+    for f in os.listdir(work_dir):
+        if not f.startswith(vid + ".") or f.endswith((".part", ".ytdl", ".jsonl", ".json", ".temp")) or ".part-Frag" in f:
+            continue
+        if os.path.splitext(f)[1].lower() not in (".mp4", ".mkv", ".webm", ".ts", ".mov"):
+            continue
+        p = os.path.join(work_dir, f)
+        if os.path.getsize(p) < 1_000_000:
+            continue
+        if duration:
+            try:
+                from .utils import probe_duration
+                if abs(probe_duration(p) - float(duration)) > max(30.0, float(duration) * 0.03):
+                    continue  # недокачанный/битый
+            except Exception:
+                continue
+        if not best or os.path.getsize(p) > os.path.getsize(best):
+            best = p
+    return best
+
+
 def download_video(url: str, work_dir: str, max_height: int = 1080) -> dict:
     import yt_dlp
 
     os.makedirs(work_dir, exist_ok=True)
     opts = {
-        "format": f"bv*[height<={max_height}]+ba/b[height<={max_height}]/b",
+        # если сайт отдаёт видео сразу со звуком (Kick, Twitch) — берём его одним потоком, без второго скачивания звука
+        "format": (f"b[height<={max_height}][vcodec!=none][acodec!=none]/bv*[height<={max_height}]+ba/"
+                   f"b[height<={max_height}]/b"),
         "merge_output_format": "mp4",
         "outtmpl": os.path.join(work_dir, "%(id)s.%(ext)s"),
         "noplaylist": True,
@@ -150,11 +177,21 @@ def download_video(url: str, work_dir: str, max_height: int = 1080) -> dict:
             raise UserFacingError("Это ссылка на канал или плейлист. Вставь ссылку на одно конкретное видео или запись стрима.")
         if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
             raise UserFacingError("Этот стрим ещё идёт (или не начался). Дождись окончания и вставь ссылку на запись.")
-        log(f"Скачиваю: {info.get('title') or url}")
-        info = ydl.process_ie_result(info, download=True)
-        path = ydl.prepare_filename(info)
-        if not os.path.exists(path):
-            path = os.path.splitext(path)[0] + ".mp4"
+        vid = str(info.get("id") or "")
+        old = _find_downloaded(work_dir, vid, info.get("duration"))
+        if old:
+            log(f"Это видео уже скачано раньше — беру с диска: {os.path.basename(old)}")
+            path = old
+        else:
+            log(f"Скачиваю: {info.get('title') or url}")
+            info = ydl.process_ie_result(info, download=True)
+            path = ydl.prepare_filename(info)
+            if not os.path.exists(path):
+                path = os.path.splitext(path)[0] + ".mp4"
+            if not os.path.exists(path):
+                path = _find_downloaded(work_dir, vid, None) or path
+    if not os.path.exists(path):
+        raise RuntimeError(f"Видео скачалось, но файла нет на месте ({os.path.basename(path)}). Попробуй ещё раз.")
     log(f"Готово: {path}")
     return {
         "path": path,
@@ -199,10 +236,20 @@ def resolve_remote(url: str, max_height: int = 1080) -> dict:
     proto = (fmts[0] if fmts else info).get("protocol", "")
     if "dash" in proto or "f4m" in proto or "ism" in proto:
         raise RuntimeError(f"Сайт отдаёт поток в формате {proto}, без скачивания с ним не работаю")
+    # для поиска моментов по звуку хватит самого лёгкого потока со звуком (у Kick/Twitch звук только внутри видео)
+    scan = None
+    try:
+        cands = [f for f in info.get("formats") or [] if f.get("url") and (f.get("acodec") or "none") != "none"
+                 and not any(x in (f.get("protocol") or "") for x in ("dash", "f4m", "ism"))]
+        if cands:
+            f = min(cands, key=lambda f: ((f.get("vcodec") or "none") != "none", f.get("tbr") or f.get("height") or 1e9))
+            scan = {"url": f["url"], "headers": f.get("http_headers") or {}}
+    except Exception:
+        scan = None
     return {
         "remote": True, "id": info.get("id"), "title": info.get("title") or "video",
         "duration": info.get("duration"), "url": url, "video": video, "audio": audio,
-        "extractor": info.get("extractor_key", ""),
+        "audio_scan": scan or audio, "extractor": info.get("extractor_key", ""),
     }
 
 
