@@ -274,6 +274,8 @@ def _on_log(msg, progress=None):
 def _on_clip(clip):
     with state_lock:
         state["clips"].append(clip)
+    if clip.get("caption"):
+        save_captions({"clips": [clip]})  # → Библиотека и «_Описания.txt» в папке с роликами
 
 
 TC_RE = re.compile(r"(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*(?:-|–|—|\s)\s*(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)")
@@ -325,6 +327,131 @@ def make_cfg(s):
     return cfg
 
 
+_STOP = set("""и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по только ее мне было вот от меня еще нет о из ему теперь когда даже ну вдруг ли если уже или ни быть был него до вас нибудь опять уж вам ведь там потом себя ничего ей может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто чего раз тоже себе под будет ж тогда кто этот того потому этого какой совсем ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда можно при наконец два об другой хоть после над больше тот через эти нас про всего них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть том нельзя такой им более всегда конечно всю между это блин короче типа вообще просто очень
+the a an and or but is are was were be been to of in on at for with it this that you i me my we our he she they them his her its not no yes so do does did have has had just like what oh okay ok yeah gonna wanna got get go come can will would there here then than from your all out up about one know right really
+o a os as um uma de do da dos das em no na nos nas e é que se não sim ao vivo live olha acabou fazer faz fez vamos bora gente aí eu tu ele ela nós vocês eles elas meu minha pra para por com mas mais foi ser tá ta né cara mano isso esse essa aqui lá muito vai vou tem ter já agora então porque quando como mesmo também tudo nada""".split())
+
+_ENG_Q = {
+    "pt": ["O que você faria no lugar dele? 👇", "Você esperava por isso? Comenta aí 👇", "Qual foi a melhor parte? 👇",
+           "Marca alguém que precisa ver isso 👇", "Isso foi sorte ou habilidade? 👇", "Nota de 0 a 10 pra esse momento? 👇"],
+    "en": ["What would you do here? 👇", "Did you see that coming? 👇", "Best part of the stream? 👇",
+           "Tag someone who needs to see this 👇", "Luck or skill? 👇", "Rate this moment 0–10 👇"],
+    "ru": ["А ты бы что сделал? 👇", "Ожидал такого? Пиши в комменты 👇", "Лучший момент стрима? 👇",
+           "Отметь того, кому надо это увидеть 👇", "Повезло или скилл? 👇", "Оцени момент от 0 до 10 👇"],
+    "es": ["¿Qué harías tú? 👇", "¿Te lo esperabas? 👇", "¿La mejor parte del directo? 👇",
+           "Etiqueta a alguien que tiene que ver esto 👇", "¿Suerte o habilidad? 👇", "Nota del 0 al 10 👇"],
+    "pl": ["Co byś zrobił na jego miejscu? 👇", "Spodziewałeś się tego? 👇", "Najlepszy moment streama? 👇",
+           "Oznacz kogoś, kto musi to zobaczyć 👇", "Szczęście czy skill? 👇", "Oceń ten moment 0–10 👇"],
+}
+_GEN_TAGS = {"pt": ["clips", "live", "stream", "cortes", "viral"], "en": ["clips", "stream", "gaming", "streamer", "viral"],
+             "ru": ["стрим", "нарезка", "клипы", "стример", "топ"], "es": ["clips", "stream", "directo", "streamer", "viral"],
+             "pl": ["klipy", "stream", "streamer", "shoty", "viral"]}
+
+
+def _guess_lang(text, hint=None):
+    h = (hint or "").lower()[:2]
+    if h in _ENG_Q:
+        return h
+    t = (text or "").lower()
+    if re.search(r"[а-яё]", t):
+        return "ru"
+    if re.search(r"[ąęłńśźż]", t):
+        return "pl"
+    if re.search(r"[ãõç]|\b(não|você|muito|então|ninguém|olha|isso|cara|mano|jogo|jogada|porra|tá)\b", t):
+        return "pt"
+    if re.search(r"[ñ¿¡]|\b(pero|muy|que es)\b", t):
+        return "es"
+    return "en"
+
+
+def _tagify(w):
+    return re.sub(r"[^\w]", "", str(w).lower().lstrip("#"), flags=re.U)[:30]
+
+
+def _cut(t, n):
+    t = str(t).strip()
+    if len(t) <= n:
+        return t
+    t = t[:n].rsplit(" ", 1)[0].rstrip(",.;:—-")
+    return t + "…"
+
+
+def _caps_fallback(text, title, vtitle, n, lang):
+    words = [w for w in re.findall(r"[\w']+", (text or "") + " " + (title or ""), flags=re.U)]
+    cnt = {}
+    for w in words:
+        lw = w.lower()
+        if len(lw) >= 4 and lw not in _STOP and not lw.isdigit():
+            cnt[lw] = cnt.get(lw, 0) + 1
+    for w in re.findall(r"[\w']+", vtitle or "", flags=re.U):  # имя стримера/игры из названия стрима
+        lw = w.lower()
+        if len(lw) >= 3 and lw not in _STOP and not lw.isdigit():
+            cnt[lw] = cnt.get(lw, 0) + 1
+    keys = [k for k, _ in sorted(cnt.items(), key=lambda x: -x[1])]
+    gen = _GEN_TAGS.get(lang, _GEN_TAGS["en"])
+    sent = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    first = next((x for x in sent if len(x.split()) >= 4), (text or "").strip())[:140]
+    qs = _ENG_Q.get(lang, _ENG_Q["en"])
+    out = []
+    for k in range(n):
+        kk = keys[k % max(1, len(keys)):] + keys[:k % max(1, len(keys))] if keys else []
+        five = list(dict.fromkeys(kk[:3] + gen[k % 2:] + gen))[:5]
+        yt = list(dict.fromkeys(kk[:8] + gen + ["shorts"]))[:12]
+        t = _cut(title or first or vtitle or "Clip", 70)
+        if k:
+            t = (kk[0].capitalize() + " — " if kk else "") + t if k % 2 else t + " 😳"
+        out.append({"title": t[:90], "description": (first + " " if first else "") + qs[k % len(qs)],
+                    "hashtags": [x for x in dict.fromkeys(_tagify(x) for x in five) if x],
+                    "hashtags_yt": [x for x in dict.fromkeys(_tagify(x) for x in yt) if x]})
+    return out
+
+
+def clip_captions(text, title, vtitle, n, lang_hint=None, key=None):
+    """n подписей к одному моменту: один смысл, разные слова. Хэштеги — по ключевым словам именно этого отрывка."""
+    lang = _guess_lang(text, lang_hint)
+    key = key or (settings.get("api_key") or "").strip()
+    if key and (text or title):
+        try:
+            from fights import agent as _ag
+            names = {"pt": "português do Brasil", "en": "English", "ru": "русский", "es": "español", "pl": "polski"}
+            prompt = (f"Сделай подписи к короткому вертикальному ролику (YouTube Shorts / TikTok / Reels) — это момент из стрима.\n"
+                      f"Название стрима: {vtitle or '—'}\nНазвание момента: {title or '—'}\n"
+                      f"Что говорят в этом отрывке: {(text or '')[:1800]}\n\n"
+                      f"Нужно {n} вариант(ов) подписи к ЭТОМУ ЖЕ моменту: смысл совпадает, но слова и построение фраз у каждого свои.\n"
+                      f"Язык подписей: {names.get(lang, 'язык речи в отрывке')}.\n"
+                      "Каждый вариант: title — цепляющий заголовок до 70 символов, можно 1 эмодзи; "
+                      "description — 1–2 коротких предложения о том, что именно происходит в отрывке, и в конце вопрос зрителю, чтобы писали в комментарии; "
+                      "hashtags — ровно 5 тегов без # по ключевым словам ИМЕННО этого отрывка (стример, игра, что случилось) + 1–2 общих; "
+                      "hashtags_yt — до 12 тегов для YouTube. Теги в нижнем регистре, без пробелов. Ничего не выдумывай сверх отрывка.\n"
+                      'Ответ — только JSON: {"variants":[{"title":"","description":"","hashtags":[],"hashtags_yt":[]}]}')
+            js = _ag.ask(key, prompt, searches=0, model=_ag.MODEL_FAST, max_tokens=300 + 260 * n, log=lambda *a: None)
+            vs = [v for v in (js or {}).get("variants") or [] if isinstance(v, dict) and v.get("title")]
+            if vs:
+                for v in vs:
+                    v["hashtags"] = [x for x in dict.fromkeys(_tagify(x) for x in v.get("hashtags") or []) if x][:5]
+                    v["hashtags_yt"] = [x for x in dict.fromkeys(_tagify(x) for x in v.get("hashtags_yt") or []) if x][:15]
+                    v["title"] = str(v["title"])[:100]
+                    v["description"] = str(v.get("description") or "")[:600]
+                fb = _caps_fallback(text, title, vtitle, n, lang)
+                return (vs + fb[len(vs):])[:n]
+        except Exception as e:
+            print("Подписи от ИИ не получились:", str(e)[:150])
+    return _caps_fallback(text, title, vtitle, n, lang)
+
+
+def make_caption_maker(per):
+    """Для нарезки: подписи к каждому моменту и его вариациям (один запрос к ИИ на момент)."""
+    cache = {}
+
+    def maker(clip, k, vtitle=""):
+        r = clip.get("rank")
+        if r not in cache:
+            cache[r] = clip_captions(clip.get("transcript") or "", clip.get("title") or "", vtitle, max(1, per), clip.get("lang"))
+        lst = cache[r] or [{}]
+        return dict(lst[(k - 1) % len(lst)])
+    return maker
+
+
 def make_variant_maker(var):
     """Сколько вариаций на каждый момент нарезки (1 — как раньше). Первая — с твоими настройками, остальные — случайные."""
     import random as _random
@@ -367,6 +494,8 @@ def job(sources, s, timecodes="", voice_ins=None, var=None):
             cfg = make_cfg(s)
             cfg.voice_prep = vprep
             cfg.variant_maker = make_variant_maker(var)
+            cfg.variants_per = max(1, min(MAX_RANDOM, int((var or {}).get("per") or 1)))
+            cfg.caption_maker = make_caption_maker(cfg.variants_per)
             if timecodes and len(sources) == 1:
                 cfg.manual = parse_timecodes(timecodes)
             downloaded = []
@@ -1222,6 +1351,13 @@ def react_job(req):
             base = {"subs_style": subs, "hook": "", "endcard": "", "use_assets": bool(req.get("use_assets"))}
             variants = random_variants(base, per, rnd)
             fill_texts(variants, rw, req)
+            try:
+                from clipper.transcribe import words_to_text
+                mtext = getattr(m, "transcript", "") or words_to_text(rw)
+            except Exception:
+                mtext = getattr(m, "transcript", "") or ""
+            caps = clip_captions(mtext, m.title or "", info.get("title") or "", per, settings.get("language"))
+            first_base = None
             for k, v in enumerate(variants, 1):
                 utils.check_cancel()
                 _on_log(f"Момент {rank} из {total}, видео {k} из {per}", (rank - 1 + (k - 1) / per) / total)
@@ -1246,7 +1382,14 @@ def react_job(req):
                         ts = te = 0.0
                     media = {"src": stacked, "headers": None, "audio_src": None, "audio_headers": None,
                              "width": 1080, "height": 1920}
-                    out = os.path.join(out_dir, f"{rank:02d}-{k:03d}_{_safe_name(m.title or info.get('title') or 'реакция', 30)}.mp4")
+                    nm = f"{rank:02d}-{k:03d}_{_safe_name(m.title or info.get('title') or 'реакция', 30)}"
+                    if k == 1 or not first_base:
+                        first_base = first_base or nm
+                        out = os.path.join(out_dir, nm + ".mp4")
+                    else:  # остальные вариации момента — в папке с тем же именем, что и первое видео
+                        vdir = os.path.join(out_dir, first_base)
+                        os.makedirs(vdir, exist_ok=True)
+                        out = os.path.join(vdir, nm + ".mp4")
                     res = render_clip(media, ts, dur - te, out, opts, rw, None)
                     if vprep:
                         from clipper import voiceline
@@ -1262,6 +1405,8 @@ def react_job(req):
                                                "end": res["duration"], "duration": round(res["duration"], 2),
                                                "thumb": thumb, "kind": "react", "format": res.get("format")})
                         state["message"] = f"Готово видео: {ctx['made']}"
+                    if caps:
+                        save_captions({"file": out, "caption": caps[(k - 1) % len(caps)]})
                 except utils.Cancelled:
                     raise
                 except Exception as e:
@@ -1860,8 +2005,49 @@ def save_captions(res):
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(store, fh, ensure_ascii=False)
             os.replace(tmp, CAP_FILE)
+            for d in {os.path.dirname(os.path.abspath(f)) for f, _ in found}:
+                write_caption_txt(d, store)
     except Exception:
         traceback.print_exc()
+
+
+CAP_TXT = "_Описания.txt"
+
+
+def write_caption_txt(folder, store=None):
+    """Текстовик рядом с роликами: имя файла, заголовок, описание, хэштеги — чтобы не искать в программе."""
+    store = store if store is not None else _cap_load()
+    nf = os.path.normcase(os.path.abspath(folder))
+    rows = []
+    for f, e in store.items():
+        if os.path.dirname(f) == nf and os.path.exists(f):
+            rows.append((os.path.basename(f), e))
+    if not rows:
+        return
+
+    def nat(x):
+        return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", x[0])]
+    rows.sort(key=nat)
+    out = [f"Подписи к роликам в этой папке ({len(rows)}). Скопируй заголовок, описание и хэштеги при заливке.", ""]
+    for name, e in rows:
+        out.append("═" * 60)
+        out.append(f"🎬 {name}")
+        out.append("")
+        if e.get("title"):
+            out += ["ЗАГОЛОВОК:", str(e["title"]), ""]
+        if e.get("description"):
+            out += ["ОПИСАНИЕ:", str(e["description"]), ""]
+        if e.get("hashtags"):
+            out += ["ХЭШТЕГИ (TikTok / Reels):", " ".join("#" + str(t).lstrip("#") for t in e["hashtags"]), ""]
+        if e.get("hashtags_yt"):
+            out += ["ХЭШТЕГИ (YouTube):", " ".join("#" + str(t).lstrip("#") for t in e["hashtags_yt"]), ""]
+    try:
+        tmp = os.path.join(folder, CAP_TXT + ".tmp")
+        with open(tmp, "w", encoding="utf-8-sig") as fh:
+            fh.write("\r\n".join(out) + "\r\n")
+        os.replace(tmp, os.path.join(folder, CAP_TXT))
+    except OSError as ex:
+        print("Не получилось записать текстовик с описаниями:", ex)
 
 
 def library():
