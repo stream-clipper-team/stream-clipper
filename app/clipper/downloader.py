@@ -29,13 +29,39 @@ def needs_login(err) -> bool:
     return bool(_NEED_LOGIN.search(str(err)))
 
 
+def cookie_files():
+    """cookies.txt с YouTube: сначала в папке data, потом свежие выгрузки расширения в «Загрузках»
+    (оно сохраняет их как www.youtube.com_cookies.txt) — переносить файл руками не нужно."""
+    import glob
+    import time
+    found = []
+    for n in COOKIE_FILES:
+        found.append(os.path.join(DATA, n))
+    found += glob.glob(os.path.join(DATA, "*cookies*.txt"))
+    dl = os.path.join(os.path.expanduser("~"), "Downloads")
+    found += sorted(glob.glob(os.path.join(dl, "*cookies*.txt")), key=lambda p: -os.path.getmtime(p))
+    out = []
+    for p in found:
+        try:
+            if p in out or not os.path.isfile(p) or os.path.getsize(p) < 50:
+                continue
+            if time.time() - os.path.getmtime(p) > 180 * 86400 and not p.startswith(DATA):
+                continue
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                head = f.read(200000)
+            if "youtube.com" in head:
+                out.append(p)
+        except OSError:
+            pass
+    return out
+
+
 def auth_variants():
     """Способы войти в YouTube: файл cookies.txt в папке data, потом браузеры на этом компьютере."""
     out = []
-    for n in COOKIE_FILES:
-        p = os.path.join(DATA, n)
-        if os.path.isfile(p) and os.path.getsize(p) > 50:
-            out.append(("файл " + n, {"cookiefile": p}, ["--cookies", p]))
+    for p in cookie_files():
+        n = os.path.basename(p)
+        out.append(("файл " + n, {"cookiefile": p}, ["--cookies", p]))
     for b in BROWSERS:
         out.append(("браузер " + b.capitalize(), {"cookiesfrombrowser": (b,)}, ["--cookies-from-browser", b]))
     if _AUTH["ok"]:
@@ -49,10 +75,11 @@ def cli_auth_args():
 
 
 LOGIN_HELP = ("Это видео 18+ (или только для вошедших), и войти в YouTube не получилось. Как исправить:\n"
-              "1) Открой YouTube в Firefox или Edge и войди в аккаунт с подтверждённым возрастом — прога сама возьмёт вход оттуда. "
-              "Chrome отдаёт вход сторонним программам плохо — с ним лучше способ 2.\n"
-              "2) Или поставь в Chrome расширение «Get cookies.txt LOCALLY», открой youtube.com (войдя в аккаунт), "
-              "нажми расширение → Export, и сохрани файл как youtube_cookies.txt в папку программы: " + DATA + "\n"
+              "1) Самое надёжное: расширение «Get cookies.txt LOCALLY» в Chrome или Edge → открой youtube.com (войдя в аккаунт "
+              "с подтверждённым возрастом) → нажми расширение → Export. Файл сохранится в «Загрузки» — прога найдёт его сама, "
+              "просто запусти нарезку ещё раз.\n"
+              "2) Или войди в YouTube в Firefox. Chrome и Edge, пока открыты, не отдают вход другим программам "
+              "(«Could not copy cookie database») — их надо полностью закрыть.\n"
               "Лучше отдельный Google-аккаунт, не основной.")
 
 
