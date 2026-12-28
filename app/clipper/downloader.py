@@ -163,7 +163,12 @@ def download_video(url: str, work_dir: str, max_height: int = 1080) -> dict:
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
-        "concurrent_fragment_downloads": 8,
+        # Kick/Twitch рвут куски, если тянуть по 8 сразу — берём по 4, с повторами, и не склеиваем видео с дырами
+        "concurrent_fragment_downloads": 4,
+        "fragment_retries": 30,
+        "retries": 15,
+        "skip_unavailable_fragments": False,
+        "socket_timeout": 40,
         "progress_hooks": [_hook],
         "noprogress": True,
     }
@@ -192,6 +197,15 @@ def download_video(url: str, work_dir: str, max_height: int = 1080) -> dict:
                 path = _find_downloaded(work_dir, vid, None) or path
     if not os.path.exists(path):
         raise RuntimeError(f"Видео скачалось, но файла нет на месте ({os.path.basename(path)}). Попробуй ещё раз.")
+    try:
+        from .utils import probe_duration
+        got, want = probe_duration(path), float(info.get("duration") or 0)
+        if want and got < want * 0.9:
+            raise RuntimeError(f"Видео скачалось не полностью ({int(got // 60)} из {int(want // 60)} мин) — сайт обрывал загрузку. Попробуй ещё раз.")
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
     log(f"Готово: {path}")
     return {
         "path": path,

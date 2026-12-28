@@ -144,6 +144,38 @@ def _fetch_text(url, headers=None):
         return r.read().decode("utf-8", "replace")
 
 
+def hls_segments(url, headers=None):
+    """Куски HLS-записи: [(начало, длительность, абсолютная ссылка)]."""
+    from urllib.parse import urljoin
+    text = _fetch_text(url, headers)
+    base = url
+    if "#EXT-X-STREAM-INF" in text:
+        lines = text.splitlines()
+        best = None
+        for i, ln in enumerate(lines):  # самый лёгкий вариант
+            if ln.startswith("#EXT-X-STREAM-INF") and i + 1 < len(lines):
+                import re
+                m = re.search(r"BANDWIDTH=(\d+)", ln)
+                bw = int(m.group(1)) if m else 1 << 40
+                if best is None or bw < best[0]:
+                    best = (bw, urljoin(url, lines[i + 1].strip()))
+        if best:
+            base = best[1]
+            text = _fetch_text(base, headers)
+    segs, t, d = [], 0.0, 0.0
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith("#EXTINF"):
+            try:
+                d = float(ln.split(":", 1)[1].split(",")[0])
+            except ValueError:
+                d = 0.0
+        elif ln and not ln.startswith("#"):
+            segs.append((t, d, urljoin(base, ln).replace("-unmuted.", "-muted.")))
+            t += d
+    return segs
+
+
 def hls_window(url, start, dur, headers=None):
     """HLS (Twitch, Kick…): вместо перемотки внутри потока собираем маленький плейлист только из
     нужных кусков. Возвращает (путь к локальному .m3u8, сдвиг внутри первого куска)."""
@@ -209,13 +241,32 @@ def hls_window(url, start, dur, headers=None):
     return path, max(0.0, start - first_t)
 
 
+_HLS_EXTRA = None
+
+
+def hls_extra_args() -> list:
+    """Новые ffmpeg (7.1+) отказываются брать HLS-куски без «правильного» расширения (у Kick такие есть) — разрешаем."""
+    global _HLS_EXTRA
+    if _HLS_EXTRA is None:
+        _HLS_EXTRA = []
+        try:
+            h = run(["ffmpeg", "-hide_banner", "-h", "demuxer=hls"], capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
+            if "allowed_segment_extensions" in h:
+                _HLS_EXTRA += ["-allowed_segment_extensions", "ALL"]
+            if "extension_picky" in h:
+                _HLS_EXTRA += ["-extension_picky", "0"]
+        except Exception:
+            pass
+    return list(_HLS_EXTRA)
+
+
 def ff_input(src, start=None, headers=None, dur=None) -> list:
     """Аргументы ffmpeg для одного входа: локальный файл или ссылка (с переподключением и заголовками)."""
     args = []
     if is_remote(src) and ".m3u8" in src.split("?")[0] and start is not None and dur:
         local, offset = hls_window(src, start, dur, headers)
         # куски берёт вложенный http-клиент ffmpeg; CDN Twitch/Kick заголовков не требуют
-        return ["-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-ss", f"{offset:.2f}", "-i", local]
+        return ["-protocol_whitelist", "file,http,https,tcp,tls,crypto", *hls_extra_args(), "-ss", f"{offset:.2f}", "-i", local]
     if is_remote(src):
         args += ["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
                  "-rw_timeout", "30000000"]
