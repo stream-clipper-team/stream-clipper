@@ -2431,6 +2431,7 @@ function drawReact() {
   $("rTotal").innerHTML = `до <b>${n}</b> видео`;
   $("rGo").textContent = `🎮 Сделать до ${n} видео`;
 }
+document.addEventListener("wheel", e => { if (e.target && e.target.id === "log") window._logScrollAt = Date.now(); }, { passive: true });
 function mPerDraw() {
   const per = Math.max(1, Math.min(50, Math.round(+$("mPer").value || 1)));
   const n = Math.max(1, Math.min(100, Math.round(+$("num").value || 1)));
@@ -4203,7 +4204,8 @@ async function refresh() {
   if (st.log.length !== LASTLOG[0] || st.log[st.log.length - 1] !== LASTLOG[1]) {
     LASTLOG = [st.log.length, st.log[st.log.length - 1]];
     if (log.parentElement.open) { const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 5;
-      log.textContent = st.log.join("\n"); if (atBottom) log.scrollTop = log.scrollHeight; }
+      // если журнал листали вверх — через 15 секунд снова показываем самое свежее
+      log.textContent = st.log.join("\n"); if (atBottom || Date.now() - (window._logScrollAt || 0) > 15000) log.scrollTop = log.scrollHeight; }
     else LASTLOG[2] = true;
   }
 
