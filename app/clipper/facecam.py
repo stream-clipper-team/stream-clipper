@@ -14,6 +14,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASCADE = os.path.join(APP_DIR, "models", "haar_face.xml")
 PROFILE = os.path.join(APP_DIR, "models", "haar_profile.xml")
 AW = 1280  # ширина кадров для анализа
+EDGE_IN = 0.6  # с какого расстояния от центра лица (в ширинах лица) искать рамку вебки
 
 
 def top_height(w, h):
@@ -114,9 +115,16 @@ def _edge(profile, start, stop, step):
     if not idx:
         return None
     vals = profile[idx]
-    k = int(np.argmax(vals))
     base = np.median(profile) + 1e-6
-    return idx[k] if vals[k] > base * 3.0 else None
+    top = float(vals.max())
+    if top <= base * 3.0:
+        return None
+    # ближайшая к лицу сильная линия (рамка вебки), а не самая сильная вообще (её часто даёт интерфейс игры рядом)
+    thr = max(base * 3.0, top * 0.45)
+    for j, v in enumerate(vals):
+        if v >= thr and (j + 1 >= len(vals) or v >= vals[j + 1]):
+            return idx[j]
+    return idx[int(np.argmax(vals))]
 
 
 def _runs(mask, gap):
@@ -225,10 +233,11 @@ def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
     c0, c1 = int(max(0, cx - fw * 2.2)), int(min(AW, cx + fw * 2.2))
     colp = gx[r0:r1].mean(axis=0)
     rowp = gy[:, c0:c1].mean(axis=1)
-    left = _edge(colp, cx - fw * 0.9, cx - fw * 4.0, -1)
-    right = _edge(colp, cx + fw * 0.9, cx + fw * 4.0, 1)
-    top = _edge(rowp, cy - fw * 0.9, cy - fw * 3.0, -1)
-    bottom = _edge(rowp, cy + fw * 1.1, cy + fw * 3.5, 1)
+    # рамка вебки бывает вплотную к лицу (маленькие вебки в углу) — ищем начиная почти от края лица
+    left = _edge(colp, cx - fw * EDGE_IN, cx - fw * 4.0, -1)
+    right = _edge(colp, cx + fw * EDGE_IN, cx + fw * 4.0, 1)
+    top = _edge(rowp, cy - fw * EDGE_IN, cy - fw * 3.0, -1)
+    bottom = _edge(rowp, cy + fw * 0.8, cy + fw * 3.5, 1)
 
     # чего не нашли — достраиваем вокруг лица
     L = left + 1 if left is not None else cx - fw * 1.9

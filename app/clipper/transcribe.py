@@ -31,6 +31,9 @@ def _model_cached(name):
         return False
 
 
+ON_CPU = False  # распознавание идёт на процессоре (медленно) — тогда расшифровываем меньше кандидатов
+
+
 def _get_model(name, device):
     global _model
     if _model is None:
@@ -51,11 +54,14 @@ def _get_model(name, device):
                 "дальше она будет браться с диска…")
         try:
             _model = WhisperModel(name, device=device, compute_type=compute)
+            global ON_CPU
+            ON_CPU = device != "cuda"
         except Exception as e:
             if device != "cuda":
                 raise
             log(f"Видеокарта не подошла ({type(e).__name__}) — распознаю на процессоре")
             _model = WhisperModel(name, device="cpu", compute_type="int8")
+            ON_CPU = True
     return _model
 
 
@@ -88,6 +94,8 @@ def transcribe_range(video_path, start, end, model="small", device="auto", langu
             from faster_whisper import WhisperModel
             log("Видеокарта не подошла — распознаю на процессоре")
             _model = WhisperModel(model, device="cpu", compute_type="int8")
+            global ON_CPU
+            ON_CPU = True
             words = _do(_model)
     return words
 

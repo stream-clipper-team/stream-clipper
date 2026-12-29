@@ -49,19 +49,28 @@ def rerank(moments, video_title, model):
     client = anthropic.Anthropic()
     resp = client.messages.create(
         model=model,
-        max_tokens=4000,
+        max_tokens=min(16000, 1200 + 140 * len(moments)),  # 60 кандидатов не влезали в 4000 — ответ обрывался
         messages=[{"role": "user", "content": PROMPT.format(title=video_title, items="\n".join(items))}],
     )
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    data = None
     match = re.search(r"\[.*\]", text, re.S)
-    if not match:
+    if match:
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            data = None
+    if data is None:  # ответ оборвался или с мусором — забираем все целые {…} по отдельности
+        data = []
+        for obj in re.findall(r"\{[^{}]*\}", text, re.S):
+            try:
+                data.append(json.loads(obj))
+            except json.JSONDecodeError:
+                pass
+    if not data:
         log("ИИ вернул неожиданный ответ — оставляю порядок по сигналам")
         return moments
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        log("Не смог разобрать ответ ИИ — оставляю порядок по сигналам")
-        return moments
+    log(f"ИИ оценил кандидатов: {len(data)} из {len(moments)}")
 
     for d in data:
         i = d.get("id")

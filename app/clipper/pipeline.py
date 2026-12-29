@@ -153,7 +153,7 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
         nonlocal info
         if remote:
             fresh = resolve_remote(source, cfg.max_height)
-            info.update(video=fresh["video"], audio=fresh["audio"])
+            info.update(video=fresh["video"], audio=fresh["audio"], audio_scan=fresh.get("audio_scan") or info.get("audio_scan"))
 
     if remote:
         refresh()
@@ -169,15 +169,28 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
     if need_words:
         try:
             from .transcribe import transcribe_range, words_to_text
-            for k, m in enumerate(moments):
+            from . import transcribe as _tr
+            k = 0
+            while k < len(moments):
+                m = moments[k]
+                if k == 1 and _tr.ON_CPU:
+                    keep = cfg.num_clips + max(3, cfg.num_clips // 3)
+                    if len(moments) > keep:  # на процессоре 1 момент ≈ минута — берём лучших по звуку с запасом
+                        log(f"Речь распознаётся на процессоре (медленно) — расшифрую {keep} лучших кандидатов из {len(moments)}")
+                        moments = moments[:keep]
                 log(f"Распознаю речь в моменте {k + 1} из {len(moments)}", k / len(moments))
                 md = media()
-                asrc = md["audio_src"] or md["src"]
+                scan = info.get("audio_scan") if remote else None  # для речи хватит лёгкого потока, не 1080p
+                if scan and scan.get("url"):
+                    asrc, ahdr = scan["url"], scan.get("headers")
+                else:
+                    asrc = md["audio_src"] or md["src"]
+                    ahdr = md["audio_headers"] if md["audio_src"] else md["headers"]
                 w = transcribe_range(asrc, max(0, m.start - 15), min(duration, m.end + 15),
-                                     cfg.whisper_model, cfg.whisper_device, cfg.language,
-                                     headers=md["audio_headers"] if md["audio_src"] else md["headers"])
+                                     cfg.whisper_model, cfg.whisper_device, cfg.language, headers=ahdr)
                 words_by_moment[id(m)] = w
                 m.transcript = words_to_text([x for x in w if m.start - 5 <= x["start"] <= m.end + 5])
+                k += 1
         except ImportError:
             log("faster-whisper не установлен — пропускаю расшифровку")
         except Cancelled:
@@ -249,7 +262,11 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
         for attempt in (1, 2):
             try:
                 md = media()
-                if opts.get("format") == "facecam" and facecam is None:
+                # «9:16 вертикальный» со стрима 16:9: если в кадре есть вебка стримера — сразу ставим
+                # игру и лицо друг над другом (как в типичных шортсах), иначе — обычный вертикальный
+                auto_cam = (ropts.get("format") == "vertical" and (md.get("width") or 0) > (md.get("height") or 0)
+                            and getattr(cfg, "auto_facecam", True))
+                if (opts.get("format") == "facecam" or auto_cam) and facecam is None:
                     from .facecam import detect_facecam
                     log(f"Ищу камеру стримера в клипе {rank}…")
                     try:
@@ -259,6 +276,9 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
                     except Exception as fe:
                         log(f"Поиск камеры не удался ({str(fe)[:80]})")
                         facecam = {}
+                    if facecam and facecam.get("rect") and opts.get("format") != "facecam":
+                        opts["format"] = "facecam"
+                        log(f"Клип {rank}: нашла камеру стримера — ставлю игру и лицо друг над другом")
                     if not facecam:
                         log(f"В клипе {rank} камеру не нашёл — делаю обычный вертикальный")
                         try:
