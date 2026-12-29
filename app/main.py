@@ -2182,8 +2182,9 @@ def delete_videos(paths):
                 os.remove(tp)
         except OSError:
             pass
-        for ext in ("", ".jpg", ".srt", ".words.json"):
-            fp = p if ext == "" else base + ext
+        svc = os.path.join(os.path.dirname(p), "_служебное", os.path.basename(base) + ".words.json")
+        for ext in ("", ".jpg", ".srt", ".words.json", "svc"):
+            fp = p if ext == "" else (svc if ext == "svc" else base + ext)
             try:
                 if os.path.isfile(fp):
                     os.remove(fp)
