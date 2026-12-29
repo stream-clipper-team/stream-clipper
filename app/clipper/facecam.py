@@ -72,13 +72,64 @@ def _grab_frames(media, t0, t1, src_w, src_h, n=6):
     return frames, ah
 
 
+def _ascii_copy(path):
+    """OpenCV на Windows не открывает файлы по пути с русскими буквами (папка «Гемблинг», «КОНТЕНТ ФЕРМА»)."""
+    try:
+        path.encode("ascii")
+        return path
+    except UnicodeEncodeError:
+        pass
+    import shutil
+    import tempfile
+    for base in (tempfile.gettempdir(), os.environ.get("PUBLIC") or "", "C:\\Users\\Public", os.environ.get("SystemDrive", "C:") + "\\"):
+        if not base:
+            continue
+        try:
+            base.encode("ascii")
+        except UnicodeEncodeError:
+            continue
+        try:
+            d = os.path.join(base, "contentfarm_models")
+            os.makedirs(d, exist_ok=True)
+            dst = os.path.join(d, os.path.basename(path))
+            if not os.path.isfile(dst) or os.path.getsize(dst) != os.path.getsize(path):
+                shutil.copy(path, dst)
+            return dst
+        except OSError:
+            continue
+    return path
+
+
+_CASCADES = {}
+
+
+def _cascade(path):
+    import cv2
+    if path not in _CASCADES:
+        c = cv2.CascadeClassifier(_ascii_copy(path))
+        if c.empty():  # запасной способ — прочитать файл самим и отдать OpenCV из памяти
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    fs = cv2.FileStorage(fh.read(), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+                c = cv2.CascadeClassifier()
+                c.read(fs.getFirstTopLevelNode())
+            except Exception:
+                pass
+        _CASCADES[path] = c
+    return _CASCADES[path]
+
+
 def _faces(frames):
     import cv2
     if not os.path.isfile(CASCADE):
         return []
-    dets = [cv2.CascadeClassifier(CASCADE)]
+    dets = [_cascade(CASCADE)]
     if os.path.isfile(PROFILE):
-        dets.append(cv2.CascadeClassifier(PROFILE))
+        d2 = _cascade(PROFILE)
+        if not d2.empty():
+            dets.append(d2)
+    if dets[0].empty():
+        raise RuntimeError("не загрузился детектор лиц")
     out = []
     for i, f in enumerate(frames):
         eq = cv2.equalizeHist(f)
