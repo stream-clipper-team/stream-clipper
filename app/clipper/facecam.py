@@ -159,6 +159,35 @@ def _cluster(faces, tol):
     return best[0], float(np.median([f[1] for f in near])), float(np.median([f[2] for f in near])), float(np.median([f[3] for f in near]))
 
 
+def _liveness(frames, cx, cy, fw):
+    """Насколько лицо «живое»: меняется ли картинка в его квадрате от кадра к кадру.
+    У настоящей вебки человек двигается; лицо на баннере/фото в оформлении стрима стоит неподвижно."""
+    h, w = frames[0].shape[:2]
+    x0, x1 = int(max(0, cx - fw * 0.5)), int(min(w, cx + fw * 0.5))
+    y0, y1 = int(max(0, cy - fw * 0.5)), int(min(h, cy + fw * 0.6))
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return 0.0
+    st = np.stack([f[y0:y1, x0:x1].astype(np.float32) for f in frames])
+    return float(st.std(axis=0).mean())
+
+
+def _pick_live(frames, faces):
+    """Из всех устойчивых лиц берём живое (вебку), а не лицо с неподвижной картинки."""
+    tol = AW * 0.04
+    rest, cands = list(faces), []
+    while rest:
+        hit, x, y, w = _cluster(rest, tol=tol)
+        rest = [f for f in rest if not (abs(f[1] - x) < tol * 1.5 and abs(f[2] - y) < tol * 1.5)]
+        if hit >= 2:
+            cands.append((hit, x, y, w, _liveness(frames, x, y, w)))
+    if not cands:
+        return _cluster(faces, tol=tol)
+    live = [c for c in cands if c[4] >= 3.0]
+    pool = live or cands
+    best = max(pool, key=lambda c: (c[0], c[4]))  # чаще всех в кадрах, при равенстве — живее
+    return best[0], best[1], best[2], best[3]
+
+
 def _edge(profile, start, stop, step):
     """Ищем самую сильную устойчивую линию в диапазоне [start, stop) — граница рамки."""
     idx = list(range(int(start), int(stop), step))
@@ -280,7 +309,7 @@ def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
     faces = _faces(frames)
     if not faces:
         return None
-    hit, cx, cy, fw = _cluster(faces, tol=AW * 0.04)
+    hit, cx, cy, fw = _pick_live(frames, faces)
     if hit < 2:
         return None
     # другие устойчивые лица у краёв кадра — тоже вебки (например, гость стрима)
