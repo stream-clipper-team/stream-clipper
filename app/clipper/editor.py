@@ -118,7 +118,11 @@ def recut(d, rank, changes):
     os.replace(tmp_out, clip["file"])
 
     if words:
-        wf = clip.get("words_file") or os.path.splitext(clip["file"])[0] + ".words.json"
+        if not clip.get("words_file"):
+            from .utils import service_dir
+            clip["words_file"] = os.path.join(service_dir(os.path.dirname(clip["file"])),
+                                              os.path.splitext(os.path.basename(clip["file"]))[0] + ".words.json")
+        wf = clip["words_file"]
         with open(wf, "w", encoding="utf-8") as f:
             json.dump(words, f, ensure_ascii=False)
         clip["words_file"] = wf

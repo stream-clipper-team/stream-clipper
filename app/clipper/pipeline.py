@@ -317,7 +317,8 @@ def run(source: str, cfg: Config | None = None, chat_file: str | None = None, on
             continue
         words_file = None
         if words:
-            words_file = os.path.join(out_dir, name + ".words.json")
+            from .utils import service_dir
+            words_file = os.path.join(service_dir(out_dir), name + ".words.json")
             with open(words_file, "w", encoding="utf-8") as f:
                 json.dump(words, f, ensure_ascii=False)
         thumb = make_thumbnail(out, os.path.join(out_dir, name + ".jpg"), res.get("peak"))

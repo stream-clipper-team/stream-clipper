@@ -396,3 +396,17 @@ def safe_name(s: str, maxlen: int = 60) -> str:
     s = re.sub(r"[^\w\s\-]", "", s, flags=re.UNICODE).strip()
     s = re.sub(r"\s+", "_", s)
     return s[:maxlen] or "clip"
+
+
+def service_dir(folder):
+    """Скрытая папка «_служебное» рядом с роликами: тексты субтитров для правки клипа и т.п. — чтобы не мешали в папке."""
+    d = os.path.join(folder, "_служебное")
+    new = not os.path.isdir(d)
+    os.makedirs(d, exist_ok=True)
+    if new and os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetFileAttributesW(d, 0x2)  # скрытая
+        except Exception:
+            pass
+    return d
