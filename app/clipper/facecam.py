@@ -233,6 +233,8 @@ def game_box_from_frames(frames, ah, src_w, src_h, holes=()):
     pad = 0
     a, b = max(0, a - pad), min(W, b + pad)
     s = src_w / W
+    if (b - a) / max(1, (t1 - t0)) > 0.72:
+        return None  # не вертикальная игра (обычный слот по центру) — берём кадр целиком, по центру
     return (float(a * s), float(t0 * s), float((b - a) * s), float((t1 - t0) * s))
 
 
@@ -243,6 +245,23 @@ def detect_game_box(media, t0, t1, src_w, src_h):
     if box:
         log(f"Нашла вертикальную игру посреди кадра — беру её крупно ({int(box[2])}×{int(box[3])})")
     return box
+
+
+def _center_avoiding(frac, cams, center=0.5):
+    """Центр окна игры шириной frac (доля кадра): по центру кадра, но так, чтобы не задеть вебки."""
+    half = frac / 2
+    cx = min(max(center, half), 1 - half)
+    for _ in range(3):
+        hit = [(l, r) for (l, r) in cams if min(cx + half, r) - max(cx - half, l) > 0.002]
+        if not hit:
+            break
+        l, r = hit[0]
+        if (l + r) / 2 < cx:      # вебка слева — сдвигаем игру вправо
+            cx = r + 0.004 + half
+        else:                      # справа — влево
+            cx = l - 0.004 - half
+        cx = min(max(cx, half), 1 - half)
+    return cx
 
 
 def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
@@ -326,29 +345,26 @@ def detect_facecam(media, t0, t1, src_w, src_h, quiet=False):
 
     # если игровая рамка задевает вебку — пробуем уменьшить верх, чтобы рамка встала между вебками
     natural = top_height(rect[2], rect[3])
-    top_h = natural
-    for th in range(natural, 559, -40):
-        frac = min(1.0, (1080 / (1920 - th)) / (src_w / src_h))
-        cxx, _ = game_window(amap, frac, (L / AW, R / AW), (B - T) / ah, exclude=True, extra=extra)
-        if overlaps((cxx - frac / 2, cxx + frac / 2)) < 0.004:
-            top_h = th
+    cam_cols = [(L / AW, R / AW)]
+
+    def clash(cx, fr):
+        return any(min(cx + fr / 2, r) - max(cx - fr / 2, l) > 0.002 for (l, r) in cam_cols)
+    # 1) игра ровно по центру: если вебка влезает в кадр игры — чуть уменьшаем верхнюю часть (окно игры уже),
+    #    пока вебка не уйдёт из кадра. 2) не помогло — сдвигаем игру ровно настолько, чтобы вебку не задеть.
+    top_h, game_cx = natural, None
+    for th in range(natural, 719, -20):
+        fr = min(1.0, (1080 / (1920 - th)) / (src_w / src_h))
+        if not clash(0.5, fr):
+            top_h, game_cx = th, 0.5
             break
     frac = min(1.0, (1080 / (1920 - top_h)) / (src_w / src_h))
-    game_cx, ov = game_window(amap, frac, (L / AW, R / AW), (B - T) / ah, exclude=True, extra=extra)
-    win = (game_cx - frac / 2, game_cx + frac / 2)
+    if game_cx is None:
+        game_cx = _center_avoiding(frac, cam_cols)
     masks = []
-    if ov > 0.03:
-        masks.append(rect)
-    for (l2, t2, r2, b2) in others:
-        if min(win[1], r2 / AW) - max(win[0], l2 / AW) > 0.005:
-            masks.append((l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s))
     found = sum(v is not None for v in (left, right, top, bottom))
     gbox = game_box_from_frames(frames, ah, src_w, src_h, holes=[(L, T, R, B)] + list(others))
     if gbox:
         log(f"Игра вертикальная посреди кадра — беру её по центру ({int(gbox[2])}×{int(gbox[3])})")
-        gx0, gx1 = gbox[0], gbox[0] + gbox[2]
-        allc = [rect] + [(l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s) for (l2, t2, r2, b2) in others]
-        masks = [c for c in allc if min(gx1, c[0] + c[2]) - max(gx0, c[0]) > 4]  # вебка поверх игры — размываем
     cams = [tuple(float(v) for v in rect)] + [(l2 * s, t2 * s, (r2 - l2) * s, (b2 - t2) * s) for (l2, t2, r2, b2) in others]
     return {"rect": tuple(float(v) for v in rect), "game_cx": float(game_cx), "top_h": int(top_h), "cams": cams,
             "masks": [tuple(float(v) for v in m) for m in masks], "game_box": gbox,
