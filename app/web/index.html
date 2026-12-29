@@ -1287,7 +1287,7 @@
         <div id="camPosBox" style="margin-top:8px;display:none"><select id="cam_pos" class="mini" onchange="saveSet()">
           <option value="bottom">Игра сверху, лицо стримера снизу</option>
           <option value="top">Лицо стримера сверху, игра снизу</option></select>
-          <div class="hint" style="margin:4px 0 0">Камеру и игру программа берёт из этого же стрима. Если игра вертикальная посреди экрана 16:9 — возьмёт её по центру, без пустых краёв. Камеры нет — сделает вертикальный ролик.</div></div></div>
+          <div class="hint" style="margin:4px 0 0">Если у стримера есть вебка — игра и лицо встанут друг над другом (и в «9:16», и в «Камера + игра»). Камеру и игру программа берёт из этого же стрима. Если игра вертикальная посреди экрана 16:9 — возьмёт её по центру, без пустых краёв. Камеры нет — сделает вертикальный ролик.</div></div></div>
     </div>
     <div class="tile t-subs" style="cursor:default">
       <div class="ti">💬</div>
@@ -2221,7 +2221,7 @@ function fillSettings(s, hasKey) {
   $("wmVal").textContent = ASSETS.watermark ? fileName(ASSETS.watermark) : "не выбран";
   $("musicVal").textContent = ASSETS.music ? fileName(ASSETS.music) : "не выбрана";
   FMT = s.format || "vertical";
-  if ($("cam_pos")) { $("cam_pos").value = s.cam_pos || "bottom"; $("camPosBox").style.display = FMT === "facecam" ? "block" : "none"; }
+  if ($("cam_pos")) { $("cam_pos").value = s.cam_pos || "bottom"; $("camPosBox").style.display = FMT === "facecam" || FMT === "vertical" ? "block" : "none"; }
   document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === FMT));
   document.querySelectorAll(".pchip").forEach(b => b.classList.toggle("on", b.dataset.p === s.platform));
   $("keynote").style.display = ((s.ai || s.hook_mode === "ai") && !hasKey) ? "block" : "none";
@@ -2252,7 +2252,7 @@ async function saveSet(extra) {
 function setFormat(f) {
   FMT = f;
   document.querySelectorAll("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === f));
-  $("camPosBox").style.display = f === "facecam" ? "block" : "none";
+  $("camPosBox").style.display = f === "facecam" || f === "vertical" ? "block" : "none";
   saveSet();
 }
 const PRESETS = {
