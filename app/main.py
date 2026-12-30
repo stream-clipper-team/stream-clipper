@@ -2367,15 +2367,36 @@ def _football_job(kind, fn, *args):
             state["finished"] = time.time()
 
 
+_VPREP = {}  # одна озвучка фразы на всю задачу (кредиты ElevenLabs тратятся один раз)
+
+
 def insert_into(path, req, prog=None):
-    """Вставка из формы генерации (если задана): ролик останавливается, играет вставка, ролик продолжается."""
+    """Вставка из формы генерации (если задана): ролик останавливается, играет вставка, ролик продолжается.
+    Плюс голосовая вставка: своя фраза голосом (с переводом) в указанную секунду — как в нарезке стримов."""
     ins = (req or {}).get("insert")
-    if not (isinstance(ins, dict) and ins.get("path") and path and os.path.isfile(path)):
+    if not (isinstance(ins, dict) and path and os.path.isfile(path)):
         return
-    if prog:
-        prog("Добавляю вставку…")
-    from clipper import insert as INS
-    INS.apply(path, ins)
+    if ins.get("path"):
+        if prog:
+            prog("Добавляю вставку…")
+        from clipper import insert as INS
+        INS.apply(path, ins)
+    v = ins.get("voice")
+    if isinstance(v, dict) and str(v.get("text") or "").strip():
+        from clipper import voiceline
+        key = (v.get("text"), v.get("lang"), bool(v.get("translate", True)))
+        prep = _VPREP.get(key)
+        if not prep:
+            if prog:
+                prog("Перевожу и озвучиваю голосовую вставку…")
+            prep = voiceline.prepare(v, settings, DATA, os.path.join(DATA, "downloads"))
+            if len(_VPREP) > 20:
+                _VPREP.clear()
+            _VPREP[key] = prep
+        prep = dict(prep, at=max(0.0, float(v.get("at") or 0)), pause=bool(v.get("pause", True)))
+        if prog:
+            prog("Вставляю фразу голосом…")
+        voiceline.apply(path, prep)
 
 
 def _foot_dir(sub):
