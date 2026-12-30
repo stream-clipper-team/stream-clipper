@@ -2720,20 +2720,48 @@ function insHTML(p) {
       <div class="field"><label>Размер вставки</label><select id="ins_${p}_size"><option value="1">Во всю ширину</option><option value="0.8" selected>80%</option><option value="0.6">60%</option><option value="0.4">40%</option></select></div>
       <div class="field"><label>Где на экране</label><select id="ins_${p}_pos"><option value="center">По центру</option><option value="top">Сверху</option><option value="bottom">Снизу</option></select></div>
       <label class="opt"><input type="checkbox" class="cb" id="ins_${p}_chroma" onchange="insSum('${p}')"><span class="sw"></span> 🟩 Убрать зелёный/синий фон (хромакей)</label>
-    </div></details>`;
+    </div>
+    <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><b>🎙 Голосовая вставка — своя фраза голосом</b>
+      <div class="hint" style="margin:4px 0 8px">Напиши фразу (можно по-русски) — программа переведёт её, озвучит голосом ElevenLabs и вставит в каждый ролик в указанную секунду. Озвучка делается один раз на все ролики. Нужен ключ ElevenLabs в ⚙ Настройках.</div>
+      <div class="lgrid">
+        <div class="field full"><label>Фраза (пусто — без голосовой вставки)</label><input type="text" id="ins_${p}_vtext" placeholder="например: Оставь свой прогноз в комментариях!" oninput="insVSave('${p}');insSum('${p}')"></div>
+        <div class="field"><label>Язык озвучки</label><select id="ins_${p}_vlang" onchange="insVSave('${p}')"><option value="pt-BR">Português (Brasil)</option><option value="pl">Polski</option><option value="en">English</option><option value="es-ES">Español</option><option value="ru">Русский</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option><option value="tr">Türkçe</option></select></div>
+        <div class="field"><label>На какой секунде</label><input type="number" min="0" step="0.5" value="5" id="ins_${p}_vat" oninput="insVSave('${p}');insSum('${p}')"></div>
+        <label class="opt"><input type="checkbox" class="cb" id="ins_${p}_vpause" checked onchange="insVSave('${p}');insSum('${p}')"><span class="sw"></span> Ставить видео на паузу, пока звучит фраза</label>
+        <label class="opt"><input type="checkbox" class="cb" id="ins_${p}_vtr" checked onchange="insVSave('${p}')"><span class="sw"></span> Перевести фразу на язык озвучки</label>
+      </div></div></details>`;
+}
+function insVSave(p) {
+  try { localStorage.setItem("vins_" + p, JSON.stringify({ text: $("ins_" + p + "_vtext").value, lang: $("ins_" + p + "_vlang").value,
+    at: $("ins_" + p + "_vat").value, pause: $("ins_" + p + "_vpause").checked, tr: $("ins_" + p + "_vtr").checked })); } catch (e) {}
+}
+function insVLoad(p) {
+  if (!$("ins_" + p + "_vtext")) return;
+  try { const v = JSON.parse(localStorage.getItem("vins_" + p) || "null");
+    if (v) { $("ins_" + p + "_vtext").value = v.text || ""; if (v.lang) $("ins_" + p + "_vlang").value = v.lang;
+      if (v.at != null) $("ins_" + p + "_vat").value = v.at; $("ins_" + p + "_vpause").checked = v.pause !== false; $("ins_" + p + "_vtr").checked = v.tr !== false; } } catch (e) {}
+  insSum(p);
 }
 async function insPick(p) { const r = await api("/api/pick", { kind: "file" }); if (r.path) { $("ins_" + p + "_path").value = r.path; insSum(p); } }
 function insSum(p) {
   const f = $("ins_" + p + "_path").value.trim(), at = $("ins_" + p + "_at").value;
-  $("ins_" + p + "_s").textContent = f ? `— ${fileName(f)}, ${{ middle: "в середине", start: "в начале", end: "в конце" }[at] || "в середине"}${$("ins_" + p + "_chroma").checked ? ", без зелёного фона" : ""}` : "— не добавлена";
+  const vt = $("ins_" + p + "_vtext") ? $("ins_" + p + "_vtext").value.trim() : "";
+  const parts = [];
+  if (f) parts.push(`${fileName(f)}, ${{ middle: "в середине", start: "в начале", end: "в конце" }[at] || "в середине"}${$("ins_" + p + "_chroma").checked ? ", без зелёного фона" : ""}`);
+  if (vt) parts.push(`🎙 фраза на ${+$("ins_" + p + "_vat").value || 0} с${$("ins_" + p + "_vpause").checked ? " с паузой" : " поверх"}`);
+  $("ins_" + p + "_s").textContent = parts.length ? "— " + parts.join(" · ") : "— не добавлена";
 }
 function getIns(p) {
   if (!$("ins_" + p + "_path")) return null;
   const f = $("ins_" + p + "_path").value.trim();
-  if (!f) return null;
+  const vt = $("ins_" + p + "_vtext") ? $("ins_" + p + "_vtext").value.trim() : "";
+  if (!f && !vt) return null;
   const at = $("ins_" + p + "_at").value;
-  return { path: f, at, chroma: $("ins_" + p + "_chroma").checked,
-    size: +$("ins_" + p + "_size").value, pos: $("ins_" + p + "_pos").value, dur: 3 };
+  const o = f ? { path: f, at, chroma: $("ins_" + p + "_chroma").checked,
+    size: +$("ins_" + p + "_size").value, pos: $("ins_" + p + "_pos").value, dur: 3 } : {};
+  if (vt) o.voice = { text: vt, lang: $("ins_" + p + "_vlang").value, at: +$("ins_" + p + "_vat").value || 0,
+    pause: $("ins_" + p + "_vpause").checked, translate: $("ins_" + p + "_vtr").checked };
+  return o;
 }
 function madeBadge(x) {
   return x && x.made ? `<span class="made" title="Ролик уже сделан — чтобы не наделать копий">✅ сделано ${esc(x.made.date)}${x.made.what && x.made.what.length ? " · " + esc(x.made.what.join(", ")) : ""}</span>` : "";
@@ -4383,7 +4411,7 @@ async function runSplit() {
 }
 
 setPlat(PLAT, true);
-document.querySelectorAll(".insSlot").forEach(el => { el.outerHTML = insHTML(el.dataset.p); });
+document.querySelectorAll(".insSlot").forEach(el => { const p = el.dataset.p; el.outerHTML = insHTML(p); insVLoad(p); });
 refresh(); loadHistory();
 api("/api/library").then(l => { LIB = l; $("libCnt").textContent = l.length || ""; });
 let DISMISSED = null, LASTQ = null, LASTLOG = [0, null];
